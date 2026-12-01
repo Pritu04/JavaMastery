@@ -1,0 +1,6 @@
+{
+  "name": "JavaMastery",
+  "description": "Learn Java, Spring Boot, SQL, and React JS through interactive tutorials, topic quizzes, live multiplayer coding competitions, and full-stack industry projects.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

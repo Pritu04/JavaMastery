@@ -1,0 +1,2263 @@
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import express, { NextFunction, Request, Response } from 'express';
+import { WebSocket, WebSocketServer } from 'ws';
+import { createServer as createViteServer } from 'vite';
+import {
+  ACHIEVEMENTS,
+  ALL_TOPICS,
+  buildTopicQuizBank,
+  InternalQuizQuestion,
+  LEVEL_THRESHOLDS,
+} from './src/data/curriculum/index.ts';
+import { DEVSPACE_PROJECTS } from './src/data/projects/devspaceProjects.ts';
+
+const PORT = Number(process.env.PORT || 3000);
+const JWT_SECRET = process.env.JWT_SECRET && process.env.JWT_SECRET.length >= 16
+  ? process.env.JWT_SECRET
+  : crypto.randomBytes(32).toString('hex');
+
+// --- Password & JWT Security Helpers ---
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+function verifyPassword(password: string, stored: string): boolean {
+  const [salt, originalHex] = stored.split(':');
+  if (!salt || !originalHex) return false;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const original = Buffer.from(originalHex, 'hex');
+  if (derived.length !== original.length) return false;
+  return crypto.timingSafeEqual(derived, original);
+}
+
+function base64UrlEncode(input: string | Buffer): string {
+  return Buffer.from(input).toString('base64url');
+}
+
+function signJwt(payload: Record<string, unknown>, expiresInSec = 86400): string {
+  const header = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const now = Math.floor(Date.now() / 1000);
+  const body = base64UrlEncode(JSON.stringify({ ...payload, iat: now, exp: now + expiresInSec }));
+  const sig = crypto.createHmac('sha256', JWT_SECRET).update(`${header}.${body}`).digest('base64url');
+  return `${header}.${body}.${sig}`;
+}
+
+function verifyJwt(token: string): Record<string, unknown> | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const [header, body, sig] = parts;
+    const expected = crypto.createHmac('sha256', JWT_SECRET).update(`${header}.${body}`).digest('base64url');
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expected);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const decoded = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as Record<string, unknown>;
+    if (typeof decoded.exp === 'number' && decoded.exp < Math.floor(Date.now() / 1000)) return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+// --- Server State Store (Mirrors MySQL Schema Contracts) ---
+interface ServerUser {
+  id: number;
+  username: string;
+  email: string;
+  fullName: string;
+  passwordHash: string;
+  role: 'ROLE_STUDENT' | 'ROLE_ADMIN';
+  xpPoints: number;
+  currentLevel: number;
+  streakDays: number;
+  completedTopicIds: Set<string>;
+  completedProjectSteps: Set<string>;
+  unlockedAchievementCodes: Set<string>;
+  xpTxKeys: Set<string>;
+  activeDates: Set<string>;
+  createdAt: string;
+}
+
+interface QuizAttemptRecord {
+  id: number;
+  userId: number;
+  topicId: string;
+  topicTitle: string;
+  score: number;
+  totalQuestions: number;
+  correctCount: number;
+  percentage: number;
+  passed: boolean;
+  xpAwarded: number;
+  durationSeconds: number;
+  submittedAt: string;
+}
+
+interface CustomQuestionRecord {
+  topicId: string;
+  question: InternalQuizQuestion;
+}
+
+const ALLOWED_CHARACTER_IDS = new Set([
+  'turbo-duck',
+  'cyber-cat',
+  'sir-compile',
+  'prof-bug',
+  'java-cup',
+  'pixel-alien',
+  'ninja-panda',
+  'dj-byte',
+]);
+
+function sanitizeCharacterId(id: unknown): string {
+  const s = String(id ?? '').trim();
+  return ALLOWED_CHARACTER_IDS.has(s) ? s : 'turbo-duck';
+}
+
+interface ServerCompetitionParticipant {
+  userId: number;
+  username: string;
+  fullName: string;
+  nickname: string;
+  characterId: string;
+  joinedAtMs: number;
+  currentScore: number;
+  correctCount: number;
+  totalResponseMs: number;
+}
+
+interface ServerCompetitionResult {
+  rank: number;
+  userId: number;
+  username: string;
+  fullName: string;
+  nickname: string;
+  characterId: string;
+  totalPoints: number;
+  correctAnswers: number;
+  incorrectAnswers: number;
+  accuracyPct: number;
+  completionTimeMs: number;
+}
+
+interface ServerCompetition {
+  id: number;
+  roomCode: string;
+  title: string;
+  topicCategory: string;
+  topicId: string;
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD';
+  status: 'UPCOMING' | 'LIVE' | 'ENDED';
+  questionTimerSeconds: number;
+  maxParticipants: number;
+  hostUserId?: number;
+  scheduledStart: string;
+  questions: InternalQuizQuestion[];
+  participants: Map<number, ServerCompetitionParticipant>;
+  submissions: Set<string>; // `${userId}:${questionId}`
+  activeQuestionIndex: number;
+  activeQuestionStartedAtMs: number;
+  activeQuestionClosesAtMs: number;
+  lastRevealedAnswer?: { questionId: string; correctOptionId: string; explanation: string };
+  hostTransferHash?: string;
+  results: ServerCompetitionResult[];
+  timerHandle?: NodeJS.Timeout;
+}
+
+interface ServerComment {
+  id: number;
+  userId: number;
+  username: string;
+  fullName: string;
+  body: string;
+  createdAt: string;
+}
+
+interface ServerPost {
+  id: number;
+  userId: number;
+  username: string;
+  fullName: string;
+  category: 'Discussion' | 'Q&A' | 'Study Group' | 'Arena' | 'Project Showcase';
+  topicSlug?: string;
+  title: string;
+  body: string;
+  likedUserIds: Set<number>;
+  comments: ServerComment[];
+  createdAt: string;
+}
+
+function computeLevel(xp: number): { level: number; title: string } {
+  let matched = LEVEL_THRESHOLDS[0];
+  for (const t of LEVEL_THRESHOLDS) {
+    if (xp >= t.minXp) matched = t;
+  }
+  return { level: matched.level, title: matched.title };
+}
+
+let nextUserId = 1;
+let nextAttemptId = 1;
+let nextCompId = 1;
+let nextPostId = 1;
+let nextCommentId = 1;
+
+const usersById = new Map<number, ServerUser>();
+const usersByEmail = new Map<string, ServerUser>();
+const quizAttempts: QuizAttemptRecord[] = [];
+const customQuestionsByTopic = new Map<string, InternalQuizQuestion[]>();
+const competitionsById = new Map<number, ServerCompetition>();
+const communityPosts: ServerPost[] = [];
+const customTopicOverrides = new Map<string, { title: string; introduction: string; difficulty: 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED' }>();
+
+// Admin claim state (securecoder-persona compliant)
+let adminClaimedHash: string | null = null;
+let adminClaimEmail: string | null = null;
+
+function createUserRecord(
+  username: string,
+  email: string,
+  fullName: string,
+  password: string,
+  role: 'ROLE_STUDENT' | 'ROLE_ADMIN',
+  initialXp = 0,
+  streakDays = 1
+): ServerUser {
+  const lvl = computeLevel(initialXp);
+  const today = new Date().toISOString().slice(0, 10);
+  const user: ServerUser = {
+    id: nextUserId++,
+    username,
+    email: email.toLowerCase(),
+    fullName,
+    passwordHash: hashPassword(password),
+    role,
+    xpPoints: initialXp,
+    currentLevel: lvl.level,
+    streakDays,
+    completedTopicIds: new Set<string>(),
+    completedProjectSteps: new Set<string>(),
+    unlockedAchievementCodes: new Set<string>(),
+    xpTxKeys: new Set<string>(),
+    activeDates: new Set<string>([today]),
+    createdAt: new Date().toISOString(),
+  };
+  usersById.set(user.id, user);
+  usersByEmail.set(user.email, user);
+  return user;
+}
+
+// Seed non-privileged student demo + top learners for leaderboard & community context
+const demoStudent = createUserRecord('aarav_dev', 'aarav@javamastery.dev', 'Aarav Mehta', 'StudentDemo123!', 'ROLE_STUDENT', 720, 7);
+demoStudent.completedTopicIds.add('core-java-1');
+demoStudent.completedTopicIds.add('core-java-2');
+demoStudent.completedTopicIds.add('core-java-3');
+demoStudent.completedTopicIds.add('sql-1');
+demoStudent.completedProjectSteps.add('proj-1:1');
+demoStudent.completedProjectSteps.add('proj-1:2');
+demoStudent.unlockedAchievementCodes.add('FIRST_CODE');
+demoStudent.unlockedAchievementCodes.add('SEVEN_DAY_STREAK');
+['2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30'].forEach((d) =>
+  demoStudent.activeDates.add(d)
+);
+
+const peer1 = createUserRecord('kavya_spring', 'kavya@javamastery.dev', 'Kavya Nair', 'PeerPass123!', 'ROLE_STUDENT', 2840, 14);
+peer1.unlockedAchievementCodes.add('FIRST_CODE');
+peer1.unlockedAchievementCodes.add('COMPETITION_CHAMPION');
+peer1.unlockedAchievementCodes.add('QUIZ_MASTER');
+
+const peer2 = createUserRecord('rohan_jvm', 'rohan@javamastery.dev', 'Rohan Kulkarni', 'PeerPass123!', 'ROLE_STUDENT', 2190, 9);
+peer2.unlockedAchievementCodes.add('FIRST_CODE');
+peer2.unlockedAchievementCodes.add('CODE_WARRIOR');
+
+const peer3 = createUserRecord('diya_react', 'diya@javamastery.dev', 'Diya Sharma', 'PeerPass123!', 'ROLE_STUDENT', 1650, 6);
+
+// Seed sample competitions (2 UPCOMING open to join & start, 1 historical ENDED)
+function pickQuestionsForTopic(topicId: string, count = 5): InternalQuizQuestion[] {
+  const topic = ALL_TOPICS.find((t) => t.id === topicId) ?? ALL_TOPICS[0];
+  const base = buildTopicQuizBank(topic);
+  const custom = customQuestionsByTopic.get(topic.id) ?? [];
+  return [...base, ...custom].slice(0, count);
+}
+
+const comp1: ServerCompetition = {
+  id: nextCompId++,
+  roomCode: 'JM-CORE01',
+  title: 'Core Java OOP & Streams Blitz',
+  topicCategory: 'Core Java',
+  topicId: 'core-java-17',
+  difficulty: 'MEDIUM',
+  status: 'UPCOMING',
+  questionTimerSeconds: 18,
+  maxParticipants: 50,
+  scheduledStart: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+  questions: pickQuestionsForTopic('core-java-17', 5),
+  participants: new Map([
+    [peer1.id, { userId: peer1.id, username: peer1.username, fullName: peer1.fullName, nickname: 'LambdaLlama', characterId: 'cyber-cat', joinedAtMs: Date.now() - 60000, currentScore: 0, correctCount: 0, totalResponseMs: 0 }],
+    [peer2.id, { userId: peer2.id, username: peer2.username, fullName: peer2.fullName, nickname: 'NullPointerNinja', characterId: 'ninja-panda', joinedAtMs: Date.now() - 45000, currentScore: 0, correctCount: 0, totalResponseMs: 0 }],
+  ]),
+  submissions: new Set(),
+  activeQuestionIndex: -1,
+  activeQuestionStartedAtMs: 0,
+  activeQuestionClosesAtMs: 0,
+  results: [],
+};
+competitionsById.set(comp1.id, comp1);
+
+const comp2: ServerCompetition = {
+  id: nextCompId++,
+  roomCode: 'JM-SPRING',
+  title: 'Spring Boot & JWT Security Duel',
+  topicCategory: 'Advanced Java',
+  topicId: 'advanced-java-29',
+  difficulty: 'HARD',
+  status: 'UPCOMING',
+  questionTimerSeconds: 20,
+  maxParticipants: 40,
+  scheduledStart: new Date(Date.now() + 35 * 60 * 1000).toISOString(),
+  questions: pickQuestionsForTopic('advanced-java-29', 5),
+  participants: new Map([
+    [peer1.id, { userId: peer1.id, username: peer1.username, fullName: peer1.fullName, nickname: 'BeanInjector', characterId: 'turbo-duck', joinedAtMs: Date.now() - 30000, currentScore: 0, correctCount: 0, totalResponseMs: 0 }],
+  ]),
+  submissions: new Set(),
+  activeQuestionIndex: -1,
+  activeQuestionStartedAtMs: 0,
+  activeQuestionClosesAtMs: 0,
+  results: [],
+};
+competitionsById.set(comp2.id, comp2);
+
+const comp3: ServerCompetition = {
+  id: nextCompId++,
+  roomCode: 'JM-SQL808',
+  title: 'MySQL Joins & Indexing Showdown',
+  topicCategory: 'SQL & MySQL',
+  topicId: 'sql-14',
+  difficulty: 'MEDIUM',
+  status: 'ENDED',
+  questionTimerSeconds: 15,
+  maxParticipants: 60,
+  scheduledStart: new Date(Date.now() - 3600 * 1000).toISOString(),
+  questions: pickQuestionsForTopic('sql-14', 5),
+  participants: new Map(),
+  submissions: new Set(),
+  activeQuestionIndex: 5,
+  activeQuestionStartedAtMs: 0,
+  activeQuestionClosesAtMs: 0,
+  results: [
+    { rank: 1, userId: peer1.id, username: peer1.username, fullName: peer1.fullName, nickname: 'QueryGoblin', characterId: 'sir-compile', totalPoints: 685, correctAnswers: 5, incorrectAnswers: 0, accuracyPct: 100, completionTimeMs: 11240 },
+    { rank: 2, userId: peer2.id, username: peer2.username, fullName: peer2.fullName, nickname: 'NullPointerNinja', characterId: 'ninja-panda', totalPoints: 540, correctAnswers: 4, incorrectAnswers: 1, accuracyPct: 80, completionTimeMs: 14890 },
+    { rank: 3, userId: peer3.id, username: peer3.username, fullName: peer3.fullName, nickname: 'CaffeineCompiler', characterId: 'java-cup', totalPoints: 410, correctAnswers: 3, incorrectAnswers: 2, accuracyPct: 60, completionTimeMs: 18400 },
+  ],
+};
+competitionsById.set(comp3.id, comp3);
+
+// Seed realistic community posts
+communityPosts.push(
+  {
+    id: nextPostId++,
+    userId: peer1.id,
+    username: peer1.username,
+    fullName: peer1.fullName,
+    category: 'Q&A',
+    topicSlug: 'stream-api',
+    title: 'When should we prefer Collectors.toMap vs groupingBy in Spring services?',
+    body: 'I am building the Online Quiz project in DevSpace and mapping questionId -> Question. Which collector prevents duplicate key IllegalStateException best?',
+    likedUserIds: new Set([peer2.id, demoStudent.id]),
+    comments: [
+      {
+        id: nextCommentId++,
+        userId: peer2.id,
+        username: peer2.username,
+        fullName: peer2.fullName,
+        body: 'Pass a merge function as the 3rd arg to Collectors.toMap(Question::getId, Function.identity(), (a, b) -> a) for 1:1 maps, and groupingBy when keys map to a List.',
+        createdAt: new Date(Date.now() - 7200 * 1000).toISOString(),
+      },
+    ],
+    createdAt: new Date(Date.now() - 10800 * 1000).toISOString(),
+  },
+  {
+    id: nextPostId++,
+    userId: peer2.id,
+    username: peer2.username,
+    fullName: peer2.fullName,
+    category: 'Project Showcase',
+    title: 'Completed Student Management System with Pageable MySQL search!',
+    body: 'Finished all 33 steps in DevSpace. Adding the B-Tree index on roll_no dropped search latency from 48ms down to 4ms on 10k seeded rows.',
+    likedUserIds: new Set([peer1.id]),
+    comments: [],
+    createdAt: new Date(Date.now() - 5400 * 1000).toISOString(),
+  },
+  {
+    id: nextPostId++,
+    userId: peer3.id,
+    username: peer3.username,
+    fullName: peer3.fullName,
+    category: 'Study Group',
+    title: 'Weekend Spring Security + JWT Study Squad — Joining JM-SPRING',
+    body: 'Going through Chapter 27-29 of Advanced Java tonight before entering the BattleZone Spring Boot duel. Drop questions below!',
+    likedUserIds: new Set([demoStudent.id]),
+    comments: [],
+    createdAt: new Date(Date.now() - 2400 * 1000).toISOString(),
+  }
+);
+
+// --- Lightweight Disk Persistence for Users & Party Competitions ---
+const DATA_DIR = path.resolve('.data');
+const STATE_FILE = path.join(DATA_DIR, 'javamastery-state.json');
+
+function savePersistedState() {
+  try {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    const payload = {
+      nextUserId,
+      nextCompId,
+      users: Array.from(usersById.values()).map((u) => ({
+        ...u,
+        completedTopicIds: Array.from(u.completedTopicIds),
+        completedProjectSteps: Array.from(u.completedProjectSteps),
+        unlockedAchievementCodes: Array.from(u.unlockedAchievementCodes),
+        xpTxKeys: Array.from(u.xpTxKeys),
+        activeDates: Array.from(u.activeDates),
+      })),
+      competitions: Array.from(competitionsById.values()).map((c) => ({
+        id: c.id,
+        roomCode: c.roomCode,
+        title: c.title,
+        topicCategory: c.topicCategory,
+        topicId: c.topicId,
+        difficulty: c.difficulty,
+        status: c.status,
+        questionTimerSeconds: c.questionTimerSeconds,
+        maxParticipants: c.maxParticipants,
+        hostUserId: c.hostUserId,
+        scheduledStart: c.scheduledStart,
+        questions: c.questions,
+        participants: Array.from(c.participants.values()),
+        submissions: Array.from(c.submissions),
+        activeQuestionIndex: c.activeQuestionIndex,
+        activeQuestionStartedAtMs: c.activeQuestionStartedAtMs,
+        activeQuestionClosesAtMs: c.activeQuestionClosesAtMs,
+        results: c.results,
+      })),
+    };
+    fs.writeFileSync(STATE_FILE, JSON.stringify(payload), 'utf8');
+  } catch {
+    // Non-fatal in read-only or ephemeral environments
+  }
+}
+
+function loadPersistedState() {
+  try {
+    if (!fs.existsSync(STATE_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) as any;
+    if (Array.isArray(raw.users)) {
+      usersById.clear();
+      usersByEmail.clear();
+      for (const u of raw.users) {
+        const rec: ServerUser = {
+          ...u,
+          completedTopicIds: new Set<string>(u.completedTopicIds ?? []),
+          completedProjectSteps: new Set<string>(u.completedProjectSteps ?? []),
+          unlockedAchievementCodes: new Set<string>(u.unlockedAchievementCodes ?? []),
+          xpTxKeys: new Set<string>(u.xpTxKeys ?? []),
+          activeDates: new Set<string>(u.activeDates ?? []),
+        };
+        usersById.set(rec.id, rec);
+        usersByEmail.set(rec.email, rec);
+      }
+      if (typeof raw.nextUserId === 'number') nextUserId = raw.nextUserId;
+    }
+    if (Array.isArray(raw.competitions)) {
+      competitionsById.clear();
+      for (const c of raw.competitions) {
+        const participants = new Map<number, ServerCompetitionParticipant>();
+        for (const p of c.participants ?? []) {
+          participants.set(p.userId, p);
+        }
+        competitionsById.set(c.id, {
+          ...c,
+          // Reset any interrupted LIVE match cleanly to ENDED or UPCOMING on server boot
+          status: c.status === 'LIVE' ? 'ENDED' : c.status,
+          participants,
+          submissions: new Set<string>(c.submissions ?? []),
+        });
+      }
+      if (typeof raw.nextCompId === 'number') nextCompId = raw.nextCompId;
+    }
+  } catch {
+    // Ignore corrupted state file and use clean seed data
+  }
+}
+
+loadPersistedState();
+
+function awardXpIdempotent(user: ServerUser, sourceType: string, sourceId: string, amount: number): number {
+  const key = `${sourceType}:${sourceId}`;
+  if (amount <= 0 || user.xpTxKeys.has(key)) return 0;
+  user.xpTxKeys.add(key);
+  user.xpPoints += amount;
+  const lvl = computeLevel(user.xpPoints);
+  user.currentLevel = lvl.level;
+  if (user.currentLevel >= 4) {
+    user.unlockedAchievementCodes.add('CODE_WARRIOR');
+  }
+  const today = new Date().toISOString().slice(0, 10);
+  user.activeDates.add(today);
+  return amount;
+}
+
+function serializeUser(u: ServerUser) {
+  const lvl = computeLevel(u.xpPoints);
+  const userAttempts = quizAttempts.filter((a) => a.userId === u.id);
+  const avgScore =
+    userAttempts.length > 0
+      ? Math.round(userAttempts.reduce((acc, a) => acc + a.percentage, 0) / userAttempts.length)
+      : 0;
+  let competitionsPlayed = 0;
+  let competitionsWon = 0;
+  for (const c of competitionsById.values()) {
+    if (c.status === 'ENDED') {
+      const res = c.results.find((r) => r.userId === u.id);
+      if (res) {
+        competitionsPlayed++;
+        if (res.rank === 1) competitionsWon++;
+      }
+    }
+  }
+  return {
+    id: u.id,
+    username: u.username,
+    email: u.email,
+    fullName: u.fullName,
+    role: u.role,
+    xpPoints: u.xpPoints,
+    currentLevel: lvl.level,
+    levelTitle: lvl.title,
+    streakDays: u.streakDays,
+    completedTopicIds: Array.from(u.completedTopicIds),
+    completedProjectSteps: Array.from(u.completedProjectSteps),
+    unlockedAchievementCodes: Array.from(u.unlockedAchievementCodes),
+    quizAttemptCount: userAttempts.length,
+    averageQuizScore: avgScore,
+    competitionsPlayed,
+    competitionsWon,
+  };
+}
+
+// --- WebSocket Room Registry for BattleZone ---
+const roomSockets = new Map<number, Set<WebSocket>>();
+const socketIdentity = new Map<WebSocket, { compId: number; userId?: number; explicitlyLeft?: boolean }>();
+const participantHeartbeatMs = new Map<string, number>();
+const pendingDisconnectTimers = new Map<string, NodeJS.Timeout>();
+
+function markParticipantHeartbeat(compId: number, userId: number) {
+  const key = `${compId}:${userId}`;
+  participantHeartbeatMs.set(key, Date.now());
+  const existingTimer = pendingDisconnectTimers.get(key);
+  if (existingTimer) {
+    clearTimeout(existingTimer);
+    pendingDisconnectTimers.delete(key);
+  }
+}
+
+function countUserSocketsInRoom(compId: number, userId: number): number {
+  const clients = roomSockets.get(compId);
+  if (!clients) return 0;
+  let count = 0;
+  for (const s of clients) {
+    const meta = socketIdentity.get(s);
+    if (meta && meta.userId === userId) count++;
+  }
+  return count;
+}
+
+function scheduleDisconnectCheck(compId: number, userId: number) {
+  const key = `${compId}:${userId}`;
+  const prevTimer = pendingDisconnectTimers.get(key);
+  if (prevTimer) clearTimeout(prevTimer);
+
+  const timer = setTimeout(() => {
+    pendingDisconnectTimers.delete(key);
+    if (countUserSocketsInRoom(compId, userId) > 0) return;
+
+    const lastBeat = participantHeartbeatMs.get(key) ?? 0;
+    if (Date.now() - lastBeat < 25000) return;
+
+    const liveComp = competitionsById.get(compId);
+    const p = liveComp?.participants.get(userId);
+    if (liveComp && p && liveComp.status !== 'ENDED') {
+      if (liveComp.status === 'UPCOMING' || p.currentScore === 0) {
+        liveComp.participants.delete(userId);
+        savePersistedState();
+      }
+      broadcastRoom(liveComp.id, {
+        event: 'PARTICIPANT_LEFT',
+        competitionId: liveComp.id,
+        userId: p.userId,
+        nickname: p.nickname || p.fullName,
+        characterId: p.characterId || 'turbo-duck',
+        participantCount: liveComp.participants.size,
+        leaderboard: computeCompetitionLeaderboard(liveComp),
+      });
+    }
+  }, 25000);
+  pendingDisconnectTimers.set(key, timer);
+}
+
+function broadcastRoom(compId: number, payload: unknown) {
+  const clients = roomSockets.get(compId);
+  if (!clients) return;
+  const msg = JSON.stringify(payload);
+  for (const ws of clients) {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(msg);
+    }
+  }
+}
+
+function computeCompetitionLeaderboard(comp: ServerCompetition) {
+  const list = Array.from(comp.participants.values());
+  list.sort((a, b) => {
+    if (b.currentScore !== a.currentScore) return b.currentScore - a.currentScore;
+    if (b.correctCount !== a.correctCount) return b.correctCount - a.correctCount;
+    if (a.totalResponseMs !== b.totalResponseMs) return a.totalResponseMs - b.totalResponseMs;
+    return a.joinedAtMs - b.joinedAtMs;
+  });
+  return list.map((p, idx) => ({
+    rank: idx + 1,
+    userId: p.userId,
+    username: p.username,
+    fullName: p.fullName,
+    nickname: p.nickname || p.fullName,
+    characterId: p.characterId || 'turbo-duck',
+    score: p.currentScore,
+    correctCount: p.correctCount,
+    totalResponseMs: p.totalResponseMs,
+  }));
+}
+
+function finishCompetition(comp: ServerCompetition) {
+  if (comp.timerHandle) clearTimeout(comp.timerHandle);
+  comp.status = 'ENDED';
+  comp.activeQuestionIndex = comp.questions.length;
+
+  const board = computeCompetitionLeaderboard(comp);
+  const totalQ = comp.questions.length;
+  comp.results = board.map((entry) => {
+    const incorrect = Math.max(0, totalQ - entry.correctCount);
+    const accuracy = totalQ > 0 ? Math.round(((entry.correctCount * 100) / totalQ) * 100) / 100 : 0;
+    const u = usersById.get(entry.userId);
+    if (u) {
+      if (entry.rank === 1) {
+        awardXpIdempotent(u, 'ARENA_WIN', String(comp.id), 250);
+        u.unlockedAchievementCodes.add('COMPETITION_CHAMPION');
+      } else {
+        awardXpIdempotent(u, 'ARENA_PLAY', String(comp.id), 60);
+      }
+    }
+    return {
+      rank: entry.rank,
+      userId: entry.userId,
+      username: entry.username,
+      fullName: entry.fullName,
+      nickname: entry.nickname,
+      characterId: entry.characterId,
+      totalPoints: entry.score,
+      correctAnswers: entry.correctCount,
+      incorrectAnswers: incorrect,
+      accuracyPct: accuracy,
+      completionTimeMs: entry.totalResponseMs,
+    };
+  });
+
+  broadcastRoom(comp.id, {
+    event: 'COMPETITION_ENDED',
+    competitionId: comp.id,
+    results: comp.results,
+  });
+  savePersistedState();
+}
+
+function advanceCompetitionQuestion(comp: ServerCompetition, index: number) {
+  if (comp.status !== 'LIVE') return;
+  if (index >= comp.questions.length) {
+    finishCompetition(comp);
+    return;
+  }
+
+  const q = comp.questions[index];
+  const now = Date.now();
+  const closesAt = now + comp.questionTimerSeconds * 1000;
+  comp.activeQuestionIndex = index;
+  comp.activeQuestionStartedAtMs = now;
+  comp.activeQuestionClosesAtMs = closesAt;
+  comp.lastRevealedAnswer = undefined;
+
+  // Strip correctOptionId and explanation before broadcasting
+  broadcastRoom(comp.id, {
+    event: 'QUESTION_START',
+    competitionId: comp.id,
+    questionIndex: index + 1,
+    totalQuestions: comp.questions.length,
+    question: {
+      id: q.id,
+      prompt: q.prompt,
+      codeSnippet: q.codeSnippet,
+      difficulty: q.difficulty,
+      options: q.options,
+    },
+    startedAtEpochMs: now,
+    closesAtEpochMs: closesAt,
+    timerSeconds: comp.questionTimerSeconds,
+  });
+
+  comp.timerHandle = setTimeout(() => {
+    comp.lastRevealedAnswer = {
+      questionId: q.id,
+      correctOptionId: q.correctOptionId,
+      explanation: q.explanation,
+    };
+    broadcastRoom(comp.id, {
+      event: 'QUESTION_CLOSED',
+      competitionId: comp.id,
+      questionId: q.id,
+      correctOptionId: q.correctOptionId,
+      explanation: q.explanation,
+      leaderboard: computeCompetitionLeaderboard(comp),
+    });
+
+    comp.timerHandle = setTimeout(() => {
+      advanceCompetitionQuestion(comp, index + 1);
+    }, 3000);
+  }, comp.questionTimerSeconds * 1000);
+}
+
+function processArenaSubmission(comp: ServerCompetition, user: ServerUser, questionId: string, selectedOptionId: string) {
+  if (comp.status !== 'LIVE') {
+    throw new Error('Competition is not live');
+  }
+  const activeQ = comp.questions[comp.activeQuestionIndex];
+  if (!activeQ || activeQ.id !== questionId) {
+    throw new Error('Question window is not active');
+  }
+  const now = Date.now();
+  if (now > comp.activeQuestionClosesAtMs) {
+    throw new Error('Submission arrived after timer closed');
+  }
+  const subKey = `${user.id}:${questionId}`;
+  if (comp.submissions.has(subKey)) {
+    throw new Error('Duplicate submission rejected');
+  }
+  const participant = comp.participants.get(user.id);
+  if (!participant) {
+    throw new Error('Join the competition room before answering');
+  }
+
+  comp.submissions.add(subKey);
+  const responseMs = Math.max(50, now - comp.activeQuestionStartedAtMs);
+  const isCorrect = activeQ.correctOptionId === selectedOptionId;
+  const basePoints = isCorrect ? 100 : 0;
+  let speedBonus = 0;
+  if (isCorrect) {
+    const windowMs = comp.questionTimerSeconds * 1000;
+    const ratio = Math.max(0, (windowMs - responseMs) / windowMs);
+    speedBonus = Math.round(ratio * 50);
+  }
+  const totalPoints = basePoints + speedBonus;
+
+  participant.currentScore += totalPoints;
+  if (isCorrect) participant.correctCount += 1;
+  participant.totalResponseMs += responseMs;
+
+  const leaderboard = computeCompetitionLeaderboard(comp);
+  broadcastRoom(comp.id, {
+    event: 'LEADERBOARD_UPDATE',
+    competitionId: comp.id,
+    leaderboard,
+  });
+
+  return {
+    accepted: true,
+    isCorrect,
+    basePoints,
+    speedBonus,
+    pointsEarned: totalPoints,
+    responseMs,
+  };
+}
+
+// --- Express App & Middleware ---
+interface AuthedRequest extends Request {
+  user?: ServerUser;
+}
+
+function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+  const claims = verifyJwt(header.slice(7));
+  if (!claims || typeof claims.userId !== 'number') {
+    res.status(401).json({ error: 'Invalid or expired token' });
+    return;
+  }
+  const user = usersById.get(claims.userId);
+  if (!user) {
+    res.status(401).json({ error: 'Account not found' });
+    return;
+  }
+  req.user = user;
+  next();
+}
+
+function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
+  if (!req.user || req.user.role !== 'ROLE_ADMIN') {
+    res.status(403).json({ error: 'Administrator privileges required' });
+    return;
+  }
+  next();
+}
+
+async function bootstrapServer() {
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+
+  // Auth Routes
+  app.post('/api/auth/register', (req, res) => {
+    const { username, email, password, fullName } = req.body ?? {};
+    if (!username || !email || !password || !fullName || String(password).length < 6) {
+      res.status(400).json({ error: 'Username, email, full name, and 6+ char password are required' });
+      return;
+    }
+    const cleanEmail = String(email).trim().toLowerCase();
+    const cleanUser = String(username).trim();
+    if (usersByEmail.has(cleanEmail)) {
+      res.status(409).json({ error: 'Email is already registered' });
+      return;
+    }
+    for (const u of usersById.values()) {
+      if (u.username.toLowerCase() === cleanUser.toLowerCase()) {
+        res.status(409).json({ error: 'Username is already taken' });
+        return;
+      }
+    }
+    const user = createUserRecord(cleanUser, cleanEmail, String(fullName).trim(), String(password), 'ROLE_STUDENT', 0, 1);
+    const token = signJwt({ userId: user.id, role: user.role });
+    res.status(201).json({ token, user: serializeUser(user) });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    const { email, password } = req.body ?? {};
+    if (!email || !password) {
+      res.status(400).json({ error: 'Email and password are required' });
+      return;
+    }
+    const user = usersByEmail.get(String(email).trim().toLowerCase());
+    if (!user || !verifyPassword(String(password), user.passwordHash)) {
+      res.status(401).json({ error: 'Invalid email or password' });
+      return;
+    }
+    const token = signJwt({ userId: user.id, role: user.role });
+    res.json({ token, user: serializeUser(user) });
+  });
+
+  app.post('/api/auth/demo-student', (_req, res) => {
+    const token = signJwt({ userId: demoStudent.id, role: demoStudent.role });
+    res.json({ token, user: serializeUser(demoStudent) });
+  });
+
+  app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
+    res.json({ user: serializeUser(req.user!) });
+  });
+
+  // Admin Bootstrap & Claim (securecoder-persona compliant)
+  app.get('/api/admin/bootstrap-status', (_req, res) => {
+    const envPasscodeSet = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
+    res.json({
+      envPasscodeConfigured: envPasscodeSet,
+      adminClaimed: Boolean(adminClaimedHash),
+    });
+  });
+
+  app.post('/api/admin/bootstrap-claim', (req, res) => {
+    const envPasscode = process.env.ADMIN_PASSCODE?.trim();
+    const { email, fullName, password } = req.body ?? {};
+    if (!password || String(password).length < 8) {
+      res.status(400).json({ error: 'Admin password must be at least 8 characters' });
+      return;
+    }
+
+    if (envPasscode) {
+      if (String(password) !== envPasscode) {
+        res.status(401).json({ error: 'Invalid server ADMIN_PASSCODE' });
+        return;
+      }
+      const adminEmail = (email ? String(email) : 'admin@javamastery.dev').trim().toLowerCase();
+      let adminUser = usersByEmail.get(adminEmail);
+      if (!adminUser) {
+        adminUser = createUserRecord('jm_admin', adminEmail, fullName ? String(fullName) : 'Platform Admin', String(password), 'ROLE_ADMIN', 1200, 10);
+      } else {
+        adminUser.role = 'ROLE_ADMIN';
+      }
+      const token = signJwt({ userId: adminUser.id, role: adminUser.role });
+      res.json({ token, user: serializeUser(adminUser) });
+      return;
+    }
+
+    if (adminClaimedHash) {
+      // Already claimed — authenticate against claimed hash
+      if (!verifyPassword(String(password), adminClaimedHash)) {
+        res.status(401).json({ error: 'Invalid admin password' });
+        return;
+      }
+      const existingAdmin = adminClaimEmail ? usersByEmail.get(adminClaimEmail) : undefined;
+      if (!existingAdmin) {
+        res.status(500).json({ error: 'Admin account state missing' });
+        return;
+      }
+      const token = signJwt({ userId: existingAdmin.id, role: existingAdmin.role });
+      res.json({ token, user: serializeUser(existingAdmin) });
+      return;
+    }
+
+    // First-run atomic claim
+    const cleanEmail = (email ? String(email) : 'admin@javamastery.dev').trim().toLowerCase();
+    const cleanName = (fullName ? String(fullName) : 'Platform Administrator').trim();
+    adminClaimedHash = hashPassword(String(password));
+    adminClaimEmail = cleanEmail;
+    const adminUser = usersByEmail.get(cleanEmail)
+      ?? createUserRecord('jm_admin', cleanEmail, cleanName, String(password), 'ROLE_ADMIN', 1200, 10);
+    adminUser.role = 'ROLE_ADMIN';
+    adminUser.passwordHash = adminClaimedHash;
+    const token = signJwt({ userId: adminUser.id, role: adminUser.role });
+    res.status(201).json({ token, user: serializeUser(adminUser) });
+  });
+
+  // Courses & Topics
+  app.get('/api/topics', (_req, res) => {
+    const merged = ALL_TOPICS.map((t) => {
+      const over = customTopicOverrides.get(t.id);
+      return over ? { ...t, ...over } : t;
+    });
+    res.json(merged);
+  });
+
+  app.post('/api/student/topics/:topicId/complete', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.user!;
+    const topic = ALL_TOPICS.find((t) => t.id === req.params.topicId);
+    if (!topic) {
+      res.status(404).json({ error: 'Topic not found' });
+      return;
+    }
+    user.completedTopicIds.add(topic.id);
+    const xpAwarded = awardXpIdempotent(user, 'TOPIC_COMPLETE', topic.id, topic.xpReward);
+    if (user.completedTopicIds.size >= 1) user.unlockedAchievementCodes.add('FIRST_CODE');
+    const coreCount = Array.from(user.completedTopicIds).filter((id) => id.startsWith('core-java-')).length;
+    if (coreCount >= 5) user.unlockedAchievementCodes.add('JAVA_ROOKIE');
+    res.json({ xpAwarded, user: serializeUser(user) });
+  });
+
+  app.post('/api/student/projects/:projectId/steps/:stepNumber/complete', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.user!;
+    const project = DEVSPACE_PROJECTS.find((p) => p.id === req.params.projectId);
+    if (!project) {
+      res.status(404).json({ error: 'Project not found' });
+      return;
+    }
+    const key = `${project.id}:${req.params.stepNumber}`;
+    user.completedProjectSteps.add(key);
+    const xpAwarded = awardXpIdempotent(user, 'PROJECT_STEP', key, 25);
+    user.unlockedAchievementCodes.add('FULL_STACK_HERO');
+    res.json({ xpAwarded, user: serializeUser(user) });
+  });
+
+  // Quizzes (Server-side grading; answers NEVER exposed before submission)
+  app.get('/api/quizzes/:topicId', (req, res) => {
+    const topic = ALL_TOPICS.find((t) => t.id === req.params.topicId);
+    if (!topic) {
+      res.status(404).json({ error: 'Topic quiz not found' });
+      return;
+    }
+    const base = buildTopicQuizBank(topic);
+    const custom = customQuestionsByTopic.get(topic.id) ?? [];
+    const safeQuestions = [...base, ...custom].map(({ id, prompt, codeSnippet, difficulty, options }) => ({
+      id,
+      prompt,
+      codeSnippet,
+      difficulty,
+      options,
+    }));
+    res.json({
+      topicId: topic.id,
+      title: `${topic.title} Assessment`,
+      timeLimitSeconds: safeQuestions.length * 45,
+      passingPercentage: 60,
+      xpReward: 75,
+      questions: safeQuestions,
+    });
+  });
+
+  app.post('/api/quizzes/:topicId/submit', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.user!;
+    const topic = ALL_TOPICS.find((t) => t.id === req.params.topicId);
+    if (!topic) {
+      res.status(404).json({ error: 'Topic quiz not found' });
+      return;
+    }
+    const { answers, durationSeconds, questionIds } = req.body ?? {};
+    if (!answers || typeof answers !== 'object') {
+      res.status(400).json({ error: 'Answers map is required' });
+      return;
+    }
+    const fullBank = [...buildTopicQuizBank(topic), ...(customQuestionsByTopic.get(topic.id) ?? [])];
+    const selectedIds = Array.isArray(questionIds) && questionIds.length > 0 ? new Set(questionIds.map(String)) : null;
+    const filteredBank = selectedIds ? fullBank.filter((q) => selectedIds.has(q.id)) : fullBank;
+    const bank = filteredBank.length > 0 ? filteredBank : fullBank;
+    let correctCount = 0;
+    const breakdown = bank.map((q) => {
+      const selectedOptionId = String(answers[q.id] ?? '');
+      const isCorrect = selectedOptionId === q.correctOptionId;
+      if (isCorrect) correctCount++;
+      return {
+        questionId: q.id,
+        selectedOptionId: selectedOptionId || null,
+        correctOptionId: q.correctOptionId,
+        isCorrect,
+        explanation: q.explanation,
+      };
+    });
+
+    const totalQuestions = bank.length;
+    const percentage = Math.round(((correctCount * 100) / totalQuestions) * 100) / 100;
+    const passed = percentage >= 60;
+    const score = correctCount * 100;
+    const xpAwarded = passed ? awardXpIdempotent(user, 'QUIZ_PASS', topic.id, 75) : 0;
+
+    if (percentage === 100) {
+      user.unlockedAchievementCodes.add('BUG_HUNTER');
+    }
+    const passedCount = quizAttempts.filter((a) => a.userId === user.id && a.passed).length + (passed ? 1 : 0);
+    if (passedCount >= 5) {
+      user.unlockedAchievementCodes.add('QUIZ_MASTER');
+    }
+
+    const attempt: QuizAttemptRecord = {
+      id: nextAttemptId++,
+      userId: user.id,
+      topicId: topic.id,
+      topicTitle: topic.title,
+      score,
+      totalQuestions,
+      correctCount,
+      percentage,
+      passed,
+      xpAwarded,
+      durationSeconds: Math.max(1, Number(durationSeconds) || 30),
+      submittedAt: new Date().toISOString(),
+    };
+    quizAttempts.unshift(attempt);
+
+    res.json({
+      attemptId: attempt.id,
+      score,
+      totalQuestions,
+      correctCount,
+      percentage,
+      passed,
+      xpAwarded,
+      breakdown,
+      user: serializeUser(user),
+    });
+  });
+
+  app.get('/api/quiz-attempts/history', requireAuth, (req: AuthedRequest, res) => {
+    const mine = quizAttempts.filter((a) => a.userId === req.user!.id);
+    res.json(mine);
+  });
+
+  // Student Dashboard & Streaks
+  app.get('/api/student/dashboard', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.user!;
+    const attempts = quizAttempts.filter((a) => a.userId === user.id);
+    const today = new Date().toISOString().slice(0, 10);
+    const completedToday = user.activeDates.has(today) ? user.completedTopicIds.size : 0;
+    const missions = [
+      { id: 'm1', title: 'Complete one Java or SQL topic', target: 1, progress: Math.min(1, user.completedTopicIds.size), xpReward: 50, completed: user.completedTopicIds.size >= 1 },
+      { id: 'm2', title: 'Pass a topic-wise assessment', target: 1, progress: Math.min(1, attempts.filter((a) => a.passed).length), xpReward: 75, completed: attempts.some((a) => a.passed) },
+      { id: 'm3', title: 'Complete 2 DevSpace project steps', target: 2, progress: Math.min(2, user.completedProjectSteps.size), xpReward: 100, completed: user.completedProjectSteps.size >= 2 },
+      { id: 'm4', title: 'Join a live BattleZone arena', target: 1, progress: Math.min(1, serializeUser(user).competitionsPlayed), xpReward: 80, completed: serializeUser(user).competitionsPlayed >= 1 },
+    ];
+    res.json({
+      user: serializeUser(user),
+      attempts,
+      missions,
+      streakCalendar: Array.from(user.activeDates).sort(),
+      completedToday,
+      achievements: ACHIEVEMENTS,
+    });
+  });
+
+  // Global Leaderboard & Hall of Fame
+  app.get('/api/leaderboard', (_req, res) => {
+    const ranked = Array.from(usersById.values())
+      .sort((a, b) => b.xpPoints - a.xpPoints)
+      .map((u, idx) => ({
+        rank: idx + 1,
+        ...serializeUser(u),
+      }));
+    const hallOfFame = Array.from(competitionsById.values())
+      .filter((c) => c.status === 'ENDED' && c.results.length > 0)
+      .map((c) => ({
+        competitionId: c.id,
+        title: c.title,
+        topicCategory: c.topicCategory,
+        champion: c.results[0],
+        podium: c.results.slice(0, 3),
+      }));
+    res.json({ global: ranked, hallOfFame });
+  });
+
+  // BattleZone Competitions & Fun Quiz Parties
+  app.get('/api/competitions', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const list = Array.from(competitionsById.values())
+      .sort((a, b) => b.id - a.id)
+      .map((c) => ({
+        id: c.id,
+        roomCode: c.roomCode,
+        title: c.title,
+        topicId: c.topicId,
+        topicCategory: c.topicCategory,
+        difficulty: c.difficulty,
+        status: c.status,
+        questionTimerSeconds: c.questionTimerSeconds,
+        maxParticipants: c.maxParticipants,
+        participantCount: c.participants.size,
+        totalQuestions: c.questions.length,
+        scheduledStart: c.scheduledStart,
+        hostUserId: c.hostUserId,
+      }));
+    res.json(list);
+  });
+
+  app.get('/api/competitions/by-code/:roomCode', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const code = String(req.params.roomCode ?? '').trim().toUpperCase();
+    let comp = Array.from(competitionsById.values()).find((c) => c.roomCode === code);
+
+    const suppliedKey = typeof req.query.k === 'string' ? req.query.k.trim() : '';
+    const suppliedKeyHash = suppliedKey
+      ? crypto.createHash('sha256').update(suppliedKey).digest('hex').slice(0, 16)
+      : '';
+
+    // Only an authenticated Teacher Host handoff link (host=1 + matching key hash) may hydrate a room across servers.
+    // Student links must NEVER auto-create or resurrect an ended/expired quiz room.
+    if (!comp && req.query.host === '1' && suppliedKeyHash && typeof req.query.s === 'string' && req.query.s.trim().length > 0) {
+      try {
+        const decodedJson = Buffer.from(req.query.s.trim(), 'base64url').toString('utf8');
+        const parsed = JSON.parse(decodedJson);
+        if (parsed && typeof parsed === 'object' && typeof parsed.h === 'string' && parsed.h === suppliedKeyHash) {
+          const topic = ALL_TOPICS.find((t) => t.id === parsed.top) ?? ALL_TOPICS[0];
+          const cleanTitle = String(parsed.t ?? 'JavaMastery Live Quiz').replace(/[<>]/g, '').trim().slice(0, 80) || 'JavaMastery Live Quiz';
+          const qCount = Math.min(10, Math.max(3, Number(parsed.qc) || 5));
+          const timerSec = Math.min(45, Math.max(10, Number(parsed.tm) || 18));
+          const diff = parsed.d === 'EASY' || parsed.d === 'HARD' ? parsed.d : 'MEDIUM';
+
+          comp = {
+            id: nextCompId++,
+            roomCode: code,
+            title: cleanTitle,
+            topicCategory:
+              topic.courseSlug === 'core-java'
+                ? 'Core Java'
+                : topic.courseSlug === 'advanced-java'
+                  ? 'Advanced Java'
+                  : topic.courseSlug === 'sql'
+                    ? 'SQL & MySQL'
+                    : 'React JS',
+            topicId: topic.id,
+            difficulty: diff,
+            status: 'UPCOMING',
+            questionTimerSeconds: timerSec,
+            maxParticipants: 100,
+            hostUserId: 0,
+            hostTransferHash: parsed.h,
+            scheduledStart: new Date().toISOString(),
+            questions: pickQuestionsForTopic(topic.id, qCount),
+            participants: new Map(),
+            submissions: new Set(),
+            activeQuestionIndex: -1,
+            activeQuestionStartedAtMs: 0,
+            activeQuestionClosesAtMs: 0,
+            results: [],
+          };
+          competitionsById.set(comp.id, comp);
+          savePersistedState();
+        }
+      } catch {
+        // Ignore malformed spec and fall through to closed response
+      }
+    }
+
+    if (!comp) {
+      res.status(410).json({
+        closed: true,
+        error: 'This quiz link has ended or is no longer active. Please ask your teacher for a new quiz link.',
+      });
+      return;
+    }
+
+    let issuedHostToken: string | undefined;
+    let hostUserObj: ReturnType<typeof serializeUser> | undefined;
+    const validKeyMatch = Boolean(comp.hostTransferHash && suppliedKeyHash && suppliedKeyHash === comp.hostTransferHash);
+
+    if (req.query.host === '1' && (!comp.hostUserId || comp.hostUserId === 0 || validKeyMatch)) {
+      let hostUser: ServerUser | undefined = comp.hostUserId ? usersById.get(comp.hostUserId) : undefined;
+      const header = req.headers.authorization;
+      if (!hostUser && header && header.startsWith('Bearer ')) {
+        const claims = verifyJwt(header.slice(7));
+        if (claims && typeof claims.userId === 'number') {
+          hostUser = usersById.get(claims.userId);
+        }
+      }
+      if (!hostUser) {
+        const suffix = crypto.randomBytes(3).toString('hex');
+        hostUser = createUserRecord(
+          `host_${suffix}`,
+          `host_${suffix}@party.javamastery.local`,
+          'Teacher Host',
+          crypto.randomBytes(12).toString('hex'),
+          'ROLE_STUDENT',
+          0,
+          1
+        );
+      }
+      comp.hostUserId = hostUser.id;
+      if (!comp.hostTransferHash && suppliedKeyHash) {
+        comp.hostTransferHash = suppliedKeyHash;
+      }
+      issuedHostToken = signJwt({ userId: hostUser.id, username: hostUser.username, role: hostUser.role });
+      hostUserObj = serializeUser(hostUser);
+      savePersistedState();
+    }
+
+    res.json({
+      id: comp.id,
+      roomCode: comp.roomCode,
+      title: comp.title,
+      status: comp.status,
+      hostUserId: comp.hostUserId,
+      ...(issuedHostToken ? { token: issuedHostToken, user: hostUserObj } : {}),
+    });
+  });
+
+  app.post('/api/competitions/party', (req, res) => {
+    const {
+      title,
+      topicId,
+      difficulty,
+      questionTimerSeconds,
+      questionCount,
+      hostNickname,
+      hostCharacterId,
+      hostPlays = true,
+    } = req.body ?? {};
+
+    const cleanTitle = String(title ?? '').trim().slice(0, 80);
+    if (cleanTitle.length < 3) {
+      res.status(400).json({ error: 'Quiz party title must be at least 3 characters' });
+      return;
+    }
+
+    const topic = ALL_TOPICS.find((t) => t.id === topicId) ?? ALL_TOPICS[0];
+    const cleanNick = String(hostNickname ?? '').replace(/[<>]/g, '').trim().slice(0, 28) || 'QuizMaster';
+    const cleanChar = sanitizeCharacterId(hostCharacterId);
+
+    // Reuse authenticated caller if present, otherwise mint a scoped party host session
+    let hostUser: ServerUser | undefined;
+    let issuedToken: string | undefined;
+    const header = req.headers.authorization;
+    if (header && header.startsWith('Bearer ')) {
+      const claims = verifyJwt(header.slice(7));
+      if (claims && typeof claims.userId === 'number') {
+        hostUser = usersById.get(claims.userId);
+      }
+    }
+    if (!hostUser) {
+      const suffix = crypto.randomBytes(3).toString('hex');
+      hostUser = createUserRecord(
+        `party_${suffix}`,
+        `party_${suffix}@party.javamastery.local`,
+        cleanNick,
+        crypto.randomBytes(12).toString('hex'),
+        'ROLE_STUDENT',
+        0,
+        1
+      );
+      issuedToken = signJwt({ userId: hostUser.id, username: hostUser.username, role: hostUser.role });
+    }
+
+    const qCount = Math.min(10, Math.max(3, Number(questionCount) || 5));
+    const roomCode = `JM-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const participants = new Map<number, ServerCompetitionParticipant>();
+    if (hostPlays !== false) {
+      participants.set(hostUser.id, {
+        userId: hostUser.id,
+        username: hostUser.username,
+        fullName: hostUser.fullName,
+        nickname: cleanNick,
+        characterId: cleanChar,
+        joinedAtMs: Date.now(),
+        currentScore: 0,
+        correctCount: 0,
+        totalResponseMs: 0,
+      });
+    }
+
+    const comp: ServerCompetition = {
+      id: nextCompId++,
+      roomCode,
+      title: cleanTitle,
+      topicCategory:
+        topic.courseSlug === 'core-java'
+          ? 'Core Java'
+          : topic.courseSlug === 'advanced-java'
+            ? 'Advanced Java'
+            : topic.courseSlug === 'sql'
+              ? 'SQL & MySQL'
+              : 'React JS',
+      topicId: topic.id,
+      difficulty: difficulty === 'EASY' || difficulty === 'HARD' ? difficulty : 'MEDIUM',
+      status: 'UPCOMING',
+      questionTimerSeconds: Math.min(45, Math.max(10, Number(questionTimerSeconds) || 18)),
+      maxParticipants: 100,
+      hostUserId: hostUser.id,
+      scheduledStart: new Date().toISOString(),
+      questions: pickQuestionsForTopic(topic.id, qCount),
+      participants,
+      submissions: new Set(),
+      activeQuestionIndex: -1,
+      activeQuestionStartedAtMs: 0,
+      activeQuestionClosesAtMs: 0,
+      results: [],
+    };
+    competitionsById.set(comp.id, comp);
+    savePersistedState();
+
+    res.status(201).json({
+      id: comp.id,
+      roomCode: comp.roomCode,
+      title: comp.title,
+      topicId: comp.topicId,
+      difficulty: comp.difficulty,
+      questionTimerSeconds: comp.questionTimerSeconds,
+      totalQuestions: comp.questions.length,
+      hostUserId: hostUser.id,
+      ...(issuedToken ? { token: issuedToken, user: serializeUser(hostUser) } : {}),
+    });
+  });
+
+  app.get('/api/competitions/:id', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const rawParam = String(req.params.id ?? '').trim();
+    const numId = Number(rawParam);
+    const comp =
+      Number.isFinite(numId) && numId > 0
+        ? competitionsById.get(numId)
+        : Array.from(competitionsById.values()).find((c) => c.roomCode === rawParam.toUpperCase());
+    if (!comp) {
+      res.status(404).json({ error: 'Competition not found' });
+      return;
+    }
+    const uidParam = Number(req.query.uid);
+    if (Number.isFinite(uidParam) && uidParam > 0 && comp.participants.has(uidParam)) {
+      markParticipantHeartbeat(comp.id, uidParam);
+    } else {
+      const header = req.headers.authorization;
+      if (header && header.startsWith('Bearer ')) {
+        const claims = verifyJwt(header.slice(7));
+        if (claims && typeof claims.userId === 'number' && comp.participants.has(claims.userId)) {
+          markParticipantHeartbeat(comp.id, claims.userId);
+        }
+      }
+    }
+
+    const activeQ =
+      comp.status === 'LIVE' && comp.activeQuestionIndex >= 0 && comp.activeQuestionIndex < comp.questions.length
+        ? comp.questions[comp.activeQuestionIndex]
+        : null;
+    res.json({
+      id: comp.id,
+      roomCode: comp.roomCode,
+      title: comp.title,
+      topicId: comp.topicId,
+      topicCategory: comp.topicCategory,
+      difficulty: comp.difficulty,
+      status: comp.status,
+      questionTimerSeconds: comp.questionTimerSeconds,
+      maxParticipants: comp.maxParticipants,
+      hostUserId: comp.hostUserId,
+      totalQuestions: comp.questions.length,
+      leaderboard: computeCompetitionLeaderboard(comp),
+      results: comp.results,
+      revealedAnswer:
+        activeQ && comp.lastRevealedAnswer && comp.lastRevealedAnswer.questionId === activeQ.id
+          ? {
+              correctOptionId: comp.lastRevealedAnswer.correctOptionId,
+              explanation: comp.lastRevealedAnswer.explanation,
+            }
+          : null,
+      activeQuestion: activeQ
+        ? {
+            questionIndex: comp.activeQuestionIndex + 1,
+            totalQuestions: comp.questions.length,
+            question: {
+              id: activeQ.id,
+              prompt: activeQ.prompt,
+              codeSnippet: activeQ.codeSnippet,
+              difficulty: activeQ.difficulty,
+              options: activeQ.options,
+            },
+            closesAtEpochMs: comp.activeQuestionClosesAtMs,
+          }
+        : null,
+    });
+  });
+
+  function normalizeParticipantNickname(raw: string): string {
+    return raw.trim().replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  app.post('/api/competitions/:id/guest-join', (req, res) => {
+    const comp = competitionsById.get(Number(req.params.id));
+    if (!comp) {
+      res.status(404).json({ error: 'Quiz room not found' });
+      return;
+    }
+    if (comp.status === 'ENDED') {
+      res.status(400).json({ error: 'This quiz has ended. Please join using a new link generated by your teacher.' });
+      return;
+    }
+
+    const cleanNick = String(req.body?.nickname ?? '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 28);
+    if (cleanNick.length < 2) {
+      res.status(400).json({ error: 'Pick a funny nickname (at least 2 characters)' });
+      return;
+    }
+    const cleanChar = sanitizeCharacterId(req.body?.characterId);
+
+    let user: ServerUser | undefined;
+    let issuedToken: string | undefined;
+    const header = req.headers.authorization;
+    if (header && header.startsWith('Bearer ')) {
+      const claims = verifyJwt(header.slice(7));
+      if (claims && typeof claims.userId === 'number') {
+        user = usersById.get(claims.userId);
+      }
+    }
+
+    const normalizedNick = normalizeParticipantNickname(cleanNick);
+    const duplicateHolder = Array.from(comp.participants.values()).find(
+      (p) => normalizeParticipantNickname(p.nickname || p.fullName) === normalizedNick && (!user || p.userId !== user.id)
+    );
+    if (duplicateHolder) {
+      res.status(409).json({
+        error: `The name "${cleanNick}" is already taken in this quiz room. Please choose a different name!`,
+      });
+      return;
+    }
+
+    if (!user) {
+      const suffix = crypto.randomBytes(3).toString('hex');
+      user = createUserRecord(
+        `player_${suffix}`,
+        `player_${suffix}@party.javamastery.local`,
+        cleanNick,
+        crypto.randomBytes(12).toString('hex'),
+        'ROLE_STUDENT',
+        0,
+        1
+      );
+      issuedToken = signJwt({ userId: user.id, username: user.username, role: user.role });
+    }
+
+    const existing = comp.participants.get(user.id);
+    if (!existing && comp.participants.size >= comp.maxParticipants) {
+      res.status(409).json({ error: 'Quiz room is full' });
+      return;
+    }
+
+    const participant: ServerCompetitionParticipant = existing
+      ? { ...existing, nickname: cleanNick, characterId: cleanChar }
+      : {
+          userId: user.id,
+          username: user.username,
+          fullName: user.fullName,
+          nickname: cleanNick,
+          characterId: cleanChar,
+          joinedAtMs: Date.now(),
+          currentScore: 0,
+          correctCount: 0,
+          totalResponseMs: 0,
+        };
+
+    comp.participants.set(user.id, participant);
+    markParticipantHeartbeat(comp.id, user.id);
+    savePersistedState();
+    const leaderboard = computeCompetitionLeaderboard(comp);
+
+    broadcastRoom(comp.id, {
+      event: 'PARTICIPANT_JOINED',
+      competitionId: comp.id,
+      userId: user.id,
+      nickname: participant.nickname,
+      characterId: participant.characterId,
+      participantCount: comp.participants.size,
+      leaderboard,
+    });
+
+    res.json({
+      joined: true,
+      competitionId: comp.id,
+      participant: {
+        userId: user.id,
+        nickname: participant.nickname,
+        characterId: participant.characterId,
+      },
+      leaderboard,
+      ...(issuedToken ? { token: issuedToken, user: serializeUser(user) } : {}),
+    });
+  });
+
+  app.post('/api/competitions/:id/leave', requireAuth, (req: AuthedRequest, res) => {
+    const comp = competitionsById.get(Number(req.params.id));
+    if (!comp) {
+      res.status(404).json({ error: 'Competition not found' });
+      return;
+    }
+    const user = req.user!;
+    const existing = comp.participants.get(user.id);
+    if (!existing) {
+      res.json({ left: true });
+      return;
+    }
+
+    // Mark sockets belonging to this user as explicitly left so close handler won't double-announce
+    const clients = roomSockets.get(comp.id);
+    if (clients) {
+      for (const s of clients) {
+        const meta = socketIdentity.get(s);
+        if (meta && meta.userId === user.id) {
+          meta.explicitlyLeft = true;
+        }
+      }
+    }
+
+    if (comp.status === 'UPCOMING' || existing.currentScore === 0) {
+      comp.participants.delete(user.id);
+    }
+
+    const leaderboard = computeCompetitionLeaderboard(comp);
+    broadcastRoom(comp.id, {
+      event: 'PARTICIPANT_LEFT',
+      competitionId: comp.id,
+      userId: user.id,
+      nickname: existing.nickname || existing.fullName,
+      characterId: existing.characterId || 'turbo-duck',
+      participantCount: comp.participants.size,
+      leaderboard,
+    });
+
+    res.json({ left: true, leaderboard });
+  });
+
+  app.post('/api/competitions/:id/start', requireAuth, (req: AuthedRequest, res) => {
+    const comp = competitionsById.get(Number(req.params.id));
+    if (!comp) {
+      res.status(404).json({ error: 'Competition not found' });
+      return;
+    }
+    const user = req.user!;
+    if (user.id !== comp.hostUserId && user.role !== 'ROLE_ADMIN') {
+      res.status(403).json({ error: 'Only the quiz host or an admin can start this room' });
+      return;
+    }
+    if (comp.status !== 'UPCOMING') {
+      res.status(400).json({ error: 'Competition already started or ended' });
+      return;
+    }
+    comp.status = 'LIVE';
+    broadcastRoom(comp.id, { event: 'COMPETITION_STARTED', competitionId: comp.id, totalQuestions: comp.questions.length });
+    advanceCompetitionQuestion(comp, 0);
+    savePersistedState();
+    res.json({ started: true });
+  });
+
+  app.post('/api/competitions/:id/end', requireAuth, (req: AuthedRequest, res) => {
+    const comp = competitionsById.get(Number(req.params.id));
+    if (!comp) {
+      res.status(404).json({ error: 'Competition not found' });
+      return;
+    }
+    const user = req.user!;
+    if (user.id !== comp.hostUserId && user.role !== 'ROLE_ADMIN') {
+      res.status(403).json({ error: 'Only the quiz host or an admin can end this room' });
+      return;
+    }
+    finishCompetition(comp);
+    res.json({ ended: true, results: comp.results });
+  });
+
+  app.post('/api/competitions/:id/reattempt', requireAuth, (req: AuthedRequest, res) => {
+    const comp = competitionsById.get(Number(req.params.id));
+    if (!comp) {
+      res.status(404).json({ error: 'Competition not found' });
+      return;
+    }
+    if (comp.status === 'ENDED') {
+      res.status(400).json({
+        error: 'This quiz has ended and cannot be reopened. Generate a new quiz link so students can join the next round.',
+      });
+      return;
+    }
+    const user = req.user!;
+    if (user.id !== comp.hostUserId && user.role !== 'ROLE_ADMIN') {
+      res.status(403).json({ error: 'Only the quiz host or an admin can reset this room' });
+      return;
+    }
+    if (comp.timerHandle) clearTimeout(comp.timerHandle);
+
+    comp.status = 'UPCOMING';
+    comp.activeQuestionIndex = -1;
+    comp.activeQuestionStartedAtMs = 0;
+    comp.activeQuestionClosesAtMs = 0;
+    comp.results = [];
+    comp.submissions.clear();
+    comp.questions = pickQuestionsForTopic(comp.topicId, comp.questions.length || 5);
+
+    for (const participant of comp.participants.values()) {
+      participant.currentScore = 0;
+      participant.correctCount = 0;
+      participant.totalResponseMs = 0;
+    }
+
+    const leaderboard = computeCompetitionLeaderboard(comp);
+    broadcastRoom(comp.id, {
+      event: 'COMPETITION_REOPENED',
+      competitionId: comp.id,
+      status: comp.status,
+      totalQuestions: comp.questions.length,
+      leaderboard,
+    });
+    savePersistedState();
+
+    res.json({
+      reopened: true,
+      id: comp.id,
+      status: comp.status,
+      totalQuestions: comp.questions.length,
+      leaderboard,
+    });
+  });
+
+  app.post('/api/competitions/:id/rematch', requireAuth, (req: AuthedRequest, res) => {
+    const source = competitionsById.get(Number(req.params.id));
+    if (!source) {
+      res.status(404).json({ error: 'Competition not found' });
+      return;
+    }
+
+    const caller = req.user!;
+    if (caller.id !== source.hostUserId && caller.role !== 'ROLE_ADMIN') {
+      res.status(403).json({ error: 'Only the teacher host can generate a new quiz link after a quiz ends.' });
+      return;
+    }
+
+    const existingParticipant = source.participants.get(caller.id);
+    const cleanNick =
+      String(req.body?.nickname ?? existingParticipant?.nickname ?? caller.fullName ?? '')
+        .replace(/[<>]/g, '')
+        .trim()
+        .slice(0, 28) || 'TeacherHost';
+    const cleanChar = sanitizeCharacterId(req.body?.characterId ?? existingParticipant?.characterId);
+
+    const roomCode = `JM-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const participants = new Map<number, ServerCompetitionParticipant>();
+    if (existingParticipant) {
+      participants.set(caller.id, {
+        userId: caller.id,
+        username: caller.username,
+        fullName: caller.fullName,
+        nickname: cleanNick,
+        characterId: cleanChar,
+        joinedAtMs: Date.now(),
+        currentScore: 0,
+        correctCount: 0,
+        totalResponseMs: 0,
+      });
+    }
+
+    const baseTitle = source.title.replace(/\s*\(New Round\)$/i, '').replace(/\s*\(Reattempt\)$/i, '');
+    const comp: ServerCompetition = {
+      id: nextCompId++,
+      roomCode,
+      title: `${baseTitle} (New Round)`,
+      topicCategory: source.topicCategory,
+      topicId: source.topicId,
+      difficulty: source.difficulty,
+      status: 'UPCOMING',
+      questionTimerSeconds: source.questionTimerSeconds,
+      maxParticipants: source.maxParticipants,
+      hostUserId: caller.id,
+      scheduledStart: new Date().toISOString(),
+      questions: pickQuestionsForTopic(source.topicId, source.questions.length || 5),
+      participants,
+      submissions: new Set(),
+      activeQuestionIndex: -1,
+      activeQuestionStartedAtMs: 0,
+      activeQuestionClosesAtMs: 0,
+      results: [],
+    };
+    competitionsById.set(comp.id, comp);
+    savePersistedState();
+
+    res.status(201).json({
+      id: comp.id,
+      roomCode: comp.roomCode,
+      title: comp.title,
+      topicId: comp.topicId,
+      difficulty: comp.difficulty,
+      questionTimerSeconds: comp.questionTimerSeconds,
+      totalQuestions: comp.questions.length,
+      hostUserId: caller.id,
+    });
+  });
+
+  app.post('/api/competitions/:id/join', requireAuth, (req: AuthedRequest, res) => {
+    const comp = competitionsById.get(Number(req.params.id));
+    if (!comp) {
+      res.status(404).json({ error: 'Competition not found' });
+      return;
+    }
+    if (comp.status === 'ENDED') {
+      res.status(400).json({ error: 'This quiz has ended. Please join using a new link generated by your teacher.' });
+      return;
+    }
+    const user = req.user!;
+    const cleanNick =
+      String(req.body?.nickname ?? user.fullName)
+        .replace(/[<>]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 28) || user.fullName;
+    const cleanChar = sanitizeCharacterId(req.body?.characterId);
+    const normalizedNick = normalizeParticipantNickname(cleanNick);
+    const duplicateHolder = Array.from(comp.participants.values()).find(
+      (p) => normalizeParticipantNickname(p.nickname || p.fullName) === normalizedNick && p.userId !== user.id
+    );
+    if (duplicateHolder) {
+      res.status(409).json({
+        error: `The name "${cleanNick}" is already taken in this quiz room. Please choose a different name!`,
+      });
+      return;
+    }
+    if (!comp.participants.has(user.id)) {
+      if (comp.participants.size >= comp.maxParticipants) {
+        res.status(409).json({ error: 'Competition room is full' });
+        return;
+      }
+      comp.participants.set(user.id, {
+        userId: user.id,
+        username: user.username,
+        fullName: user.fullName,
+        nickname: cleanNick,
+        characterId: cleanChar,
+        joinedAtMs: Date.now(),
+        currentScore: 0,
+        correctCount: 0,
+        totalResponseMs: 0,
+      });
+      savePersistedState();
+      broadcastRoom(comp.id, {
+        event: 'PARTICIPANT_JOINED',
+        competitionId: comp.id,
+        userId: user.id,
+        nickname: cleanNick,
+        characterId: cleanChar,
+        participantCount: comp.participants.size,
+        leaderboard: computeCompetitionLeaderboard(comp),
+      });
+    }
+    res.json({ joined: true, competitionId: comp.id, leaderboard: computeCompetitionLeaderboard(comp) });
+  });
+
+  app.post('/api/competitions/join-by-code', requireAuth, (req: AuthedRequest, res) => {
+    const code = String(req.body?.roomCode ?? '').trim().toUpperCase();
+    const comp = Array.from(competitionsById.values()).find((c) => c.roomCode === code);
+    if (!comp) {
+      res.status(404).json({ error: `No competition room found for code ${code}` });
+      return;
+    }
+    if (comp.status === 'ENDED') {
+      res.status(400).json({ error: 'This quiz has ended. Please join using a new link generated by your teacher.' });
+      return;
+    }
+    const user = req.user!;
+    const cleanNick = user.fullName.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 28) || user.username;
+    const normalizedNick = normalizeParticipantNickname(cleanNick);
+    const duplicateHolder = Array.from(comp.participants.values()).find(
+      (p) => normalizeParticipantNickname(p.nickname || p.fullName) === normalizedNick && p.userId !== user.id
+    );
+    if (duplicateHolder) {
+      res.status(409).json({
+        error: `The name "${cleanNick}" is already taken in this quiz room. Please use a different name!`,
+      });
+      return;
+    }
+    if (!comp.participants.has(user.id)) {
+      comp.participants.set(user.id, {
+        userId: user.id,
+        username: user.username,
+        fullName: user.fullName,
+        nickname: cleanNick,
+        characterId: 'turbo-duck',
+        joinedAtMs: Date.now(),
+        currentScore: 0,
+        correctCount: 0,
+        totalResponseMs: 0,
+      });
+      broadcastRoom(comp.id, {
+        event: 'PARTICIPANT_JOINED',
+        competitionId: comp.id,
+        userId: user.id,
+        nickname: user.fullName,
+        characterId: 'turbo-duck',
+        participantCount: comp.participants.size,
+        leaderboard: computeCompetitionLeaderboard(comp),
+      });
+    }
+    markParticipantHeartbeat(comp.id, user.id);
+    res.json({ competitionId: comp.id, roomCode: comp.roomCode });
+  });
+
+  app.post('/api/competitions/:id/submit', requireAuth, (req: AuthedRequest, res) => {
+    const comp = competitionsById.get(Number(req.params.id));
+    if (!comp) {
+      res.status(404).json({ error: 'Competition not found' });
+      return;
+    }
+    markParticipantHeartbeat(comp.id, req.user!.id);
+    const { questionId, selectedOptionId } = req.body ?? {};
+    try {
+      const result = processArenaSubmission(comp, req.user!, String(questionId), String(selectedOptionId));
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  // Admin Competition & Content Management
+  app.post('/api/admin/competitions', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+    const { title, topicId, difficulty, questionTimerSeconds, maxParticipants } = req.body ?? {};
+    const topic = ALL_TOPICS.find((t) => t.id === topicId) ?? ALL_TOPICS[0];
+    if (!title || String(title).trim().length < 3) {
+      res.status(400).json({ error: 'Competition title is required' });
+      return;
+    }
+    const roomCode = `JM-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const comp: ServerCompetition = {
+      id: nextCompId++,
+      roomCode,
+      title: String(title).trim(),
+      topicCategory: topic.courseSlug === 'core-java' ? 'Core Java' : topic.courseSlug === 'advanced-java' ? 'Advanced Java' : topic.courseSlug === 'sql' ? 'SQL & MySQL' : 'React JS',
+      topicId: topic.id,
+      difficulty: difficulty === 'EASY' || difficulty === 'HARD' ? difficulty : 'MEDIUM',
+      status: 'UPCOMING',
+      questionTimerSeconds: Math.min(45, Math.max(10, Number(questionTimerSeconds) || 18)),
+      maxParticipants: Math.min(500, Math.max(2, Number(maxParticipants) || 50)),
+      scheduledStart: new Date().toISOString(),
+      questions: pickQuestionsForTopic(topic.id, 5),
+      participants: new Map(),
+      submissions: new Set(),
+      activeQuestionIndex: -1,
+      activeQuestionStartedAtMs: 0,
+      activeQuestionClosesAtMs: 0,
+      results: [],
+    };
+    competitionsById.set(comp.id, comp);
+    res.status(201).json({ id: comp.id, roomCode: comp.roomCode, title: comp.title });
+  });
+
+  app.post('/api/admin/competitions/:id/start', requireAuth, requireAdmin, (req, res) => {
+    const comp = competitionsById.get(Number(req.params.id));
+    if (!comp) {
+      res.status(404).json({ error: 'Competition not found' });
+      return;
+    }
+    if (comp.status !== 'UPCOMING') {
+      res.status(400).json({ error: 'Competition already started or ended' });
+      return;
+    }
+    comp.status = 'LIVE';
+    broadcastRoom(comp.id, { event: 'COMPETITION_STARTED', competitionId: comp.id, totalQuestions: comp.questions.length });
+    advanceCompetitionQuestion(comp, 0);
+    res.json({ started: true });
+  });
+
+  app.post('/api/admin/competitions/:id/end', requireAuth, requireAdmin, (req, res) => {
+    const comp = competitionsById.get(Number(req.params.id));
+    if (!comp) {
+      res.status(404).json({ error: 'Competition not found' });
+      return;
+    }
+    finishCompetition(comp);
+    res.json({ ended: true, results: comp.results });
+  });
+
+  app.get('/api/admin/overview', requireAuth, requireAdmin, (_req, res) => {
+    res.json({
+      stats: {
+        totalStudents: usersById.size,
+        totalTutorials: ALL_TOPICS.length,
+        totalQuizzes: ALL_TOPICS.length,
+        totalCompetitions: competitionsById.size,
+        totalProjects: DEVSPACE_PROJECTS.length,
+        totalQuizAttempts: quizAttempts.length,
+      },
+      users: Array.from(usersById.values()).map(serializeUser),
+      recentAttempts: quizAttempts.slice(0, 20),
+    });
+  });
+
+  app.post('/api/admin/questions', requireAuth, requireAdmin, (req, res) => {
+    const { topicId, prompt, difficulty, optionA, optionB, optionC, optionD, correctLabel, explanation } = req.body ?? {};
+    const topic = ALL_TOPICS.find((t) => t.id === topicId);
+    if (!topic || !prompt || !optionA || !optionB || !optionC || !optionD) {
+      res.status(400).json({ error: 'Topic, prompt, and all 4 options are required' });
+      return;
+    }
+    const list = customQuestionsByTopic.get(topic.id) ?? [];
+    const qId = `${topic.id}-custom-${Date.now()}`;
+    const labelMap: Record<'A' | 'B' | 'C' | 'D', string> = {
+      A: `${qId}-a`,
+      B: `${qId}-b`,
+      C: `${qId}-c`,
+      D: `${qId}-d`,
+    };
+    const safeLabel = (['A', 'B', 'C', 'D'].includes(String(correctLabel)) ? String(correctLabel) : 'A') as 'A' | 'B' | 'C' | 'D';
+    const q: InternalQuizQuestion = {
+      id: qId,
+      prompt: String(prompt).trim(),
+      difficulty: difficulty === 'EASY' || difficulty === 'HARD' ? difficulty : 'MEDIUM',
+      options: [
+        { id: labelMap.A, label: 'A', text: String(optionA).trim() },
+        { id: labelMap.B, label: 'B', text: String(optionB).trim() },
+        { id: labelMap.C, label: 'C', text: String(optionC).trim() },
+        { id: labelMap.D, label: 'D', text: String(optionD).trim() },
+      ],
+      correctOptionId: labelMap[safeLabel],
+      explanation: String(explanation || 'Verified by JavaMastery Admin.'),
+    };
+    list.push(q);
+    customQuestionsByTopic.set(topic.id, list);
+    res.status(201).json({ added: true, questionId: qId });
+  });
+
+  app.patch('/api/admin/topics/:topicId', requireAuth, requireAdmin, (req, res) => {
+    const topic = ALL_TOPICS.find((t) => t.id === req.params.topicId);
+    if (!topic) {
+      res.status(404).json({ error: 'Topic not found' });
+      return;
+    }
+    const { title, introduction, difficulty } = req.body ?? {};
+    customTopicOverrides.set(topic.id, {
+      title: title ? String(title).trim() : topic.title,
+      introduction: introduction ? String(introduction).trim() : topic.introduction,
+      difficulty: difficulty === 'BEGINNER' || difficulty === 'INTERMEDIATE' || difficulty === 'ADVANCED' ? difficulty : topic.difficulty,
+    });
+    res.json({ updated: true });
+  });
+
+  // Community Discussions
+  app.get('/api/community/posts', (req, res) => {
+    const header = req.headers.authorization;
+    let viewerId = -1;
+    if (header && header.startsWith('Bearer ')) {
+      const claims = verifyJwt(header.slice(7));
+      if (claims && typeof claims.userId === 'number') viewerId = claims.userId;
+    }
+    res.json(
+      communityPosts.map((p) => ({
+        id: p.id,
+        userId: p.userId,
+        username: p.username,
+        fullName: p.fullName,
+        category: p.category,
+        topicSlug: p.topicSlug,
+        title: p.title,
+        body: p.body,
+        likesCount: p.likedUserIds.size,
+        likedByMe: p.likedUserIds.has(viewerId),
+        comments: p.comments,
+        createdAt: p.createdAt,
+      }))
+    );
+  });
+
+  app.post('/api/community/posts', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.user!;
+    const { title, body, category, topicSlug } = req.body ?? {};
+    if (!title || !body || String(title).trim().length < 4) {
+      res.status(400).json({ error: 'Post title and description are required' });
+      return;
+    }
+    const allowedCats = ['Discussion', 'Q&A', 'Study Group', 'Arena', 'Project Showcase'] as const;
+    const cat = allowedCats.includes(category) ? category : 'Discussion';
+    const post: ServerPost = {
+      id: nextPostId++,
+      userId: user.id,
+      username: user.username,
+      fullName: user.fullName,
+      category: cat,
+      topicSlug: topicSlug ? String(topicSlug) : undefined,
+      title: String(title).trim(),
+      body: String(body).trim(),
+      likedUserIds: new Set(),
+      comments: [],
+      createdAt: new Date().toISOString(),
+    };
+    communityPosts.unshift(post);
+    res.status(201).json({
+      ...post,
+      likesCount: 0,
+      likedByMe: false,
+    });
+  });
+
+  app.post('/api/community/posts/:id/like', requireAuth, (req: AuthedRequest, res) => {
+    const post = communityPosts.find((p) => p.id === Number(req.params.id));
+    if (!post) {
+      res.status(404).json({ error: 'Post not found' });
+      return;
+    }
+    const uid = req.user!.id;
+    if (post.likedUserIds.has(uid)) {
+      post.likedUserIds.delete(uid);
+    } else {
+      post.likedUserIds.add(uid);
+    }
+    res.json({ likesCount: post.likedUserIds.size, likedByMe: post.likedUserIds.has(uid) });
+  });
+
+  app.post('/api/community/posts/:id/comments', requireAuth, (req: AuthedRequest, res) => {
+    const post = communityPosts.find((p) => p.id === Number(req.params.id));
+    if (!post) {
+      res.status(404).json({ error: 'Post not found' });
+      return;
+    }
+    const body = String(req.body?.body ?? '').trim();
+    if (!body) {
+      res.status(400).json({ error: 'Comment text is required' });
+      return;
+    }
+    const user = req.user!;
+    const comment: ServerComment = {
+      id: nextCommentId++,
+      userId: user.id,
+      username: user.username,
+      fullName: user.fullName,
+      body,
+      createdAt: new Date().toISOString(),
+    };
+    post.comments.push(comment);
+    res.status(201).json(comment);
+  });
+
+  // --- Attach HTTP + WebSocket Server ---
+  const httpServer = http.createServer(app);
+  const wss = new WebSocketServer({ server: httpServer, path: '/ws/arena' });
+
+  wss.on('connection', (ws, req) => {
+    const url = new URL(req.url || '/ws/arena', `http://localhost:${PORT}`);
+    const compId = Number(url.searchParams.get('competitionId'));
+    if (!compId || !competitionsById.has(compId)) {
+      ws.close(1008, 'Unknown competitionId');
+      return;
+    }
+
+    let boundUserId: number | undefined;
+    const queryToken = url.searchParams.get('token');
+    if (queryToken) {
+      const claims = verifyJwt(queryToken);
+      if (claims && typeof claims.userId === 'number' && usersById.has(claims.userId)) {
+        boundUserId = claims.userId;
+      }
+    }
+
+    if (!roomSockets.has(compId)) roomSockets.set(compId, new Set());
+    roomSockets.get(compId)!.add(ws);
+    socketIdentity.set(ws, { compId, userId: boundUserId });
+    if (boundUserId) {
+      markParticipantHeartbeat(compId, boundUserId);
+    }
+
+    ws.on('message', (raw) => {
+      try {
+        const msg = JSON.parse(raw.toString()) as { type?: string; token?: string };
+        if (msg.type === 'IDENTIFY' && typeof msg.token === 'string') {
+          const claims = verifyJwt(msg.token);
+          if (claims && typeof claims.userId === 'number' && usersById.has(claims.userId)) {
+            const meta = socketIdentity.get(ws);
+            if (meta) {
+              meta.userId = claims.userId;
+              meta.explicitlyLeft = false;
+              markParticipantHeartbeat(compId, claims.userId);
+            }
+          }
+        }
+      } catch {
+        // Ignore non-JSON frames
+      }
+    });
+
+    const comp = competitionsById.get(compId)!;
+    // Send authoritative initial sync snapshot
+    const activeQ =
+      comp.status === 'LIVE' && comp.activeQuestionIndex >= 0 && comp.activeQuestionIndex < comp.questions.length
+        ? comp.questions[comp.activeQuestionIndex]
+        : null;
+
+    ws.send(
+      JSON.stringify({
+        event: 'ROOM_SYNC',
+        competitionId: comp.id,
+        status: comp.status,
+        hostUserId: comp.hostUserId,
+        leaderboard: computeCompetitionLeaderboard(comp),
+        results: comp.results,
+        activeQuestion: activeQ
+          ? {
+              questionIndex: comp.activeQuestionIndex + 1,
+              totalQuestions: comp.questions.length,
+              question: {
+                id: activeQ.id,
+                prompt: activeQ.prompt,
+                codeSnippet: activeQ.codeSnippet,
+                difficulty: activeQ.difficulty,
+                options: activeQ.options,
+              },
+              closesAtEpochMs: comp.activeQuestionClosesAtMs,
+            }
+          : null,
+      })
+    );
+
+    ws.on('close', () => {
+      const meta = socketIdentity.get(ws);
+      socketIdentity.delete(ws);
+      roomSockets.get(compId)?.delete(ws);
+
+      if (meta?.userId && !meta.explicitlyLeft && countUserSocketsInRoom(compId, meta.userId) === 0) {
+        scheduleDisconnectCheck(compId, meta.userId);
+      }
+    });
+  });
+
+  // Ensure unknown /api/* paths return JSON 404 rather than HTML SPA fallback
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found' });
+  });
+
+  const escapeHtmlAttr = (val: string) =>
+    val.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+  const resolveQuizInviteRequest = (req: express.Request) => {
+    const joinParam = typeof req.query.join === 'string' ? req.query.join.trim().toUpperCase() : '';
+    const pathJoinMatch = req.path.match(/^\/arena\/join\/([^/]+)/i);
+    const roomCode = joinParam || (pathJoinMatch ? decodeURIComponent(pathJoinMatch[1]).toUpperCase() : '');
+    const isQuizSlug =
+      req.method === 'GET' &&
+      !/\.[a-z0-9]+$/i.test(req.path) &&
+      (Boolean(roomCode) || req.path.toLowerCase().includes('all-the-best'));
+    return { roomCode, isQuizSlug };
+  };
+
+  const injectQuizMetaTags = (html: string, roomCode: string): string => {
+    const matchedComp = roomCode
+      ? Array.from(competitionsById.values()).find((c) => c.roomCode === roomCode)
+      : undefined;
+    const rawTitle = matchedComp?.title || 'Java Daily Quiz — All The Best!';
+    const ogTitle = /all the best/i.test(rawTitle) ? rawTitle : `${rawTitle} — All The Best!`;
+    const safeOgTitle = escapeHtmlAttr(ogTitle);
+    const safeDesc = escapeHtmlAttr(
+      matchedComp
+        ? `Join live Java Quiz (${matchedComp.roomCode}) · Choose your funny nickname & character and compete!`
+        : 'Java Daily Quiz — All The Best! Choose a unique nickname & character and join live.'
+    );
+
+    return html
+      .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeOgTitle} | JavaMastery</title>`)
+      .replace(
+        /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
+        `<meta property="og:title" content="${safeOgTitle}" />`
+      )
+      .replace(
+        /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
+        `<meta property="og:description" content="${safeDesc}" />`
+      )
+      .replace(
+        /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
+        `<meta name="description" content="${safeDesc}" />`
+      );
+  };
+
+  // --- Vite Middleware (Dev) or Static Dist (Prod) ---
+  if (process.env.NODE_ENV === 'production' && fs.existsSync(path.resolve('dist'))) {
+    app.use(express.static(path.resolve('dist'), { index: false }));
+    app.get('*', (req, res) => {
+      const indexPath = path.resolve('dist/index.html');
+      const { roomCode, isQuizSlug } = resolveQuizInviteRequest(req);
+      if (isQuizSlug && fs.existsSync(indexPath)) {
+        const html = fs.readFileSync(indexPath, 'utf8');
+        res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send(injectQuizMetaTags(html, roomCode));
+        return;
+      }
+      res.sendFile(indexPath);
+    });
+  } else {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.get('*', async (req, res, next) => {
+      const { roomCode, isQuizSlug } = resolveQuizInviteRequest(req);
+      if (!isQuizSlug) {
+        return next();
+      }
+      try {
+        const rawHtml = fs.readFileSync(path.resolve('index.html'), 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, injectQuizMetaTags(rawHtml, roomCode));
+        res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send(transformed);
+      } catch (err) {
+        next(err);
+      }
+    });
+    app.use(vite.middlewares);
+  }
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`JavaMastery full-stack preview running at http://localhost:${PORT}`);
+  });
+}
+
+bootstrapServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});
