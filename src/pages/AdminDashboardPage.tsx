@@ -1,0 +1,428 @@
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Play, PlusCircle, Shield, StopCircle } from 'lucide-react';
+import { ALL_TOPICS } from '../data/curriculum';
+import { CompetitionSummary } from '../types/domain';
+import { api, ensureArray, extractApiError } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+
+export function AdminDashboardPage() {
+  const { isAdmin, claimOrLoginAdmin, notify } = useAuth();
+
+  // Bootstrap status
+  const [bootstrap, setBootstrap] = useState<{ envPasscodeConfigured: boolean; adminClaimed: boolean } | null>(null);
+  const [adminEmail, setAdminEmail] = useState('admin@javamastery.dev');
+  const [adminName, setAdminName] = useState('Platform Admin');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+
+  // Admin workspace data
+  const [stats, setStats] = useState<any>(null);
+  const [users, setUsers] = useState<any[]>([]);
+  const [competitions, setCompetitions] = useState<CompetitionSummary[]>([]);
+
+  // Create Competition Form
+  const [compTitle, setCompTitle] = useState('');
+  const [compTopicId, setCompTopicId] = useState(ALL_TOPICS[0].id);
+  const [compDiff, setCompDiff] = useState<'EASY' | 'MEDIUM' | 'HARD'>('MEDIUM');
+  const [compTimer, setCompTimer] = useState(18);
+  const [compMax, setCompMax] = useState(50);
+
+  // Add Question Form
+  const [qTopicId, setQTopicId] = useState(ALL_TOPICS[0].id);
+  const [qPrompt, setQPrompt] = useState('');
+  const [optA, setOptA] = useState('');
+  const [optB, setOptB] = useState('');
+  const [optC, setOptC] = useState('');
+  const [optD, setOptD] = useState('');
+  const [correctLabel, setCorrectLabel] = useState<'A' | 'B' | 'C' | 'D'>('A');
+  const [qExplanation, setQExplanation] = useState('');
+
+  const loadAdminData = async () => {
+    try {
+      const [ov, comps] = await Promise.all([
+        api.get('/admin/overview'),
+        api.get<CompetitionSummary[]>('/competitions'),
+      ]);
+      setStats(ov.data?.stats);
+      setUsers(ensureArray(ov.data?.users));
+      setCompetitions(ensureArray<CompetitionSummary>(comps.data));
+    } catch (err) {
+      notify(extractApiError(err, 'Failed to load admin overview'), 'error');
+    }
+  };
+
+  useEffect(() => {
+    api.get('/admin/bootstrap-status').then(({ data }) => setBootstrap(data)).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (isAdmin) {
+      loadAdminData();
+    }
+  }, [isAdmin]);
+
+  const handleClaimOrLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    try {
+      await claimOrLoginAdmin(adminEmail, adminName, adminPassword);
+      setAdminPassword('');
+    } catch (err) {
+      setAuthError((err as Error).message);
+    }
+  };
+
+  const handleCreateCompetition = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const { data } = await api.post('/admin/competitions', {
+        title: compTitle,
+        topicId: compTopicId,
+        difficulty: compDiff,
+        questionTimerSeconds: compTimer,
+        maxParticipants: compMax,
+      });
+      notify(`Created room ${data.roomCode}`, 'success');
+      setCompTitle('');
+      loadAdminData();
+    } catch (err) {
+      notify(extractApiError(err, 'Failed to create competition'), 'error');
+    }
+  };
+
+  const handleStartComp = async (id: number) => {
+    try {
+      await api.post(`/admin/competitions/${id}/start`);
+      notify('Live competition launched!', 'success');
+      loadAdminData();
+    } catch (err) {
+      notify(extractApiError(err, 'Could not start competition'), 'error');
+    }
+  };
+
+  const handleEndComp = async (id: number) => {
+    try {
+      await api.post(`/admin/competitions/${id}/end`);
+      notify('Competition ended & winners finalized', 'success');
+      loadAdminData();
+    } catch (err) {
+      notify(extractApiError(err, 'Could not end competition'), 'error');
+    }
+  };
+
+  const handleAddQuestion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.post('/admin/questions', {
+        topicId: qTopicId,
+        prompt: qPrompt,
+        difficulty: 'MEDIUM',
+        optionA: optA,
+        optionB: optB,
+        optionC: optC,
+        optionD: optD,
+        correctLabel,
+        explanation: qExplanation,
+      });
+      notify('Question added to topic quiz bank', 'success');
+      setQPrompt(''); setOptA(''); setOptB(''); setOptC(''); setOptD(''); setQExplanation('');
+    } catch (err) {
+      notify(extractApiError(err, 'Failed to add question'), 'error');
+    }
+  };
+
+  if (!isAdmin) {
+    const needsFirstClaim = bootstrap && !bootstrap.envPasscodeConfigured && !bootstrap.adminClaimed;
+    return (
+      <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12">
+        <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#0B1120] p-6 sm:p-8 space-y-5">
+          <div className="flex items-center gap-2 text-cyan-400 text-xs font-semibold">
+            <Shield className="h-4 w-4" />
+            <span>SECURED ADMIN CONSOLE</span>
+          </div>
+          <h1 className="font-display text-2xl font-bold text-white">
+            {needsFirstClaim ? 'Claim Initial Admin Access' : 'Admin Sign-In'}
+          </h1>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            {needsFirstClaim
+              ? 'No administrator password has been claimed yet. Choose an 8+ character password to lock and initialize the Admin Console.'
+              : 'Enter the administrator passcode or claimed password to manage competitions, quizzes, and students.'}
+          </p>
+
+          {authError && (
+            <div className="rounded-lg border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-200">
+              {authError}
+            </div>
+          )}
+
+          <form onSubmit={handleClaimOrLogin} className="space-y-4">
+            {needsFirstClaim && (
+              <>
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">Admin Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={adminEmail}
+                    onChange={(e) => setAdminEmail(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-sm text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-300 mb-1">Display Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={adminName}
+                    onChange={(e) => setAdminName(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-sm text-white"
+                  />
+                </div>
+              </>
+            )}
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">
+                {bootstrap?.envPasscodeConfigured ? 'Server ADMIN_PASSCODE' : 'Admin Password (8+ chars)'}
+              </label>
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={adminPassword}
+                onChange={(e) => setAdminPassword(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full rounded-lg bg-blue-600 py-2.5 text-sm font-semibold text-white hover:bg-blue-500 cursor-pointer"
+            >
+              {needsFirstClaim ? 'Claim & Enter Admin Console' : 'Unlock Admin Console'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 space-y-8">
+      <div>
+        <p className="text-xs font-medium text-cyan-400 mb-1">Platform Administration</p>
+        <h1 className="font-display text-3xl font-bold text-white">JavaMastery Admin Console</h1>
+      </div>
+
+      {/* Stats Grid */}
+      {stats && (
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 font-mono tabular-nums">
+          {[
+            { label: 'Total Users', val: stats.totalStudents },
+            { label: 'Tutorials', val: stats.totalTutorials },
+            { label: 'Topic Quizzes', val: stats.totalQuizzes },
+            { label: 'Competitions', val: stats.totalCompetitions },
+            { label: 'Projects', val: stats.totalProjects },
+            { label: 'Quiz Attempts', val: stats.totalQuizAttempts },
+          ].map((s) => (
+            <div key={s.label} className="rounded-xl border border-slate-800 bg-[#0B1120] p-4">
+              <span className="text-xs font-sans text-slate-400 block">{s.label}</span>
+              <span className="text-2xl font-bold text-white mt-1 block">{s.val}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Create & Control Competitions */}
+        <section className="lg:col-span-6 rounded-2xl border border-slate-800 bg-[#0B1120] p-6 space-y-5">
+          <h2 className="font-display text-lg font-semibold text-white">Create BattleZone Competition</h2>
+          <form onSubmit={handleCreateCompetition} className="space-y-3 text-xs">
+            <input
+              type="text"
+              required
+              value={compTitle}
+              onChange={(e) => setCompTitle(e.target.value)}
+              placeholder="Competition title (e.g., Weekend Java Streams Sprint)"
+              className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white"
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <select
+                value={compTopicId}
+                onChange={(e) => setCompTopicId(e.target.value)}
+                className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white"
+              >
+                {ALL_TOPICS.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title} ({t.courseSlug})
+                  </option>
+                ))}
+              </select>
+              <select
+                value={compDiff}
+                onChange={(e) => setCompDiff(e.target.value as any)}
+                className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white"
+              >
+                <option value="EASY">EASY</option>
+                <option value="MEDIUM">MEDIUM</option>
+                <option value="HARD">HARD</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-slate-400 block mb-1">Seconds / Question</label>
+                <input
+                  type="number"
+                  min={10}
+                  max={45}
+                  value={compTimer}
+                  onChange={(e) => setCompTimer(Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">Max Participants</label>
+                <input
+                  type="number"
+                  min={2}
+                  max={500}
+                  value={compMax}
+                  onChange={(e) => setCompMax(Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-blue-500 cursor-pointer"
+            >
+              <PlusCircle className="h-4 w-4" />
+              <span>Create Competition Room</span>
+            </button>
+          </form>
+
+          <div className="pt-4 border-t border-slate-800 space-y-2.5">
+            <h3 className="text-sm font-semibold text-white">Manage Rooms</h3>
+            {competitions.map((c) => (
+              <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#060913] px-3.5 py-2.5 text-xs">
+                <div>
+                  <span className="font-mono text-cyan-400 mr-2">{c.roomCode}</span>
+                  <span className="font-semibold text-white">{c.title}</span>
+                  <span className="text-slate-400 ml-2">({c.status})</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Link to={`/arena/${c.id}`} className="text-cyan-400 hover:underline">
+                    Open Room
+                  </Link>
+                  {c.status === 'UPCOMING' && (
+                    <button
+                      type="button"
+                      onClick={() => handleStartComp(c.id)}
+                      className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-white font-semibold cursor-pointer"
+                    >
+                      <Play className="h-3 w-3" /> Start
+                    </button>
+                  )}
+                  {c.status === 'LIVE' && (
+                    <button
+                      type="button"
+                      onClick={() => handleEndComp(c.id)}
+                      className="inline-flex items-center gap-1 rounded bg-rose-600 px-2.5 py-1 text-white font-semibold cursor-pointer"
+                    >
+                      <StopCircle className="h-3 w-3" /> End
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Add Custom Quiz Question */}
+        <section className="lg:col-span-6 rounded-2xl border border-slate-800 bg-[#0B1120] p-6 space-y-4">
+          <h2 className="font-display text-lg font-semibold text-white">Add Question to Quiz Bank</h2>
+          <form onSubmit={handleAddQuestion} className="space-y-3 text-xs">
+            <select
+              value={qTopicId}
+              onChange={(e) => setQTopicId(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white"
+            >
+              {ALL_TOPICS.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title} ({t.courseSlug})
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              required
+              value={qPrompt}
+              onChange={(e) => setQPrompt(e.target.value)}
+              placeholder="Question prompt"
+              className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white"
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <input type="text" required value={optA} onChange={(e) => setOptA(e.target.value)} placeholder="Option A" className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white" />
+              <input type="text" required value={optB} onChange={(e) => setOptB(e.target.value)} placeholder="Option B" className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white" />
+              <input type="text" required value={optC} onChange={(e) => setOptC(e.target.value)} placeholder="Option C" className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white" />
+              <input type="text" required value={optD} onChange={(e) => setOptD(e.target.value)} placeholder="Option D" className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white" />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <select
+                value={correctLabel}
+                onChange={(e) => setCorrectLabel(e.target.value as any)}
+                className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white"
+              >
+                <option value="A">Correct: A</option>
+                <option value="B">Correct: B</option>
+                <option value="C">Correct: C</option>
+                <option value="D">Correct: D</option>
+              </select>
+              <input
+                type="text"
+                value={qExplanation}
+                onChange={(e) => setQExplanation(e.target.value)}
+                placeholder="Explanation shown after submission"
+                className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white"
+              />
+            </div>
+            <button
+              type="submit"
+              className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-blue-500 cursor-pointer"
+            >
+              Save Question
+            </button>
+          </form>
+        </section>
+      </div>
+
+      {/* User Directory */}
+      <section className="rounded-2xl border border-slate-800 bg-[#0B1120] p-6">
+        <h2 className="font-display text-lg font-semibold text-white mb-4">Registered Users</h2>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-800 text-slate-400">
+              <tr>
+                <th className="py-2 pr-4">User</th>
+                <th className="py-2 pr-4">Email</th>
+                <th className="py-2 pr-4">Role</th>
+                <th className="py-2 pr-4 text-right">Level</th>
+                <th className="py-2 text-right">XP</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/70">
+              {users.map((u) => (
+                <tr key={u.id}>
+                  <td className="py-2.5 pr-4 font-semibold text-white">{u.fullName} (@{u.username})</td>
+                  <td className="py-2.5 pr-4 text-slate-300">{u.email}</td>
+                  <td className="py-2.5 pr-4 font-mono text-cyan-400">{u.role}</td>
+                  <td className="py-2.5 pr-4 text-right font-mono tabular-nums text-slate-300">{u.currentLevel}</td>
+                  <td className="py-2.5 text-right font-mono tabular-nums text-white">{u.xpPoints}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
