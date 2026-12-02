@@ -383,6 +383,20 @@ function toSlug(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 }
 
+function buildSqlLineNotes(spec: SqlSpec): { line: string; meaning: string }[] {
+  const lines = spec.code.split('\n').map((l) => l.trim()).filter(Boolean);
+  const notes: { line: string; meaning: string }[] = [
+    { line: lines[0] || spec.syntax.split('\n')[0], meaning: spec.beginner },
+  ];
+  if (lines[1]) {
+    notes.push({ line: lines[1], meaning: `Refines the columns, conditions, or bindings for ${spec.title}.` });
+  }
+  if (lines[2]) {
+    notes.push({ line: lines[2], meaning: 'Applies relational filtering, grouping, sorting, or constraints.' });
+  }
+  return notes;
+}
+
 export const SQL_TOPICS: TopicItem[] = SQL_SPECS.map((spec, idx) => ({
   id: `sql-${idx + 1}`,
   courseSlug: 'sql',
@@ -401,9 +415,7 @@ export const SQL_TOPICS: TopicItem[] = SQL_SPECS.map((spec, idx) => ({
   codeExample: spec.code,
   codeLanguage: 'sql',
   expectedOutput: spec.output,
-  lineByLine: [
-    { line: spec.code.split('\n')[0], meaning: 'Primary SQL clause executing the relational operation.' }
-  ],
+  lineByLine: buildSqlLineNotes(spec),
   commonMistakes: [spec.mistake],
   interviewQuestions: [{ question: spec.interviewQ, answer: spec.interviewA }],
   practiceExercises: [spec.exercise],

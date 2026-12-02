@@ -1,0 +1,344 @@
+import { KeyboardEvent, useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  Copy,
+  Download,
+  FolderArchive,
+  Laptop,
+  Play,
+  RotateCcw,
+  Terminal,
+} from 'lucide-react';
+import { runPracticeSnippet, RunResult } from '../utils/javaRunner';
+import {
+  downloadIntelliJProjectZip,
+  downloadSingleSourceFile,
+  extractJavaClassName,
+} from '../utils/intellijExport';
+
+interface CodePlaygroundWindowProps {
+  initialCode: string;
+  language?: 'java' | 'sql' | 'tsx';
+  title?: string;
+  expectedOutput?: string;
+  defaultOpenIntelliJ?: boolean;
+  layout?: 'stacked' | 'split';
+}
+
+export function CodePlaygroundWindow({
+  initialCode,
+  language = 'java',
+  title = 'Practice Program',
+  expectedOutput,
+  defaultOpenIntelliJ = false,
+  layout = 'stacked',
+}: CodePlaygroundWindowProps) {
+  const [code, setCode] = useState(initialCode);
+  const [stdinText, setStdinText] = useState('5 10');
+  const [showStdin, setShowStdin] = useState(false);
+  const [showIntelliJ, setShowIntelliJ] = useState(defaultOpenIntelliJ);
+  const [copied, setCopied] = useState(false);
+  const [downloadMsg, setDownloadMsg] = useState('');
+  const [runResult, setRunResult] = useState<RunResult | null>(null);
+
+  useEffect(() => {
+    setCode(initialCode);
+    setRunResult(null);
+    setDownloadMsg('');
+  }, [initialCode, title]);
+
+  const fileName = useMemo(() => {
+    if (language === 'java') return `${extractJavaClassName(code)}.java`;
+    if (language === 'sql') return 'query.sql';
+    return 'Example.tsx';
+  }, [code, language]);
+
+  const lineNumbers = useMemo(() => {
+    const count = Math.max(1, code.split('\n').length);
+    return Array.from({ length: count }, (_, idx) => idx + 1);
+  }, [code]);
+
+  const handleRun = () => {
+    const res = runPracticeSnippet(code, language, stdinText, expectedOutput);
+    setRunResult(res);
+  };
+
+  const handleReset = () => {
+    setCode(initialCode);
+    setRunResult(null);
+  };
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard fallback ignored cleanly in sandboxed frames
+    }
+  };
+
+  const handleDownloadSource = () => {
+    const saved = downloadSingleSourceFile(code, language, title);
+    setDownloadMsg(`Downloaded ${saved}`);
+    window.setTimeout(() => setDownloadMsg(''), 3000);
+  };
+
+  const handleDownloadIntelliJZip = () => {
+    const saved = downloadIntelliJProjectZip(code, title, language);
+    setDownloadMsg(`Downloaded IntelliJ Project: ${saved}`);
+    window.setTimeout(() => setDownloadMsg(''), 3500);
+  };
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const target = e.currentTarget;
+      const start = target.selectionStart;
+      const end = target.selectionEnd;
+      const next = code.slice(0, start) + '    ' + code.slice(end);
+      setCode(next);
+      window.requestAnimationFrame(() => {
+        target.selectionStart = target.selectionEnd = start + 4;
+      });
+    } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      handleRun();
+    }
+  };
+
+  const hasEdited = code !== initialCode;
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-slate-800 bg-[#050811]">
+      {/* Window Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-[#0B1120] px-4 py-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Terminal className="h-4 w-4 text-cyan-400 shrink-0" />
+          <span className="font-mono text-xs sm:text-sm font-semibold text-white truncate">
+            {fileName}
+          </span>
+          <span className="hidden sm:inline text-xs text-slate-400 whitespace-nowrap">
+            · {language === 'java' ? 'Java 21 Runner' : language === 'sql' ? 'MySQL Sandbox' : 'React / TSX'}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleRun}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-lime-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-lime-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Play className="h-3.5 w-3.5 fill-current" />
+            <span>Run Program</span>
+          </button>
+
+          {language === 'java' && (
+            <button
+              type="button"
+              onClick={() => setShowStdin((v) => !v)}
+              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                showStdin
+                  ? 'border-cyan-400/50 bg-cyan-950/50 text-cyan-300'
+                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+              }`}
+            >
+              Input (stdin)
+            </button>
+          )}
+
+          {hasEdited && (
+            <button
+              type="button"
+              onClick={handleReset}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-500 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Reset</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-cyan-500/50 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowIntelliJ((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              showIntelliJ
+                ? 'border-cyan-400 bg-cyan-500/15 text-cyan-200'
+                : 'border-cyan-500/40 bg-cyan-950/40 text-cyan-300 hover:border-cyan-400'
+            }`}
+          >
+            <Laptop className="h-3.5 w-3.5" />
+            <span>Use in IntelliJ IDEA</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Optional Stdin Bar */}
+      {showStdin && language === 'java' && (
+        <div className="border-b border-slate-800 bg-[#080C18] px-4 py-2.5 flex flex-col sm:flex-row sm:items-center gap-2">
+          <label htmlFor={`stdin-${fileName}`} className="text-xs font-medium text-cyan-300 whitespace-nowrap">
+            Scanner Input (stdin):
+          </label>
+          <input
+            id={`stdin-${fileName}`}
+            type="text"
+            value={stdinText}
+            onChange={(e) => setStdinText(e.target.value)}
+            placeholder="e.g. 5 10"
+            className="flex-1 rounded-md border border-slate-700 bg-[#050811] px-3 py-1.5 font-mono text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+          />
+          <span className="text-[11px] text-slate-400 whitespace-nowrap">
+            Used by Scanner.nextInt() / nextLine()
+          </span>
+        </div>
+      )}
+
+      {/* IntelliJ IDEA Quick-Start & Export Drawer */}
+      {showIntelliJ && (
+        <div className="border-b border-slate-800 bg-[#0A1224] p-4 sm:p-5 space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div>
+              <h3 className="font-display text-sm sm:text-base font-bold text-white">
+                Run This Java Program in IntelliJ IDEA
+              </h3>
+              <p className="mt-1 text-xs text-slate-300 leading-relaxed">
+                Download a ready-to-open IntelliJ IDEA starter project (includes <code className="text-cyan-300">.idea/</code> config, JDK 21 module settings, and source folder) or grab the single <code className="text-cyan-300">.java</code> file.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleDownloadSource}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#07090E] px-3.5 py-2 text-xs font-semibold text-white hover:border-cyan-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5 text-cyan-400" />
+                <span>Download {fileName}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDownloadIntelliJZip}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <FolderArchive className="h-3.5 w-3.5" />
+                <span>Download IntelliJ Project (.zip)</span>
+              </button>
+            </div>
+          </div>
+
+          {downloadMsg && (
+            <p className="text-xs font-medium text-emerald-400">{downloadMsg}</p>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div className="rounded-xl border border-slate-800 bg-[#070B16] p-3.5 space-y-1">
+              <p className="font-semibold text-cyan-300">1. Install IntelliJ &amp; JDK 21</p>
+              <p className="text-slate-400 leading-relaxed">
+                Use free IntelliJ IDEA Community Edition. Inside IntelliJ: <span className="text-slate-200">File → Project Structure → SDK → Download JDK (Temurin 21)</span>.
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-[#070B16] p-3.5 space-y-1">
+              <p className="font-semibold text-cyan-300">2. Open Extracted Project</p>
+              <p className="text-slate-400 leading-relaxed">
+                Unzip the downloaded folder, click <span className="text-slate-200">File → Open</span>, select the folder, and open <code className="text-slate-200">src/{fileName}</code>.
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-[#070B16] p-3.5 space-y-1">
+              <p className="font-semibold text-cyan-300">3. Run &amp; Essential Shortcuts</p>
+              <p className="text-slate-400 leading-relaxed">
+                Click the green <span className="text-emerald-400">Run ▶</span> arrow or press <kbd className="text-slate-200 font-mono">Shift+F10</kbd>. Type <code className="text-slate-200">psvm</code> + Tab or <code className="text-slate-200">sout</code> + Tab to code faster.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Editor + Output Split or Stacked */}
+      <div className={layout === 'split' ? 'grid grid-cols-1 xl:grid-cols-2 divide-y xl:divide-y-0 xl:divide-x divide-slate-800' : 'divide-y divide-slate-800'}>
+        {/* Code Editor Area */}
+        <div className="flex bg-[#050811] min-h-[240px]">
+          <div
+            aria-hidden="true"
+            className="select-none border-r border-slate-800/80 bg-[#070B15] px-3 py-4 text-right font-mono text-xs leading-6 text-slate-600 tabular-nums"
+          >
+            {lineNumbers.map((num) => (
+              <div key={num}>{num}</div>
+            ))}
+          </div>
+          <textarea
+            aria-label={`${title} code editor`}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            onKeyDown={handleKeyDown}
+            spellCheck={false}
+            rows={Math.max(10, Math.min(20, code.split('\n').length + 1))}
+            className="w-full resize-y bg-transparent p-4 font-mono text-xs sm:text-sm leading-6 text-slate-100 focus:outline-none overflow-x-auto"
+          />
+        </div>
+
+        {/* Live Console Output */}
+        <div className="bg-[#080C18] p-4 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <span className="text-xs font-semibold text-emerald-400">
+                {runResult
+                  ? runResult.ok
+                    ? `Live Console Output · Ran in ${runResult.elapsedMs} ms`
+                    : 'Execution Notice'
+                  : expectedOutput
+                  ? 'Console Output (Click "Run Program" or press Ctrl+Enter)'
+                  : 'Console Output'}
+              </span>
+              <span className="text-[11px] text-slate-500 font-mono">Editable · Ctrl+Enter</span>
+            </div>
+
+            {runResult ? (
+              <div className="space-y-3">
+                {runResult.output && (
+                  <pre className="font-mono text-xs sm:text-sm text-slate-100 whitespace-pre-wrap leading-relaxed">
+                    {runResult.output}
+                  </pre>
+                )}
+                {runResult.error && (
+                  <div className="rounded-lg border border-rose-500/30 bg-rose-950/30 p-3 text-xs font-mono text-rose-200 whitespace-pre-wrap leading-relaxed">
+                    {runResult.error}
+                    {runResult.requiresExternalIde && (
+                      <div className="mt-2.5">
+                        <button
+                          type="button"
+                          onClick={handleDownloadIntelliJZip}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 font-sans text-xs font-semibold text-white hover:bg-blue-500 cursor-pointer"
+                        >
+                          <FolderArchive className="h-3.5 w-3.5" />
+                          <span>Download IntelliJ + Maven Project (.zip)</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : expectedOutput ? (
+              <pre className="font-mono text-xs sm:text-sm text-slate-400 whitespace-pre-wrap leading-relaxed">
+                {expectedOutput}
+              </pre>
+            ) : (
+              <p className="font-mono text-xs text-slate-500">
+                Edit the code on the left and click Run Program to execute.
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

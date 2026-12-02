@@ -16,9 +16,30 @@ import {
 import { DEVSPACE_PROJECTS } from './src/data/projects/devspaceProjects.ts';
 
 const PORT = Number(process.env.PORT || 3000);
-const JWT_SECRET = process.env.JWT_SECRET && process.env.JWT_SECRET.length >= 16
-  ? process.env.JWT_SECRET
-  : crypto.randomBytes(32).toString('hex');
+const DATA_DIR = path.resolve('.data');
+const STATE_FILE = path.join(DATA_DIR, 'javamastery-state.json');
+const JWT_SECRET_FILE = path.join(DATA_DIR, 'jwt-secret.key');
+
+function resolveJwtSecret(): string {
+  const envSecret = process.env.JWT_SECRET?.trim();
+  if (envSecret && envSecret.length >= 16) {
+    return envSecret;
+  }
+  try {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    if (fs.existsSync(JWT_SECRET_FILE)) {
+      const persisted = fs.readFileSync(JWT_SECRET_FILE, 'utf8').trim();
+      if (persisted.length >= 32) return persisted;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(JWT_SECRET_FILE, generated, { encoding: 'utf8', mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+
+const JWT_SECRET = resolveJwtSecret();
 
 // --- Password & JWT Security Helpers ---
 function hashPassword(password: string): string {
@@ -408,16 +429,15 @@ communityPosts.push(
   }
 );
 
-// --- Lightweight Disk Persistence for Users & Party Competitions ---
-const DATA_DIR = path.resolve('.data');
-const STATE_FILE = path.join(DATA_DIR, 'javamastery-state.json');
-
+// --- Lightweight Disk Persistence for Users, Admin Claim & Party Competitions ---
 function savePersistedState() {
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
     const payload = {
       nextUserId,
       nextCompId,
+      adminClaimedHash,
+      adminClaimEmail,
       users: Array.from(usersById.values()).map((u) => ({
         ...u,
         completedTopicIds: Array.from(u.completedTopicIds),
@@ -437,6 +457,8 @@ function savePersistedState() {
         questionTimerSeconds: c.questionTimerSeconds,
         maxParticipants: c.maxParticipants,
         hostUserId: c.hostUserId,
+        hostTransferHash: c.hostTransferHash,
+        endedAt: c.endedAt,
         scheduledStart: c.scheduledStart,
         questions: c.questions,
         participants: Array.from(c.participants.values()),
@@ -457,6 +479,12 @@ function loadPersistedState() {
   try {
     if (!fs.existsSync(STATE_FILE)) return;
     const raw = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) as any;
+    if (typeof raw.adminClaimedHash === 'string' && raw.adminClaimedHash.includes(':')) {
+      adminClaimedHash = raw.adminClaimedHash;
+    }
+    if (typeof raw.adminClaimEmail === 'string' && raw.adminClaimEmail.includes('@')) {
+      adminClaimEmail = raw.adminClaimEmail.toLowerCase();
+    }
     if (Array.isArray(raw.users)) {
       usersById.clear();
       usersByEmail.clear();
@@ -806,7 +834,12 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
     res.status(401).json({ error: 'Authentication required' });
     return;
   }
-  const claims = verifyJwt(header.slice(7));
+  const rawToken = header.slice(7).trim();
+  if (!rawToken || rawToken === 'null' || rawToken === 'undefined') {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+  const claims = verifyJwt(rawToken);
   if (!claims || typeof claims.userId !== 'number') {
     res.status(401).json({ error: 'Invalid or expired token' });
     return;
@@ -852,6 +885,7 @@ async function bootstrapServer() {
       }
     }
     const user = createUserRecord(cleanUser, cleanEmail, String(fullName).trim(), String(password), 'ROLE_STUDENT', 0, 1);
+    savePersistedState();
     const token = signJwt({ userId: user.id, role: user.role });
     res.status(201).json({ token, user: serializeUser(user) });
   });
@@ -872,8 +906,9 @@ async function bootstrapServer() {
   });
 
   app.post('/api/auth/demo-student', (_req, res) => {
-    const token = signJwt({ userId: demoStudent.id, role: demoStudent.role });
-    res.json({ token, user: serializeUser(demoStudent) });
+    const activeDemo = usersByEmail.get('aarav@javamastery.dev') ?? usersById.get(demoStudent.id) ?? demoStudent;
+    const token = signJwt({ userId: activeDemo.id, role: activeDemo.role });
+    res.json({ token, user: serializeUser(activeDemo) });
   });
 
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
@@ -909,6 +944,7 @@ async function bootstrapServer() {
       } else {
         adminUser.role = 'ROLE_ADMIN';
       }
+      savePersistedState();
       const token = signJwt({ userId: adminUser.id, role: adminUser.role });
       res.json({ token, user: serializeUser(adminUser) });
       return;
@@ -920,10 +956,15 @@ async function bootstrapServer() {
         res.status(401).json({ error: 'Invalid admin password' });
         return;
       }
-      const existingAdmin = adminClaimEmail ? usersByEmail.get(adminClaimEmail) : undefined;
+      let existingAdmin = adminClaimEmail ? usersByEmail.get(adminClaimEmail) : undefined;
       if (!existingAdmin) {
-        res.status(500).json({ error: 'Admin account state missing' });
-        return;
+        const cleanEmail = (adminClaimEmail || (email ? String(email) : 'admin@javamastery.dev')).trim().toLowerCase();
+        existingAdmin = usersByEmail.get(cleanEmail)
+          ?? createUserRecord('jm_admin', cleanEmail, fullName ? String(fullName) : 'Platform Administrator', String(password), 'ROLE_ADMIN', 1200, 10);
+        existingAdmin.role = 'ROLE_ADMIN';
+        existingAdmin.passwordHash = adminClaimedHash;
+        adminClaimEmail = cleanEmail;
+        savePersistedState();
       }
       const token = signJwt({ userId: existingAdmin.id, role: existingAdmin.role });
       res.json({ token, user: serializeUser(existingAdmin) });
@@ -939,6 +980,7 @@ async function bootstrapServer() {
       ?? createUserRecord('jm_admin', cleanEmail, cleanName, String(password), 'ROLE_ADMIN', 1200, 10);
     adminUser.role = 'ROLE_ADMIN';
     adminUser.passwordHash = adminClaimedHash;
+    savePersistedState();
     const token = signJwt({ userId: adminUser.id, role: adminUser.role });
     res.status(201).json({ token, user: serializeUser(adminUser) });
   });
@@ -964,6 +1006,7 @@ async function bootstrapServer() {
     if (user.completedTopicIds.size >= 1) user.unlockedAchievementCodes.add('FIRST_CODE');
     const coreCount = Array.from(user.completedTopicIds).filter((id) => id.startsWith('core-java-')).length;
     if (coreCount >= 5) user.unlockedAchievementCodes.add('JAVA_ROOKIE');
+    savePersistedState();
     res.json({ xpAwarded, user: serializeUser(user) });
   });
 
@@ -978,6 +1021,7 @@ async function bootstrapServer() {
     user.completedProjectSteps.add(key);
     const xpAwarded = awardXpIdempotent(user, 'PROJECT_STEP', key, 25);
     user.unlockedAchievementCodes.add('FULL_STACK_HERO');
+    savePersistedState();
     res.json({ xpAwarded, user: serializeUser(user) });
   });
 
@@ -1928,6 +1972,7 @@ async function bootstrapServer() {
       results: [],
     };
     competitionsById.set(comp.id, comp);
+    savePersistedState();
     res.status(201).json({ id: comp.id, roomCode: comp.roomCode, title: comp.title });
   });
 
@@ -1944,6 +1989,7 @@ async function bootstrapServer() {
     comp.status = 'LIVE';
     broadcastRoom(comp.id, { event: 'COMPETITION_STARTED', competitionId: comp.id, totalQuestions: comp.questions.length });
     advanceCompetitionQuestion(comp, 0);
+    savePersistedState();
     res.json({ started: true });
   });
 

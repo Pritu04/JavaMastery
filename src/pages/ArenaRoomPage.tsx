@@ -123,11 +123,9 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
   const lastStatusRef = useRef<'UPCOMING' | 'LIVE' | 'ENDED'>('UPCOMING');
   const lastQuestionIdRef = useRef<string | null>(null);
 
-  // Keep socketToken synced if user logs in elsewhere
+  // Keep socketToken synced if user logs in, switches roles, or signs out
   useEffect(() => {
-    if (user) {
-      setSocketToken(getInMemoryToken());
-    }
+    setSocketToken(getInMemoryToken());
   }, [user]);
 
   // Compute deterministic SHA-256 host key hash for dev -> Shared App host handoff

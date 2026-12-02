@@ -280,8 +280,21 @@ const REACT_SPECS: ReactSpec[] = [
     beginner: 'Attach Authorization: Bearer <token> once inside an Axios request interceptor instead of repeating headers on every call.',
     theory: 'Response interceptors can globally catch 401 Unauthorized responses and trigger clean session expiration handling.',
     syntax: 'api.interceptors.request.use(cfg => { if (token) cfg.headers.Authorization = `Bearer ${token}`; return cfg; });',
-    code: `import axios from 'axios';\nexport const http = axios.create({ baseURL: '/api', timeout: 10000 });`,
-    output: 'Configured Axios instance with baseURL /api and 10s timeout',
+    code: `import axios from 'axios';
+
+export const http = axios.create({
+  baseURL: '/api',
+  timeout: 10000,
+});
+
+http.interceptors.request.use((config) => {
+  const token = sessionStorage.getItem('jm_token');
+  if (token) {
+    config.headers.Authorization = \`Bearer \${token}\`;
+  }
+  return config;
+});`,
+    output: 'Every api.get/post automatically prefixes /api and attaches Authorization Bearer token',
     mistake: 'Creating multiple unconfigured axios.get() calls without shared baseURL or auth interceptor.',
     interviewQ: 'What advantage do Axios interceptors provide in JWT apps?',
     interviewA: 'They inject Bearer headers automatically on outbound requests and centralize 401/403 error handling on responses.',
@@ -340,8 +353,16 @@ const REACT_SPECS: ReactSpec[] = [
     beginner: 'Keep UI components focused on presentation, services on HTTP/WebSockets, and pages on route composition.',
     theory: 'Clean folder boundaries keep files modular (<400 lines) and make onboarding new teammates effortless.',
     syntax: 'src/{components,context,data,hooks,pages,services,types}',
-    code: `// src/services/api.ts + src/context/AuthContext.tsx + src/pages/ArenaPage.tsx`,
-    output: 'Modular feature-aligned React codebase',
+    code: `// Recommended modular Vite + React TypeScript folder layout:
+// src/
+//   components/  -> Reusable UI (Navbar.tsx, CodeBlock.tsx)
+//   context/     -> Shared app state (AuthContext.tsx)
+//   data/        -> Curriculum syllabus & quiz datasets
+//   pages/       -> Route views (LearnHubPage.tsx, ArenaRoomPage.tsx)
+//   services/    -> Typed API + WebSocket clients (api.ts)
+//   types/       -> Shared TypeScript interfaces (domain.ts)
+export const FEATURE_FOLDERS = ['components', 'context', 'data', 'pages', 'services', 'types'] as const;`,
+    output: 'Modular feature-aligned React codebase cleanly separated by responsibility',
     mistake: 'Putting 2,000 lines of API calls, state, and JSX inside one giant App.tsx.',
     interviewQ: 'How do you keep a large React codebase maintainable?',
     interviewA: 'Separate domain types, API services, reusable UI primitives, and route-level page containers.',
@@ -355,8 +376,21 @@ const REACT_SPECS: ReactSpec[] = [
     beginner: 'Configure CorsConfig in Spring Boot to allow http://localhost:3000 and point Axios baseURL to http://localhost:8080/api.',
     theory: 'WebSocket live arenas connect React (@stomp/stompjs) to Spring Boot’s /ws STOMP broker, subscribing to /topic/competitions/{id}.',
     syntax: 'VITE_API_BASE_URL=http://localhost:8080\nVITE_WS_URL=ws://localhost:8080/ws',
-    code: `// STOMP client connection pattern to Spring Boot\n// client.subscribe('/topic/competitions/' + compId, msg => updateArena(JSON.parse(msg.body)));`,
-    output: 'Subscribed to Spring Boot STOMP topic /topic/competitions/1',
+    code: `import { useEffect, useState } from 'react';
+import { http } from '../services/api';
+
+interface CourseDto { id: number; slug: string; title: string; }
+
+export function SpringCoursesList() {
+  const [courses, setCourses] = useState<CourseDto[]>([]);
+
+  useEffect(() => {
+    http.get<CourseDto[]>('/courses').then(res => setCourses(res.data));
+  }, []);
+
+  return <ul>{courses.map(c => <li key={c.id}>{c.title}</li>)}</ul>;
+}`,
+    output: 'GET http://localhost:8080/api/courses -> renders Spring Boot JSON array in React',
     mistake: 'Using wildcard CORS (*) on credentialed routes or mismatching DTO camelCase property names.',
     interviewQ: 'How does React receive real-time quiz broadcasts from Spring Boot?',
     interviewA: 'Via STOMP over WebSocket subscribing to /topic/competitions/{id} while Spring broadcasts via SimpMessagingTemplate.',
@@ -370,7 +404,26 @@ const REACT_SPECS: ReactSpec[] = [
     beginner: 'End-to-end flow: React Form -> Axios POST -> Spring Controller (@Valid) -> Service (@Transactional) -> JPA -> MySQL.',
     theory: 'Keeping database credentials strictly on the Spring Boot server protects MySQL from browser exposure while enforcing JWT authentication, input validation, and business invariants.',
     syntax: 'React UI -> Axios (JWT) -> Spring Boot REST -> JPA/Hibernate -> MySQL 8',
-    code: `// End-to-End Persistence Contract\n// 1. React submits { durationSeconds, answers }\n// 2. Spring Boot grades answers against MySQL question_options\n// 3. Spring Boot saves quiz_attempts + awards XP -> returns JSON summary`,
+    code: `import { useState } from 'react';
+import { http } from '../services/api';
+
+export function QuizSubmitButton({ quizId, answers }: { quizId: string; answers: Record<string, string> }) {
+  const [result, setResult] = useState<{ score: number; passed: boolean } | null>(null);
+
+  const handleSubmit = async () => {
+    // 1. React POSTs selected answers to Spring Boot
+    // 2. Spring grades against MySQL & stores quiz_attempt atomically
+    const { data } = await http.post(\`/quizzes/\${quizId}/submit\`, { answers });
+    setResult(data);
+  };
+
+  return (
+    <div>
+      <button onClick={handleSubmit}>Submit to Backend</button>
+      {result && <p>Saved Score: {result.score} ({result.passed ? 'Passed' : 'Try Again'})</p>}
+    </div>
+  );
+}`,
     output: 'QuizAttempt persisted in MySQL; React renders verified score + updated XP!',
     mistake: 'Trusting client-calculated quiz scores or XP totals sent in a JSON request body.',
     interviewQ: 'Why must quiz scores and XP always be computed on the Spring Boot + MySQL server?',
@@ -381,6 +434,23 @@ const REACT_SPECS: ReactSpec[] = [
 
 function toSlug(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+}
+
+function buildReactLineNotes(spec: ReactSpec): { line: string; meaning: string }[] {
+  const codeLines = spec.code
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('//') && !l.startsWith('import '));
+  const notes = [
+    { line: spec.syntax.split('\n')[0], meaning: spec.beginner },
+  ];
+  if (codeLines[0]) {
+    notes.push({ line: codeLines[0], meaning: `Declares the component/hook pattern for ${spec.title}.` });
+  }
+  if (codeLines[1]) {
+    notes.push({ line: codeLines[1], meaning: 'Handles reactive state, JSX rendering, or typed event flow.' });
+  }
+  return notes;
 }
 
 export const REACT_TOPICS: TopicItem[] = REACT_SPECS.map((spec, idx) => ({
@@ -401,9 +471,7 @@ export const REACT_TOPICS: TopicItem[] = REACT_SPECS.map((spec, idx) => ({
   codeExample: spec.code,
   codeLanguage: 'tsx',
   expectedOutput: spec.output,
-  lineByLine: [
-    { line: spec.code.split('\n')[0], meaning: 'Component or hook entry point implementing this React pattern.' }
-  ],
+  lineByLine: buildReactLineNotes(spec),
   commonMistakes: [spec.mistake],
   interviewQuestions: [{ question: spec.interviewQ, answer: spec.interviewA }],
   practiceExercises: [spec.exercise],

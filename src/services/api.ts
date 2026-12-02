@@ -15,14 +15,59 @@ function resolveApiBase(raw: string | undefined): string {
 
 const API_BASE = resolveApiBase(import.meta.env.VITE_API_BASE_URL);
 
-let inMemoryJwtToken: string | null = null;
+const SESSION_TOKEN_KEY = 'jm_session_token';
+const PUBLIC_AUTH_PATHS = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/demo-student',
+  '/admin/bootstrap-claim',
+  '/admin/bootstrap-status',
+];
+
+function isValidJwtFormat(token: unknown): token is string {
+  if (typeof token !== 'string') return false;
+  const trimmed = token.trim();
+  if (!trimmed || trimmed === 'null' || trimmed === 'undefined') return false;
+  return trimmed.split('.').length === 3;
+}
+
+function readStoredToken(): string | null {
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_TOKEN_KEY);
+    return isValidJwtFormat(raw) ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+let inMemoryJwtToken: string | null = typeof window !== 'undefined' ? readStoredToken() : null;
+let unauthorizedHandler: (() => void) | null = null;
 
 export function setInMemoryToken(token: string | null) {
-  inMemoryJwtToken = token;
+  const valid = isValidJwtFormat(token) ? token.trim() : null;
+  inMemoryJwtToken = valid;
+  try {
+    if (valid) {
+      window.sessionStorage.setItem(SESSION_TOKEN_KEY, valid);
+    } else {
+      window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    }
+  } catch {
+    // ignore storage restrictions
+  }
 }
 
 export function getInMemoryToken(): string | null {
-  return inMemoryJwtToken;
+  if (inMemoryJwtToken && isValidJwtFormat(inMemoryJwtToken)) {
+    return inMemoryJwtToken;
+  }
+  const stored = typeof window !== 'undefined' ? readStoredToken() : null;
+  inMemoryJwtToken = stored;
+  return stored;
+}
+
+export function registerUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
 }
 
 export const api = axios.create({
@@ -34,8 +79,13 @@ export const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
-  if (inMemoryJwtToken) {
-    config.headers.Authorization = `Bearer ${inMemoryJwtToken}`;
+  const reqUrl = String(config.url ?? '');
+  const isCredentialExchange = PUBLIC_AUTH_PATHS.some((p) => reqUrl.includes(p));
+  const activeToken = getInMemoryToken();
+  if (activeToken && !isCredentialExchange) {
+    config.headers.Authorization = `Bearer ${activeToken}`;
+  } else if (config.headers && 'Authorization' in config.headers) {
+    delete config.headers.Authorization;
   }
   return config;
 });
@@ -51,7 +101,21 @@ api.interceptors.response.use(
     }
     return response;
   },
-  (error) => Promise.reject(error)
+  (error) => {
+    if (axios.isAxiosError(error) && error.response?.status === 401) {
+      const reqUrl = String(error.config?.url ?? '');
+      const isCredentialExchange = PUBLIC_AUTH_PATHS.some((p) => reqUrl.includes(p));
+      const sentAuthHeader = Boolean(
+        error.config?.headers &&
+          (error.config.headers.Authorization || (error.config.headers as Record<string, unknown>).authorization)
+      );
+      if (!isCredentialExchange && sentAuthHeader) {
+        setInMemoryToken(null);
+        unauthorizedHandler?.();
+      }
+    }
+    return Promise.reject(error);
+  }
 );
 
 export function ensureArray<T>(value: unknown): T[] {

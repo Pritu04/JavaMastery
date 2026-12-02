@@ -371,12 +371,25 @@ public class JspDemo {
     theory: 'Hibernate manages dirty checking, first-level (Session) caching, lazy/eager relationship loading, and dialect-specific SQL generation.',
     realWorld: 'Spring Boot uses Hibernate 6 under Spring Data JPA by default.',
     syntax: '@Entity @Table(name = "students")\npublic class Student { @Id @GeneratedValue private Long id; }',
-    code: `public class HibernateBenefits {
-    public static void main(String[] args) {
-        System.out.println("Hibernate handles: Entity mapping, Dirty checking, L1 Cache, JPQL");
+    code: `import jakarta.persistence.*;
+
+@Entity
+@Table(name = "students")
+public class StudentEntity {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, unique = true)
+    private String username;
+
+    private int xpPoints = 0;
+
+    public void addXp(int bonus) {
+        this.xpPoints += bonus; // Hibernate dirty checking auto-saves at commit
     }
 }`,
-    output: 'Hibernate handles: Entity mapping, Dirty checking, L1 Cache, JPQL',
+    output: 'Hibernate emits: UPDATE students SET xp_points = ? WHERE id = ?',
     mistake: 'Using ddl-auto: update in production instead of validated migrations (Flyway/Liquibase).',
     interviewQ: 'What is dirty checking in Hibernate?',
     interviewA: 'Within an active transaction, Hibernate detects field changes on managed entities and automatically emits SQL UPDATE statements at flush/commit.',
@@ -390,13 +403,27 @@ public class JspDemo {
     beginner: 'Classes map to tables, fields map to columns, and object references map to foreign keys.',
     theory: 'ORM resolves granularity, inheritance, identity (== vs primary key), and association mismatches while preserving ACID transactions.',
     realWorld: 'Avoids 80% of boilerplate JDBC mapping code while keeping escape hatches for native SQL reports.',
-    syntax: 'Java Object (User + List<QuizAttempt>) <==> MySQL (users JOIN quiz_attempts)',
-    code: `public class OrmMappingSummary {
+    syntax: 'Java Object (Course + List<Topic>) <==> MySQL (courses JOIN topics)',
+    code: `import java.util.List;
+
+// Object-Relational Mapping: Course -> courses table, List<Topic> -> topics table
+class CourseModel {
+    Long id;
+    String title;
+    List<String> topicTitles;
+
+    CourseModel(Long id, String title, List<String> topicTitles) {
+        this.id = id;
+        this.title = title;
+        this.topicTitles = topicTitles;
+    }
+
     public static void main(String[] args) {
-        System.out.println("Class -> Table | Field -> Column | Object -> Row | Reference -> Foreign Key");
+        CourseModel coreJava = new CourseModel(1L, "Core Java", List.of("Loops", "Arrays", "Streams"));
+        System.out.println("Mapped Course: " + coreJava.title + " -> " + coreJava.topicTitles);
     }
 }`,
-    output: 'Class -> Table | Field -> Column | Object -> Row | Reference -> Foreign Key',
+    output: 'Mapped Course: Core Java -> [Loops, Arrays, Streams]',
     mistake: 'Triggering the N+1 select problem by iterating over lazy @OneToMany collections inside a loop.',
     interviewQ: 'What is the N+1 query problem and how do you fix it?',
     interviewA: 'Fetching 1 parent query followed by N lazy child queries; fix it using JOIN FETCH, @EntityGraph, or DTO projections.',
@@ -411,12 +438,24 @@ public class JspDemo {
     theory: 'SessionFactory builds immutable metadata mappings and L2 cache pools. Each HTTP transaction borrows a Session/EntityManager wrapping a JDBC Connection.',
     realWorld: 'Spring’s OpenEntityManagerInView and @Transactional manage Session lifecycle cleanly per service call.',
     syntax: 'SessionFactory (Singleton) -> Session (Per Transaction) -> Transaction -> JDBC Connection',
-    code: `public class HibernateArch {
-    public static void main(String[] args) {
-        System.out.println("SessionFactory -> L1 Session Cache -> ActionQueue -> JDBC PreparedStatement");
+    code: `// Hibernate Session / EntityManager flow inside a transaction
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityTransaction;
+
+public class StudentPersistenceFlow {
+    public void saveWithTransaction(EntityManager em, Object studentEntity) {
+        EntityTransaction tx = em.getTransaction();
+        try {
+            tx.begin();
+            em.persist(studentEntity); // Placed into L1 Session cache
+            tx.commit();               // Flushed to MySQL via JDBC PreparedStatement
+        } catch (RuntimeException ex) {
+            if (tx.isActive()) tx.rollback();
+            throw ex;
+        }
     }
 }`,
-    output: 'SessionFactory -> L1 Session Cache -> ActionQueue -> JDBC PreparedStatement',
+    output: 'tx.begin() -> L1 Cache -> SQL INSERT -> tx.commit()',
     mistake: 'Leaving OSIV (open-in-view) enabled unknowingly in high-concurrency APIs, holding DB connections during JSON serialization.',
     interviewQ: 'SessionFactory vs Session?',
     interviewA: 'SessionFactory is thread-safe and heavyweight (one per database); Session is single-threaded and short-lived (one per transaction).',
@@ -431,13 +470,26 @@ public class JspDemo {
     theory: 'Always set FetchType.LAZY on @ManyToOne/@OneToMany and specify @JoinColumn explicitly. Use @Enumerated(EnumType.STRING) so enum reordering never corrupts DB data.',
     realWorld: 'Mapping Competition -> CompetitionParticipant -> User cleanly in JavaMastery’s backend.',
     syntax: '@ManyToOne(fetch = FetchType.LAZY)\n@JoinColumn(name = "quiz_id", nullable = false)\nprivate Quiz quiz;',
-    code: `// JPA Mapping Snapshot
-public class EntityMappingExample {
-    public static void main(String[] args) {
-        System.out.println("@Entity @Table(name=\"questions\") -> @ManyToOne(LAZY) @JoinColumn(name=\"quiz_id\")");
-    }
+    code: `import jakarta.persistence.*;
+
+@Entity
+@Table(name = "questions")
+public class QuestionEntity {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false)
+    private String prompt;
+
+    @Enumerated(EnumType.STRING)
+    private Difficulty difficulty = Difficulty.MEDIUM;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "quiz_id", nullable = false)
+    private QuizEntity quiz;
 }`,
-    output: '@Entity @Table(name="questions") -> @ManyToOne(LAZY) @JoinColumn(name="quiz_id")',
+    output: 'MySQL schema: questions(id BIGINT PK, prompt VARCHAR, difficulty VARCHAR, quiz_id BIGINT FK)',
     mistake: 'Using @Enumerated(EnumType.ORDINAL) — inserting a new enum constant shifts integer codes silently!',
     interviewQ: 'Why should @ManyToOne use FetchType.LAZY instead of the default EAGER?',
     interviewA: 'EAGER loads parent associations even when unused, causing cascading unnecessary SQL joins.',
@@ -539,12 +591,17 @@ class DemoService {
     theory: '@SpringBootApplication combines @Configuration, @EnableAutoConfiguration (inspecting META-INF/spring/AutoConfiguration.imports), and @ComponentScan.',
     realWorld: 'Launching production REST + WebSocket microservices as standalone fat JARs.',
     syntax: '@SpringBootApplication\npublic class JavaMasteryApplication { public static void main(String[] args) { SpringApplication.run(...); } }',
-    code: `public class SpringBootCheck {
+    code: `import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class JavaMasteryApplication {
     public static void main(String[] args) {
-        System.out.println("Embedded Tomcat started on port 8080 with AutoConfiguration");
+        SpringApplication.run(JavaMasteryApplication.class, args);
+        System.out.println("Embedded Tomcat live on http://localhost:8080");
     }
 }`,
-    output: 'Embedded Tomcat started on port 8080 with AutoConfiguration',
+    output: 'Tomcat initialized with port 8080 | Started JavaMasteryApplication in 1.8 seconds',
     mistake: 'Placing @SpringBootApplication in a subpackage instead of the root package, breaking component scanning.',
     interviewQ: 'How does Spring Boot auto-configuration work?',
     interviewA: 'Conditional annotations like @ConditionalOnClass and @ConditionalOnMissingBean inspect classpath libraries and configure defaults automatically.',
@@ -559,12 +616,21 @@ class DemoService {
     theory: 'DispatcherServlet consults HandlerMapping, invokes HandlerAdapter (running validation and HttpMessageConverter via Jackson), and returns ResponseEntity JSON.',
     realWorld: 'Handling /api/competitions/{id}/join and returning validated DTO payloads.',
     syntax: '@RestController @RequestMapping("/api/courses")\npublic class CourseController { ... }',
-    code: `public class SpringMvcTrace {
-    public static void main(String[] args) {
-        System.out.println("HTTP Request -> DispatcherServlet -> @Valid DTO -> @RestController -> Jackson JSON");
+    code: `import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/courses")
+public class CourseController {
+    @GetMapping("/{slug}")
+    public ResponseEntity<CourseSummary> getCourse(@PathVariable String slug) {
+        CourseSummary dto = new CourseSummary(slug, "Java & Spring Mastery", List.of("Intro", "Loops"));
+        return ResponseEntity.ok(dto);
     }
-}`,
-    output: 'HTTP Request -> DispatcherServlet -> @Valid DTO -> @RestController -> Jackson JSON',
+}
+record CourseSummary(String slug, String title, List<String> modules) {}`,
+    output: 'GET /api/courses/core-java -> 200 OK { "slug": "core-java", "title": "Java & Spring Mastery" }',
     mistake: 'Exposing raw JPA @Entity objects directly in @RestController responses instead of DTOs (leaks passwordHash or lazy loops).',
     interviewQ: '@Controller vs @RestController?',
     interviewA: '@RestController combines @Controller and @ResponseBody so return values serialize directly to JSON/HTTP body.',
@@ -579,12 +645,19 @@ class DemoService {
     theory: 'Spring derives queries from method names, supports @Query JPQL/native SQL, and provides Pageable/Sort pagination out of the box.',
     realWorld: 'Paginating 10,000 student records in the Student Management System using Page<Student> findAll(Pageable).',
     syntax: 'public interface UserRepository extends JpaRepository<User, Long> {\n    Optional<User> findByEmail(String email);\n}',
-    code: `public class JpaRepoDemo {
-    public static void main(String[] args) {
-        System.out.println("Derived SQL: SELECT * FROM users WHERE email = ? LIMIT 1");
-    }
+    code: `import org.springframework.data.domain.*;
+import org.springframework.data.jpa.repository.*;
+import java.util.Optional;
+
+public interface StudentRepository extends JpaRepository<StudentEntity, Long> {
+    Optional<StudentEntity> findByEmail(String email);
+
+    Page<StudentEntity> findByFullNameContainingIgnoreCase(String name, Pageable pageable);
+
+    @Query("SELECT s FROM StudentEntity s WHERE s.xpPoints >= :minXp ORDER BY s.xpPoints DESC")
+    java.util.List<StudentEntity> findTopLearners(int minXp);
 }`,
-    output: 'Derived SQL: SELECT * FROM users WHERE email = ? LIMIT 1',
+    output: 'Spring auto-generates SELECT ... WHERE LOWER(full_name) LIKE %?% LIMIT ? OFFSET ?',
     mistake: 'Loading findAll() into Java memory and slicing instead of passing PageRequest.of(page, size) to MySQL.',
     interviewQ: 'CrudRepository vs JpaRepository?',
     interviewA: 'JpaRepository extends CrudRepository and ListPagingAndSortingRepository, adding batch deletes, flush(), and JPA-specific features.',
@@ -599,12 +672,23 @@ class DemoService {
     theory: 'Requests traverse SecurityContextPersistence -> JwtAuthenticationFilter -> AuthorizationFilter before reaching controllers.',
     realWorld: 'Ensuring students cannot call POST /api/admin/competitions/{id}/start even if they inspect frontend JS.',
     syntax: '.requestMatchers("/api/admin/**").hasRole("ADMIN")\n@PreAuthorize("hasRole(\'ADMIN\')")',
-    code: `public class SecurityPolicyCheck {
-    public static void main(String[] args) {
-        System.out.println("BCrypt(12) + Stateless FilterChain + @EnableMethodSecurity");
+    code: `@Configuration
+@EnableMethodSecurity
+public class SecurityConfig {
+    @Bean
+    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+        return http
+            .csrf(csrf -> csrf.disable())
+            .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .authorizeHttpRequests(auth -> auth
+                .requestMatchers("/api/auth/**", "/api/courses/**").permitAll()
+                .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                .anyRequest().authenticated()
+            )
+            .build();
     }
 }`,
-    output: 'BCrypt(12) + Stateless FilterChain + @EnableMethodSecurity',
+    output: 'GET /api/admin/stats without ADMIN role -> HTTP 403 Forbidden',
     mistake: 'Using Access-Control-Allow-Origin: * alongside credentials or forgetting method-level role guards.',
     interviewQ: 'Why does BCrypt outperform SHA-256 for password storage?',
     interviewA: 'BCrypt embeds a random salt and configurable computational cost factor, resisting GPU brute-force cracking.',
@@ -619,12 +703,20 @@ class DemoService {
     theory: 'Idempotency matters: GET, PUT, and DELETE should remain idempotent while POST creates new resources or triggers non-idempotent transitions.',
     realWorld: 'Designing clean OpenAPI/Postman contracts shared between React frontend and Spring Boot teams.',
     syntax: 'GET /api/projects | POST /api/quizzes/{id}/submit | DELETE /api/admin/topics/{id}',
-    code: `public class RestContractDemo {
-    public static void main(String[] args) {
-        System.out.println("POST /api/quizzes/12/submit -> 200 OK { score, percentage, passed, xpAwarded }");
+    code: `@RestController
+@RequestMapping("/api/quizzes")
+public class QuizApiController {
+    @PostMapping("/{id}/submit")
+    public ResponseEntity<QuizScoreResponse> submitQuiz(
+            @PathVariable Long id,
+            @jakarta.validation.Valid @RequestBody QuizSubmitRequest req) {
+        QuizScoreResponse result = new QuizScoreResponse(id, 9, 10, true, 75);
+        return ResponseEntity.ok(result);
     }
-}`,
-    output: 'POST /api/quizzes/12/submit -> 200 OK { score, percentage, passed, xpAwarded }',
+}
+record QuizSubmitRequest(@jakarta.validation.constraints.NotNull Long attemptId) {}
+record QuizScoreResponse(Long quizId, int score, int total, boolean passed, int xpAwarded) {}`,
+    output: 'POST /api/quizzes/12/submit -> 200 OK { "score": 9, "total": 10, "passed": true, "xpAwarded": 75 }',
     mistake: 'Putting verbs in URLs like /api/getAllUsers or /api/deleteStudentById.',
     interviewQ: 'Difference between PUT and PATCH?',
     interviewA: 'PUT replaces an entire resource representation; PATCH applies a partial update to specific fields.',
@@ -639,12 +731,22 @@ class DemoService {
     theory: 'After validating email + BCrypt password, the server signs a short-lived JWT with HMAC-SHA256 using an env-injected 256-bit key. Clients send Authorization: Bearer <token>.',
     realWorld: 'JavaMastery signs JWTs in JwtService.java and validates them on both REST requests and STOMP WebSocket CONNECT frames.',
     syntax: 'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9...',
-    code: `public class JwtStructure {
-    public static void main(String[] args) {
-        System.out.println("JWT = Base64(Header) + '.' + Base64(Payload{sub, role, exp}) + '.' + HMACSHA256(Secret)");
+    code: `import io.jsonwebtoken.*;
+import io.jsonwebtoken.security.Keys;
+import java.util.Date;
+
+public class JwtTokenHelper {
+    public String generateToken(String username, String role, String secretKey) {
+        return Jwts.builder()
+                .subject(username)
+                .claim("role", role)
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + 86_400_000L))
+                .signWith(Keys.hmacShaKeyFor(secretKey.getBytes()))
+                .compact();
     }
 }`,
-    output: "JWT = Base64(Header) + '.' + Base64(Payload{sub, role, exp}) + '.' + HMACSHA256(Secret)",
+    output: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhYXJhdl9kZXYiLCJyb2xlIjoiU1RVREVOVCJ9.<signature>',
     mistake: 'Hardcoding a weak JWT signing secret in source code or trusting unsigned alg:none tokens.',
     interviewQ: 'Can anyone decode a JWT payload? How is tampering prevented?',
     interviewA: 'Yes, anyone can Base64-decode the payload, so never store secrets there. Tampering is prevented by verifying the HMAC/RSA signature on the server.',
@@ -659,12 +761,24 @@ class DemoService {
     theory: 'Key patterns: API Gateway (routing & auth), Service Discovery (Eureka/K8s DNS), Circuit Breakers (Resilience4j), Centralized Config, Distributed Tracing, and Database-per-Service.',
     realWorld: 'Separating JavaMastery’s real-time BattleZone WebSocket Arena from the Curriculum & Billing services under high tournament load.',
     syntax: 'Client -> API Gateway -> [Auth Service | Learning Service | Arena WS Service]',
-    code: `public class MicroservicesOverview {
-    public static void main(String[] args) {
-        System.out.println("Gateway -> Service Discovery -> Circuit Breaker -> Event Broker (Kafka)");
+    code: `// Resilient inter-service REST client with Circuit Breaker fallback
+import org.springframework.web.client.RestClient;
+
+public class ArenaProfileClient {
+    private final RestClient restClient = RestClient.create("http://user-service:8081");
+
+    public String fetchDisplayName(Long userId) {
+        try {
+            return restClient.get()
+                    .uri("/internal/users/{id}/name", userId)
+                    .retrieve()
+                    .body(String.class);
+        } catch (Exception ex) {
+            return "Coder #" + userId; // Graceful fallback when downstream times out
+        }
     }
 }`,
-    output: 'Gateway -> Service Discovery -> Circuit Breaker -> Event Broker (Kafka)',
+    output: 'Normal: "Aarav Verma" | Downstream down: Graceful fallback "Coder #12"',
     mistake: 'Sharing one monolithic database schema tightly across multiple microservices (creates a distributed monolith).',
     interviewQ: 'What is a Circuit Breaker in microservices?',
     interviewA: 'A resilience pattern (e.g., Resilience4j) that stops cascading failures by failing fast when a downstream service becomes unhealthy.',
@@ -674,6 +788,26 @@ class DemoService {
 
 function toSlug(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+}
+
+function buildLineNotes(spec: AdvSpec): { line: string; meaning: string }[] {
+  const syntaxLines = spec.syntax.split('\n').map((l) => l.trim()).filter(Boolean);
+  const codeLines = spec.code
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('//') && !l.startsWith('import ') && l !== '{' && l !== '}');
+
+  const notes: { line: string; meaning: string }[] = [
+    { line: syntaxLines[0] || spec.title, meaning: spec.beginner },
+  ];
+  if (codeLines[0]) {
+    notes.push({ line: codeLines[0], meaning: `Entry declaration for ${spec.title}.` });
+  }
+  if (codeLines[2]) {
+    notes.push({ line: codeLines[2], meaning: `Core step executing ${spec.title} inside the runtime flow.` });
+  }
+  notes.push({ line: `Expected -> ${spec.output.split('\n')[0]}`, meaning: spec.realWorld });
+  return notes;
 }
 
 export const ADVANCED_JAVA_TOPICS: TopicItem[] = ADV_SPECS.map((spec, idx) => ({
@@ -694,9 +828,7 @@ export const ADVANCED_JAVA_TOPICS: TopicItem[] = ADV_SPECS.map((spec, idx) => ({
   codeExample: spec.code,
   codeLanguage: 'java',
   expectedOutput: spec.output,
-  lineByLine: [
-    { line: spec.syntax.split('\n')[0], meaning: 'Core architectural pattern or API signature demonstrated in this module.' }
-  ],
+  lineByLine: buildLineNotes(spec),
   commonMistakes: [spec.mistake],
   interviewQuestions: [{ question: spec.interviewQ, answer: spec.interviewA }],
   practiceExercises: [spec.exercise],

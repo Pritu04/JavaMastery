@@ -43,7 +43,7 @@ export function Navbar() {
             </button>
 
             {learnOpen && (
-              <div className="absolute left-0 top-full w-64 rounded-xl border border-white/10 bg-[#0D111A] p-2 shadow-2xl">
+              <div className="absolute left-0 top-full w-72 rounded-xl border border-white/10 bg-[#0D111A] p-2 shadow-2xl">
                 <Link
                   to="/learn/core-java"
                   onClick={() => setLearnOpen(false)}
@@ -71,6 +71,28 @@ export function Navbar() {
                   className="block rounded-lg px-3 py-2 text-sm text-slate-200 hover:bg-white/5 hover:text-white"
                 >
                   React JS <span className="text-xs text-slate-400">· 24 Topics</span>
+                </Link>
+                <div className="my-1.5 border-t border-white/10" />
+                <Link
+                  to="/learn?tab=assignments"
+                  onClick={() => setLearnOpen(false)}
+                  className="block rounded-lg px-3 py-2 text-sm text-cyan-300 hover:bg-white/5 hover:text-white"
+                >
+                  Programming Assignments <span className="text-xs text-slate-400">· 11 Tasks</span>
+                </Link>
+                <Link
+                  to="/learn?tab=programs"
+                  onClick={() => setLearnOpen(false)}
+                  className="block rounded-lg px-3 py-2 text-sm text-lime-300 hover:bg-white/5 hover:text-white"
+                >
+                  Logic Programs <span className="text-xs text-slate-400">· Even/Odd, Fibonacci</span>
+                </Link>
+                <Link
+                  to="/learn?tab=patterns"
+                  onClick={() => setLearnOpen(false)}
+                  className="block rounded-lg px-3 py-2 text-sm text-emerald-300 hover:bg-white/5 hover:text-white"
+                >
+                  Pattern Programming Lab <span className="text-xs text-slate-400">· 12 Patterns</span>
                 </Link>
               </div>
             )}
@@ -120,6 +142,12 @@ export function Navbar() {
               >
                 {isAdmin ? 'Admin Console' : 'Dashboard'}
               </Link>
+              <Link
+                to={isAdmin ? '/dashboard' : '/admin'}
+                className="text-xs font-medium text-slate-400 hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0"
+              >
+                {isAdmin ? 'Student View' : 'Admin'}
+              </Link>
               <button
                 type="button"
                 onClick={() => navigate('/profile')}
@@ -163,7 +191,10 @@ export function Navbar() {
         <div className="lg:hidden border-t border-white/10 bg-[#0B0F17] px-4 py-4 space-y-1">
           {[
             { to: '/', label: 'Home' },
-            { to: '/learn', label: 'Learn Hub' },
+            { to: '/learn', label: 'Syllabus & Notes' },
+            { to: '/learn?tab=assignments', label: 'Programming Assignments' },
+            { to: '/learn?tab=programs', label: 'Logic Programs (Even/Odd, Fibonacci)' },
+            { to: '/learn?tab=patterns', label: 'Pattern Programming Lab' },
             { to: '/learn/core-java', label: 'Core Java' },
             { to: '/learn/advanced-java', label: 'Advanced Java' },
             { to: '/learn/sql', label: 'SQL' },

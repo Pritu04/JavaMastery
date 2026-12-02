@@ -8,14 +8,14 @@ import { ALL_TOPICS, COURSES, LEVEL_THRESHOLDS } from '../data/curriculum';
 import { DailyMission } from '../types/domain';
 
 export function StudentDashboardPage() {
-  const { user, isAuthenticated, loginDemoStudent, notify } = useAuth();
+  const { user, authLoading, isAuthenticated, isAdmin, loginDemoStudent, notify } = useAuth();
   const [missions, setMissions] = useState<DailyMission[]>([]);
   const [attempts, setAttempts] = useState<any[]>([]);
   const [streakDates, setStreakDates] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (authLoading || !isAuthenticated || !user?.id) return;
     setLoading(true);
     api
       .get('/student/dashboard')
@@ -26,7 +26,15 @@ export function StudentDashboardPage() {
       })
       .catch((err) => notify(extractApiError(err, 'Failed to load dashboard'), 'error'))
       .finally(() => setLoading(false));
-  }, [isAuthenticated]);
+  }, [authLoading, isAuthenticated, user?.id]);
+
+  if (authLoading) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-16 text-center text-sm text-slate-400">
+        Restoring your workspace...
+      </div>
+    );
+  }
 
   if (!isAuthenticated || !user) {
     return (
@@ -72,6 +80,29 @@ export function StudentDashboardPage() {
       <DashboardSidebar />
 
       <main className="flex-1 p-4 sm:p-6 lg:p-8 space-y-8 max-w-6xl">
+        {isAdmin && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyan-500/30 bg-cyan-950/25 px-4 py-3 text-xs">
+            <span className="text-cyan-200">
+              Currently signed in with <span className="font-semibold">Admin</span> session (@{user.username}).
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={loginDemoStudent}
+                className="rounded-lg bg-cyan-500/20 border border-cyan-400/40 px-3 py-1.5 font-semibold text-cyan-200 hover:bg-cyan-500/30 cursor-pointer"
+              >
+                Switch to Demo Student (@aarav_dev)
+              </button>
+              <Link
+                to="/admin"
+                className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-semibold text-slate-200 hover:text-white"
+              >
+                Admin Console →
+              </Link>
+            </div>
+          </div>
+        )}
+
         {/* Top Greeting & XP Bar */}
         <div className="rounded-2xl border border-slate-800 bg-[#0B1120] p-6 sm:p-8">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

@@ -1,14 +1,112 @@
-import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Search } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import {
+  ArrowRight,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Code2,
+  FileCode2,
+  Grid3X3,
+  Laptop,
+  Layers,
+  ListChecks,
+  Play,
+  Search,
+} from 'lucide-react';
 import { ALL_TOPICS, COURSES } from '../data/curriculum';
-import { CourseSlug } from '../types/domain';
+import {
+  LOGIC_PROGRAMS,
+  LogicProgramItem,
+  PATTERN_PROGRAMS,
+  PatternProgramItem,
+  PROGRAMMING_ASSIGNMENTS,
+  ProgrammingAssignmentItem,
+} from '../data/curriculum/practicePrograms';
+import { CourseSlug, TopicItem } from '../types/domain';
 import { useAuth } from '../context/AuthContext';
+import { CodeBlock } from '../components/CodeBlock';
+import { CodePlaygroundWindow } from '../components/CodePlaygroundWindow';
+
+type LearnTab = 'syllabus' | 'assignments' | 'programs' | 'patterns';
+
+const ASSIGNMENTS_STORAGE_KEY = 'jm_completed_assignments';
+
+const RUNNER_PRESETS = [
+  {
+    id: 'preset-hello',
+    label: 'Hello Java',
+    title: 'HelloJavaMastery',
+    language: 'java' as const,
+    code: `public class HelloJavaMastery {
+    public static void main(String[] args) {
+        String learner = "Java Developer";
+        for (int day = 1; day <= 3; day++) {
+            System.out.println("Day " + day + ": Practicing Core Java in " + learner + " Lab");
+        }
+    }
+}`,
+    output:
+      'Day 1: Practicing Core Java in Java Developer Lab\nDay 2: Practicing Core Java in Java Developer Lab\nDay 3: Practicing Core Java in Java Developer Lab',
+  },
+  {
+    id: 'preset-evenodd',
+    label: 'Even / Odd',
+    title: 'EvenOddCheck',
+    language: 'java' as const,
+    code: LOGIC_PROGRAMS[0].code,
+    output: LOGIC_PROGRAMS[0].output,
+  },
+  {
+    id: 'preset-fib',
+    label: 'Fibonacci',
+    title: 'FibonacciSeries',
+    language: 'java' as const,
+    code: LOGIC_PROGRAMS[1].code,
+    output: LOGIC_PROGRAMS[1].output,
+  },
+  {
+    id: 'preset-pattern',
+    label: 'Star Pyramid',
+    title: 'StarPyramid',
+    language: 'java' as const,
+    code: PATTERN_PROGRAMS[2].code,
+    output: PATTERN_PROGRAMS[2].generatePreview(5),
+  },
+];
+
+function buildAssignmentStarter(a: ProgrammingAssignmentItem): string {
+  if (a.codeLanguage === 'sql') {
+    return `-- Write your SQL solution for: ${a.title}\n-- Input: ${a.sampleInput}\nSELECT username, xp_points FROM users ORDER BY xp_points DESC;`;
+  }
+  if (a.codeLanguage === 'tsx') {
+    return `// Starter TSX component for: ${a.title}\nimport { useState } from 'react';\n\nexport function PracticeComponent() {\n  const [count, setCount] = useState(0);\n  return <button onClick={() => setCount(c => c + 1)}>Count: {count}</button>;\n}`;
+  }
+  return `public class Solution {\n    public static void main(String[] args) {\n        // Task: ${a.title}\n        // Sample Input: ${a.sampleInput}\n        System.out.println("Start writing your solution here...");\n    }\n}`;
+}
+
+function loadCompletedAssignments(): string[] {
+  try {
+    const raw = localStorage.getItem(ASSIGNMENTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 export function LearnHubPage() {
   const { courseSlug } = useParams<{ courseSlug?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const runnerSectionRef = useRef<HTMLDivElement>(null);
+
+  const rawTab = searchParams.get('tab');
+  const activeTab: LearnTab =
+    rawTab === 'assignments' || rawTab === 'programs' || rawTab === 'patterns' ? rawTab : 'syllabus';
 
   const activeCourse: CourseSlug | 'all' =
     courseSlug === 'core-java' || courseSlug === 'advanced-java' || courseSlug === 'sql' || courseSlug === 'react-js'
@@ -17,8 +115,67 @@ export function LearnHubPage() {
 
   const [query, setQuery] = useState('');
   const [difficulty, setDifficulty] = useState<'ALL' | 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED'>('ALL');
+  const [syllabusView, setSyllabusView] = useState<'modules' | 'grid'>('modules');
+
+  // Syllabus Live Runner + IntelliJ Lab state
+  const [showSyllabusRunner, setShowSyllabusRunner] = useState(true);
+  const [runnerCode, setRunnerCode] = useState(RUNNER_PRESETS[0].code);
+  const [runnerTitle, setRunnerTitle] = useState(RUNNER_PRESETS[0].title);
+  const [runnerLanguage, setRunnerLanguage] = useState<'java' | 'sql' | 'tsx'>('java');
+  const [runnerExpectedOutput, setRunnerExpectedOutput] = useState<string | undefined>(RUNNER_PRESETS[0].output);
+  const [activePresetId, setActivePresetId] = useState<string>(RUNNER_PRESETS[0].id);
+  const [openIntelliJInSyllabus, setOpenIntelliJInSyllabus] = useState(false);
+
+  // Programming Assignments state
+  const [assignmentCourse, setAssignmentCourse] = useState<CourseSlug | 'all'>('all');
+  const [expandedSolutions, setExpandedSolutions] = useState<Record<string, boolean>>({});
+  const [openPracticeIds, setOpenPracticeIds] = useState<Record<string, boolean>>({ 'assign-java-1': true });
+  const [assignmentCustomCode, setAssignmentCustomCode] = useState<Record<string, string>>({});
+  const [completedAssignments, setCompletedAssignments] = useState<string[]>(() => loadCompletedAssignments());
+
+  // Classic Logic Programs state
+  const [programCategory, setProgramCategory] = useState<'ALL' | LogicProgramItem['category']>('ALL');
+  const [selectedProgramId, setSelectedProgramId] = useState<string>(LOGIC_PROGRAMS[0].id);
+
+  // Pattern Programming Lab state
+  const [patternCategory, setPatternCategory] = useState<'ALL' | PatternProgramItem['category']>('ALL');
+  const [selectedPatternId, setSelectedPatternId] = useState<string>(PATTERN_PROGRAMS[0].id);
+  const [patternRows, setPatternRows] = useState<number>(5);
 
   const completedSet = useMemo(() => new Set(user?.completedTopicIds ?? []), [user]);
+  const completedAssignmentSet = useMemo(() => new Set(completedAssignments), [completedAssignments]);
+
+  const switchTab = (next: LearnTab) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === 'syllabus') {
+      nextParams.delete('tab');
+    } else {
+      nextParams.set('tab', next);
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const loadTopicIntoRunner = (topic: TopicItem, openIntelliJ = false) => {
+    setActivePresetId(topic.id);
+    setRunnerTitle(topic.title);
+    setRunnerLanguage(topic.codeLanguage === 'sql' ? 'sql' : topic.codeLanguage === 'tsx' ? 'tsx' : 'java');
+    setRunnerCode(topic.codeExample);
+    setRunnerExpectedOutput(topic.expectedOutput);
+    setOpenIntelliJInSyllabus(openIntelliJ);
+    setShowSyllabusRunner(true);
+    window.requestAnimationFrame(() => {
+      runnerSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
+
+  const loadPresetIntoRunner = (preset: (typeof RUNNER_PRESETS)[number]) => {
+    setActivePresetId(preset.id);
+    setRunnerTitle(preset.title);
+    setRunnerLanguage(preset.language);
+    setRunnerCode(preset.code);
+    setRunnerExpectedOutput(preset.output);
+    setShowSyllabusRunner(true);
+  };
 
   const filteredTopics = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -29,138 +186,855 @@ export function LearnHubPage() {
       return (
         t.title.toLowerCase().includes(q) ||
         t.moduleTitle.toLowerCase().includes(q) ||
+        t.beginnerExplanation.toLowerCase().includes(q) ||
         t.introduction.toLowerCase().includes(q)
       );
     });
   }, [activeCourse, difficulty, query]);
+
+  // Group filtered topics cleanly by course + moduleTitle for the Syllabus Roadmap view
+  const groupedModules = useMemo(() => {
+    const groups: { key: string; courseTitle: string; moduleTitle: string; topics: TopicItem[] }[] = [];
+    const indexMap = new Map<string, number>();
+
+    for (const topic of filteredTopics) {
+      const courseTitle = COURSES.find((c) => c.slug === topic.courseSlug)?.title ?? topic.courseSlug;
+      const key = `${topic.courseSlug}::${topic.moduleTitle}`;
+      const existingIdx = indexMap.get(key);
+      if (existingIdx !== undefined) {
+        groups[existingIdx].topics.push(topic);
+      } else {
+        indexMap.set(key, groups.length);
+        groups.push({ key, courseTitle, moduleTitle: topic.moduleTitle, topics: [topic] });
+      }
+    }
+    return groups;
+  }, [filteredTopics]);
+
+  const filteredAssignments = useMemo(() => {
+    const effectiveFilter = activeCourse !== 'all' && assignmentCourse === 'all' ? activeCourse : assignmentCourse;
+    if (effectiveFilter === 'all') return PROGRAMMING_ASSIGNMENTS;
+    return PROGRAMMING_ASSIGNMENTS.filter((a) => a.courseSlug === effectiveFilter);
+  }, [activeCourse, assignmentCourse]);
+
+  const filteredPrograms = useMemo(() => {
+    if (programCategory === 'ALL') return LOGIC_PROGRAMS;
+    return LOGIC_PROGRAMS.filter((p) => p.category === programCategory);
+  }, [programCategory]);
+
+  const activeProgram =
+    filteredPrograms.find((p) => p.id === selectedProgramId) ?? filteredPrograms[0] ?? LOGIC_PROGRAMS[0];
+
+  const filteredPatterns = useMemo(() => {
+    if (patternCategory === 'ALL') return PATTERN_PROGRAMS;
+    return PATTERN_PROGRAMS.filter((p) => p.category === patternCategory);
+  }, [patternCategory]);
+
+  const activePattern =
+    filteredPatterns.find((p) => p.id === selectedPatternId) ?? filteredPatterns[0] ?? PATTERN_PROGRAMS[0];
+
+  const toggleAssignmentDone = (id: string) => {
+    setCompletedAssignments((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      try {
+        localStorage.setItem(ASSIGNMENTS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  const toggleSolution = (id: string) => {
+    setExpandedSolutions((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const activeCourseInfo = COURSES.find((c) => c.slug === activeCourse);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
       {/* Header */}
-      <div className="mb-8">
+      <div className="mb-7">
         <p className="text-xs font-medium text-cyan-400 mb-2">
-          Interactive Academy · {ALL_TOPICS.length} Structured Chapters
+          Interactive Learning Academy · {ALL_TOPICS.length} Chapters · {PROGRAMMING_ASSIGNMENTS.length} Assignments ·{' '}
+          {LOGIC_PROGRAMS.length + PATTERN_PROGRAMS.length} Coding Programs
         </p>
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight">
-          {activeCourseInfo ? activeCourseInfo.title : 'Complete Full-Stack Curriculum'}
+          {activeTab === 'assignments'
+            ? 'Hands-On Programming Assignments'
+            : activeTab === 'programs'
+            ? 'Essential Java Logic Programs'
+            : activeTab === 'patterns'
+            ? 'Pattern Programming Lab'
+            : activeCourseInfo
+            ? activeCourseInfo.title
+            : 'Syllabus, Easy Notes & Live Java Runner'}
         </h1>
-        <p className="mt-2 text-sm sm:text-base text-slate-300 max-w-2xl">
-          {activeCourseInfo
+        <p className="mt-2 text-sm sm:text-base text-slate-300 max-w-3xl">
+          {activeTab === 'assignments'
+            ? 'Write, run, and test real coding exercises across Core Java, Spring Boot, MySQL, and React JS—or export straight to IntelliJ IDEA.'
+            : activeTab === 'programs'
+            ? 'Run and experiment with Even/Odd, Fibonacci Series, Prime Check, Palindrome, Armstrong, and Sorting directly in your browser or IntelliJ IDEA.'
+            : activeTab === 'patterns'
+            ? 'Adjust the Rows slider to preview star pyramids, diamonds, hollow boxes, Floyd’s, and Pascal’s triangles—and run or export to IntelliJ IDEA.'
+            : activeCourseInfo
             ? activeCourseInfo.description
-            : 'Master Core Java, Advanced Java & Spring Boot, MySQL, and React JS with line-by-line code explanations, interview prep, and topic-wise quizzes.'}
+            : 'Clear module-by-module syllabus, plain-English study notes, a built-in live code runner window, and one-click IntelliJ IDEA project downloads.'}
         </p>
       </div>
 
-      {/* Course Track Tabs */}
-      <div className="flex flex-wrap items-center gap-2 mb-6">
+      {/* Primary Workspace Switcher */}
+      <div className="flex flex-wrap items-center gap-2 mb-6 pb-4 border-b border-slate-800">
         <button
           type="button"
-          onClick={() => navigate('/learn')}
-          className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-            activeCourse === 'all'
-              ? 'bg-blue-600 text-white'
-              : 'border border-slate-800 bg-[#0B1120] text-slate-300 hover:border-slate-600'
+          onClick={() => switchTab('syllabus')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            activeTab === 'syllabus'
+              ? 'bg-lime-400 text-slate-950'
+              : 'border border-slate-800 bg-[#0B1120] text-slate-200 hover:border-slate-600'
           }`}
         >
-          All Tracks ({ALL_TOPICS.length})
+          <BookOpen className="h-4 w-4" />
+          <span>Syllabus &amp; Easy Notes ({ALL_TOPICS.length})</span>
         </button>
-        {COURSES.map((c) => (
-          <button
-            key={c.slug}
-            type="button"
-            onClick={() => navigate(`/learn/${c.slug}`)}
-            className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              activeCourse === c.slug
-                ? 'bg-blue-600 text-white'
-                : 'border border-slate-800 bg-[#0B1120] text-slate-300 hover:border-slate-600'
-            }`}
-          >
-            {c.title} ({c.totalTopics})
-          </button>
-        ))}
+
+        <button
+          type="button"
+          onClick={() => switchTab('assignments')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            activeTab === 'assignments'
+              ? 'bg-lime-400 text-slate-950'
+              : 'border border-slate-800 bg-[#0B1120] text-slate-200 hover:border-slate-600'
+          }`}
+        >
+          <ListChecks className="h-4 w-4" />
+          <span>Programming Assignments ({PROGRAMMING_ASSIGNMENTS.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => switchTab('programs')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            activeTab === 'programs'
+              ? 'bg-lime-400 text-slate-950'
+              : 'border border-slate-800 bg-[#0B1120] text-slate-200 hover:border-slate-600'
+          }`}
+        >
+          <FileCode2 className="h-4 w-4" />
+          <span>Logic Programs ({LOGIC_PROGRAMS.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => switchTab('patterns')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            activeTab === 'patterns'
+              ? 'bg-lime-400 text-slate-950'
+              : 'border border-slate-800 bg-[#0B1120] text-slate-200 hover:border-slate-600'
+          }`}
+        >
+          <Grid3X3 className="h-4 w-4" />
+          <span>Pattern Programming ({PATTERN_PROGRAMS.length})</span>
+        </button>
       </div>
 
-      {/* Search & Difficulty Filter Bar */}
-      <div className="flex flex-col sm:flex-row gap-3 mb-8">
-        <div className="relative flex-1">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search chapters, Spring Boot, Joins, Hooks, Streams..."
-            className="w-full rounded-lg border border-slate-800 bg-[#0B1120] pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
-          />
-        </div>
-        <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#0B1120] p-1 overflow-x-auto">
-          {(['ALL', 'BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const).map((level) => (
+      {/* TAB 1: SYLLABUS & NOTES + LIVE RUNNER & INTELLIJ WORKSPACE */}
+      {activeTab === 'syllabus' && (
+        <>
+          {/* Live Program Runner & IntelliJ IDEA Practice Window */}
+          <div ref={runnerSectionRef} className="mb-8 rounded-2xl border border-slate-800 bg-[#0B1120] p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-white">
+                  Java Program Runner &amp; IntelliJ IDEA Window
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Write or edit Java code right here and click Run Program—or click <span className="text-cyan-300">Run Code</span> on any chapter below, or open in IntelliJ IDEA.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {RUNNER_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => loadPresetIntoRunner(preset)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      activePresetId === preset.id
+                        ? 'bg-blue-600 text-white'
+                        : 'border border-slate-700 bg-[#07090E] text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+
+                <button
+                  type="button"
+                  onClick={() => setShowSyllabusRunner((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {showSyllabusRunner ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                  <span>{showSyllabusRunner ? 'Minimize' : 'Open Runner'}</span>
+                </button>
+              </div>
+            </div>
+
+            {showSyllabusRunner && (
+              <CodePlaygroundWindow
+                key={`${activePresetId}-${openIntelliJInSyllabus ? 'ij' : 'std'}`}
+                initialCode={runnerCode}
+                language={runnerLanguage}
+                title={runnerTitle}
+                expectedOutput={runnerExpectedOutput}
+                defaultOpenIntelliJ={openIntelliJInSyllabus}
+                layout="split"
+              />
+            )}
+          </div>
+
+          {/* Course Track Tabs */}
+          <div className="flex flex-wrap items-center gap-2 mb-5">
             <button
-              key={level}
               type="button"
-              onClick={() => setDifficulty(level)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                difficulty === level ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+              onClick={() => navigate('/learn')}
+              className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeCourse === 'all'
+                  ? 'bg-blue-600 text-white'
+                  : 'border border-slate-800 bg-[#0B1120] text-slate-300 hover:border-slate-600'
               }`}
             >
-              {level === 'ALL' ? 'All Levels' : level.charAt(0) + level.slice(1).toLowerCase()}
+              All Tracks ({ALL_TOPICS.length})
             </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Topic Grid */}
-      {filteredTopics.length === 0 ? (
-        <div className="rounded-2xl border border-slate-800 bg-[#0B1120] p-10 text-center">
-          <p className="text-base font-medium text-white">No chapters match your current filters.</p>
-          <button
-            type="button"
-            onClick={() => { setQuery(''); setDifficulty('ALL'); }}
-            className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white cursor-pointer"
-          >
-            Reset Filters
-          </button>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {filteredTopics.map((topic) => {
-            const done = completedSet.has(topic.id);
-            return (
-              <Link
-                key={topic.id}
-                to={`/learn/${topic.courseSlug}/${topic.slug}`}
-                className="group rounded-xl border border-slate-800/90 bg-[#0B1120] p-5 hover:border-blue-500/50 transition-colors flex flex-col justify-between"
+            {COURSES.map((c) => (
+              <button
+                key={c.slug}
+                type="button"
+                onClick={() => navigate(`/learn/${c.slug}`)}
+                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeCourse === c.slug
+                    ? 'bg-blue-600 text-white'
+                    : 'border border-slate-800 bg-[#0B1120] text-slate-300 hover:border-slate-600'
+                }`}
               >
-                <div>
-                  <div className="flex items-center justify-between gap-2 text-xs text-slate-400 mb-2">
-                    <span className="truncate">
-                      Ch. {topic.chapterNumber} · {topic.moduleTitle}
+                {c.title} ({c.totalTopics})
+              </button>
+            ))}
+          </div>
+
+          {/* Search, Difficulty Filter & View Switcher */}
+          <div className="flex flex-col lg:flex-row gap-3 mb-8">
+            <div className="relative flex-1">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search syllabus chapters, loops, Spring Boot, Joins, Hooks..."
+                className="w-full rounded-lg border border-slate-800 bg-[#0B1120] pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#0B1120] p-1 overflow-x-auto">
+                {(['ALL', 'BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const).map((level) => (
+                  <button
+                    key={level}
+                    type="button"
+                    onClick={() => setDifficulty(level)}
+                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      difficulty === level ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {level === 'ALL' ? 'All Levels' : level.charAt(0) + level.slice(1).toLowerCase()}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#0B1120] p-1">
+                <button
+                  type="button"
+                  onClick={() => setSyllabusView('modules')}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    syllabusView === 'modules' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  <span>Module Syllabus</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSyllabusView('grid')}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    syllabusView === 'grid' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Code2 className="h-3.5 w-3.5" />
+                  <span>Chapter Cards</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Syllabus Empty State */}
+          {filteredTopics.length === 0 ? (
+            <div className="rounded-2xl border border-slate-800 bg-[#0B1120] p-10 text-center">
+              <p className="text-base font-medium text-white">No chapters match your current filters.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setDifficulty('ALL');
+                }}
+                className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+              >
+                Reset Filters
+              </button>
+            </div>
+          ) : syllabusView === 'modules' ? (
+            <div className="space-y-6">
+              {groupedModules.map((group) => (
+                <section
+                  key={group.key}
+                  className="rounded-2xl border border-slate-800/90 bg-[#0B1120] overflow-hidden"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/80 bg-[#0D1426] px-5 py-4">
+                    <div>
+                      <p className="text-xs font-semibold text-cyan-400">{group.courseTitle}</p>
+                      <h2 className="font-display text-lg font-bold text-white">{group.moduleTitle}</h2>
+                    </div>
+                    <span className="text-xs font-mono text-slate-400 tabular-nums">
+                      {group.topics.length} {group.topics.length === 1 ? 'Chapter' : 'Chapters'}
                     </span>
-                    {done && (
-                      <span className="inline-flex items-center gap-1 text-emerald-400 font-medium shrink-0">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Done
+                  </div>
+
+                  <div className="divide-y divide-slate-800/70">
+                    {group.topics.map((topic) => {
+                      const done = completedSet.has(topic.id);
+                      return (
+                        <div
+                          key={topic.id}
+                          className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 px-5 py-4 hover:bg-white/[0.02] transition-colors"
+                        >
+                          <Link
+                            to={`/learn/${topic.courseSlug}/${topic.slug}`}
+                            className="group min-w-0 flex-1 space-y-1"
+                          >
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                              <span className="font-mono text-cyan-300 tabular-nums">
+                                Ch. {String(topic.chapterNumber).padStart(2, '0')}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span className="tabular-nums">{topic.difficulty}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="tabular-nums">{topic.estimatedMinutes} min</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono text-emerald-400 tabular-nums">+{topic.xpReward} XP</span>
+                              {done && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                    Completed
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                            <h3 className="font-display text-base font-semibold text-white group-hover:text-cyan-300 transition-colors">
+                              {topic.title}
+                            </h3>
+                            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                              <span className="text-slate-400 font-medium">Easy Note: </span>
+                              {topic.beginnerExplanation}
+                            </p>
+                          </Link>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => loadTopicIntoRunner(topic, false)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-lime-400/40 bg-lime-400/10 px-3 py-1.5 text-xs font-semibold text-lime-300 hover:bg-lime-400/20 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              <Play className="h-3 w-3 fill-current" />
+                              <span>Run Code</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => loadTopicIntoRunner(topic, true)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#07090E] px-3 py-1.5 text-xs font-medium text-cyan-300 hover:border-cyan-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              <Laptop className="h-3.5 w-3.5" />
+                              <span>IntelliJ</span>
+                            </button>
+
+                            <Link
+                              to={`/learn/${topic.courseSlug}/${topic.slug}`}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#080C18] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-blue-500/50 hover:text-white whitespace-nowrap shrink-0"
+                            >
+                              <span>Full Notes</span>
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </Link>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {filteredTopics.map((topic) => {
+                const done = completedSet.has(topic.id);
+                return (
+                  <div
+                    key={topic.id}
+                    className="rounded-xl border border-slate-800/90 bg-[#0B1120] p-5 hover:border-blue-500/50 transition-colors flex flex-col justify-between"
+                  >
+                    <Link to={`/learn/${topic.courseSlug}/${topic.slug}`} className="group block">
+                      <div className="flex items-center justify-between gap-2 text-xs text-slate-400 mb-2">
+                        <span className="truncate">
+                          Ch. {topic.chapterNumber} · {topic.moduleTitle}
+                        </span>
+                        {done && (
+                          <span className="inline-flex items-center gap-1 text-emerald-400 font-medium shrink-0">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Done
+                          </span>
+                        )}
+                      </div>
+                      <h2 className="font-display text-lg font-semibold text-white group-hover:text-cyan-300 transition-colors">
+                        {topic.title}
+                      </h2>
+                      <p className="mt-2 text-xs sm:text-sm text-slate-300 line-clamp-3 leading-relaxed">
+                        {topic.beginnerExplanation}
+                      </p>
+                    </Link>
+
+                    <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2 text-xs text-slate-400">
+                      <span className="tabular-nums truncate">
+                        {topic.difficulty} · +{topic.xpReward} XP
                       </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => loadTopicIntoRunner(topic, false)}
+                          className="inline-flex items-center gap-1 text-lime-300 hover:text-lime-200 font-semibold cursor-pointer"
+                        >
+                          <Play className="h-3 w-3 fill-current" />
+                          <span>Run</span>
+                        </button>
+                        <Link
+                          to={`/learn/${topic.courseSlug}/${topic.slug}`}
+                          className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300 font-semibold"
+                        >
+                          <span>Notes</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Link>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* TAB 2: PROGRAMMING ASSIGNMENTS */}
+      {activeTab === 'assignments' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-slate-800 bg-[#0B1120] p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAssignmentCourse('all')}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  assignmentCourse === 'all'
+                    ? 'bg-blue-600 text-white'
+                    : 'border border-slate-800 bg-[#07090E] text-slate-300 hover:border-slate-600'
+                }`}
+              >
+                All Courses ({PROGRAMMING_ASSIGNMENTS.length})
+              </button>
+              {COURSES.map((c) => {
+                const count = PROGRAMMING_ASSIGNMENTS.filter((a) => a.courseSlug === c.slug).length;
+                return (
+                  <button
+                    key={c.slug}
+                    type="button"
+                    onClick={() => setAssignmentCourse(c.slug)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      assignmentCourse === c.slug
+                        ? 'bg-blue-600 text-white'
+                        : 'border border-slate-800 bg-[#07090E] text-slate-300 hover:border-slate-600'
+                    }`}
+                  >
+                    {c.title} ({count})
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="text-xs font-mono text-emerald-400 tabular-nums shrink-0">
+              Completed: {completedAssignmentSet.size} / {PROGRAMMING_ASSIGNMENTS.length} Assignments
+            </div>
+          </div>
+
+          <div className="space-y-5">
+            {filteredAssignments.map((assignment) => {
+              const done = completedAssignmentSet.has(assignment.id);
+              const showSolution = !!expandedSolutions[assignment.id];
+              const showPractice = !!openPracticeIds[assignment.id];
+              const courseLabel =
+                COURSES.find((c) => c.slug === assignment.courseSlug)?.title ?? assignment.courseSlug;
+              const runnerInitial = assignmentCustomCode[assignment.id] ?? buildAssignmentStarter(assignment);
+
+              return (
+                <article
+                  key={assignment.id}
+                  className="rounded-2xl border border-slate-800 bg-[#0B1120] p-5 sm:p-6 space-y-5"
+                >
+                  <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 mb-2">
+                        <span className="text-cyan-400 font-semibold">{courseLabel}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{assignment.difficulty}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">{assignment.estimatedMinutes} min practice</span>
+                      </div>
+                      <h2 className="font-display text-xl font-bold text-white">{assignment.title}</h2>
+                      <p className="mt-2 text-sm text-slate-300 leading-relaxed">{assignment.problemStatement}</p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleAssignmentDone(assignment.id)}
+                      className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        done
+                          ? 'border border-emerald-500/40 bg-emerald-950/60 text-emerald-300'
+                          : 'border border-slate-700 bg-slate-900 text-white hover:border-lime-400'
+                      }`}
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>{done ? 'Solved' : 'Mark Completed'}</span>
+                    </button>
+                  </div>
+
+                  {/* Input / Output + Steps */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div className="rounded-xl border border-slate-800 bg-[#080C18] p-4 space-y-3">
+                      <div>
+                        <p className="text-xs font-semibold text-cyan-400 mb-1">Sample Input</p>
+                        <pre className="font-mono text-xs text-slate-200 whitespace-pre-wrap">{assignment.sampleInput}</pre>
+                      </div>
+                      <div className="pt-3 border-t border-slate-800">
+                        <p className="text-xs font-semibold text-emerald-400 mb-1">Expected Output</p>
+                        <pre className="font-mono text-xs text-slate-200 whitespace-pre-wrap">
+                          {assignment.expectedOutput}
+                        </pre>
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-800 bg-[#080C18] p-4">
+                      <p className="text-xs font-semibold text-lime-400 mb-2">Step-by-Step Hint Plan</p>
+                      <ol className="space-y-2 text-xs sm:text-sm text-slate-300 list-decimal pl-4">
+                        {assignment.stepByStepPlan.map((step, i) => (
+                          <li key={i} className="leading-relaxed">
+                            {step}
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  </div>
+
+                  {/* Practice Runner + Solution Toggle */}
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setOpenPracticeIds((prev) => ({ ...prev, [assignment.id]: !prev[assignment.id] }))}
+                      className="inline-flex items-center gap-2 rounded-lg bg-lime-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-lime-300 transition-colors cursor-pointer"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      <span>{showPractice ? 'Hide Code Runner Window' : 'Write & Run in Code Window'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleSolution(assignment.id)}
+                      className="inline-flex items-center gap-2 rounded-lg bg-blue-600/20 border border-blue-500/30 px-4 py-2 text-xs font-semibold text-cyan-300 hover:bg-blue-600/30 transition-colors cursor-pointer"
+                    >
+                      {showSolution ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                      <span>{showSolution ? 'Hide Verified Solution' : 'View Verified Solution & Explanation'}</span>
+                    </button>
+
+                    {showPractice && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAssignmentCustomCode((prev) => ({
+                            ...prev,
+                            [assignment.id]: assignment.solutionCode,
+                          }))
+                        }
+                        className="rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-300 hover:border-cyan-400 hover:text-white cursor-pointer"
+                      >
+                        Load Solution into Runner
+                      </button>
                     )}
                   </div>
-                  <h2 className="font-display text-lg font-semibold text-white group-hover:text-cyan-300 transition-colors">
-                    {topic.title}
-                  </h2>
-                  <p className="mt-2 text-xs sm:text-sm text-slate-400 line-clamp-2 leading-relaxed">
-                    {topic.introduction}
-                  </p>
+
+                  {showPractice && (
+                    <CodePlaygroundWindow
+                      key={`${assignment.id}-${assignmentCustomCode[assignment.id] ? 'loaded' : 'starter'}`}
+                      initialCode={runnerInitial}
+                      language={assignment.codeLanguage}
+                      title={assignment.title}
+                      expectedOutput={assignment.expectedOutput}
+                      layout="split"
+                    />
+                  )}
+
+                  {showSolution && (
+                    <div className="space-y-3">
+                      <CodeBlock
+                        code={assignment.solutionCode}
+                        language={assignment.codeLanguage}
+                        title={`${assignment.title} — Reference Solution`}
+                      />
+                      <p className="text-xs sm:text-sm text-slate-300 rounded-xl border border-slate-800 bg-[#080C18] p-4 leading-relaxed">
+                        <strong className="text-white">Why this works: </strong>
+                        {assignment.solutionExplanation}
+                      </p>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: CLASSIC LOGIC PROGRAMS (EVEN/ODD, FIBONACCI, PRIME, ETC.) */}
+      {activeTab === 'programs' && (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center gap-2">
+            {(['ALL', 'Number Logic', 'Series & Math', 'Array & Search', 'String Logic'] as const).map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  setProgramCategory(cat);
+                  const first = cat === 'ALL' ? LOGIC_PROGRAMS[0] : LOGIC_PROGRAMS.find((p) => p.category === cat);
+                  if (first) setSelectedProgramId(first.id);
+                }}
+                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  programCategory === cat
+                    ? 'bg-blue-600 text-white'
+                    : 'border border-slate-800 bg-[#0B1120] text-slate-300 hover:border-slate-600'
+                }`}
+              >
+                {cat === 'ALL' ? `All Programs (${LOGIC_PROGRAMS.length})` : cat}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-col lg:flex-row gap-6">
+            {/* Program Selector Rail */}
+            <aside className="lg:w-80 shrink-0">
+              <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-3 space-y-1">
+                {filteredPrograms.map((prog, index) => {
+                  const selected = prog.id === activeProgram.id;
+                  return (
+                    <button
+                      key={prog.id}
+                      type="button"
+                      onClick={() => setSelectedProgramId(prog.id)}
+                      className={`w-full text-left rounded-lg px-3 py-2.5 transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-blue-600/20 border border-blue-500/40 text-white'
+                          : 'text-slate-300 hover:bg-slate-800/60 border border-transparent'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                        <span>
+                          {String(index + 1).padStart(2, '0')} · {prog.category}
+                        </span>
+                        <span className="font-mono text-cyan-400">{prog.difficulty}</span>
+                      </div>
+                      <p className="mt-0.5 text-sm font-semibold truncate">{prog.title}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </aside>
+
+            {/* Active Program Study & Interactive Runner Panel */}
+            <section className="flex-1 min-w-0 space-y-5 rounded-2xl border border-slate-800 bg-[#0B1120] p-5 sm:p-6">
+              <div>
+                <p className="text-xs font-medium text-cyan-400 mb-1">
+                  {activeProgram.category} · {activeProgram.difficulty}
+                </p>
+                <h2 className="font-display text-2xl font-bold text-white">{activeProgram.title}</h2>
+                <p className="mt-2 text-sm sm:text-base text-slate-200 leading-relaxed">
+                  {activeProgram.simpleSummary}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="rounded-xl border border-slate-800 bg-[#080C18] p-4">
+                  <h3 className="text-xs font-semibold text-lime-400 mb-2">How the Logic Works</h3>
+                  <ol className="space-y-1.5 text-xs sm:text-sm text-slate-300 list-decimal pl-4">
+                    {activeProgram.howItWorks.map((step, i) => (
+                      <li key={i} className="leading-relaxed">
+                        {step}
+                      </li>
+                    ))}
+                  </ol>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
-                  <span className="tabular-nums">
-                    {topic.difficulty} · {topic.estimatedMinutes}m · +{topic.xpReward} XP
-                  </span>
-                  <ArrowRight className="h-3.5 w-3.5 text-slate-400 group-hover:text-cyan-400 group-hover:translate-x-0.5 transition-all" />
+                <div className="rounded-xl border border-slate-800 bg-[#080C18] p-4 flex flex-col justify-between">
+                  <div>
+                    <h3 className="text-xs font-semibold text-cyan-400 mb-2">Step-by-Step Dry Run</h3>
+                    <p className="font-mono text-xs text-slate-200 leading-relaxed whitespace-pre-wrap">
+                      {activeProgram.dryRun}
+                    </p>
+                  </div>
                 </div>
-              </Link>
-            );
-          })}
+              </div>
+
+              <CodePlaygroundWindow
+                key={activeProgram.id}
+                initialCode={activeProgram.code}
+                language="java"
+                title={activeProgram.title}
+                expectedOutput={activeProgram.output}
+                layout="stacked"
+              />
+            </section>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: PATTERN PROGRAMMING LAB */}
+      {activeTab === 'patterns' && (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center gap-2">
+            {(['ALL', 'Star Patterns', 'Number Patterns', 'Alphabet & Symmetrical'] as const).map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  setPatternCategory(cat);
+                  const first = cat === 'ALL' ? PATTERN_PROGRAMS[0] : PATTERN_PROGRAMS.find((p) => p.category === cat);
+                  if (first) setSelectedPatternId(first.id);
+                }}
+                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  patternCategory === cat
+                    ? 'bg-blue-600 text-white'
+                    : 'border border-slate-800 bg-[#0B1120] text-slate-300 hover:border-slate-600'
+                }`}
+              >
+                {cat === 'ALL' ? `All Patterns (${PATTERN_PROGRAMS.length})` : cat}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-col lg:flex-row gap-6">
+            {/* Pattern List */}
+            <aside className="lg:w-80 shrink-0">
+              <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-3 space-y-1">
+                {filteredPatterns.map((pat, index) => {
+                  const selected = pat.id === activePattern.id;
+                  return (
+                    <button
+                      key={pat.id}
+                      type="button"
+                      onClick={() => setSelectedPatternId(pat.id)}
+                      className={`w-full text-left rounded-lg px-3 py-2.5 transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-blue-600/20 border border-blue-500/40 text-white'
+                          : 'text-slate-300 hover:bg-slate-800/60 border border-transparent'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                        <span>
+                          {String(index + 1).padStart(2, '0')} · {pat.category}
+                        </span>
+                        <span className="font-mono text-cyan-400">{pat.difficulty}</span>
+                      </div>
+                      <p className="mt-0.5 text-sm font-semibold truncate">{pat.title}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </aside>
+
+            {/* Interactive Pattern Lab */}
+            <section className="flex-1 min-w-0 space-y-5 rounded-2xl border border-slate-800 bg-[#0B1120] p-5 sm:p-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+                <div>
+                  <p className="text-xs font-medium text-cyan-400 mb-1">
+                    {activePattern.category} · {activePattern.difficulty}
+                  </p>
+                  <h2 className="font-display text-2xl font-bold text-white">{activePattern.title}</h2>
+                  <p className="mt-1.5 text-sm text-slate-300 leading-relaxed">{activePattern.simpleRule}</p>
+                </div>
+
+                {/* Live Rows Control */}
+                <div className="rounded-xl border border-slate-800 bg-[#080C18] px-4 py-3 shrink-0 min-w-[200px]">
+                  <div className="flex items-center justify-between text-xs mb-1.5">
+                    <label htmlFor="pattern-rows-slider" className="font-semibold text-slate-200">
+                      Rows (N)
+                    </label>
+                    <span className="font-mono font-bold text-lime-400 tabular-nums">{patternRows} rows</span>
+                  </div>
+                  <input
+                    id="pattern-rows-slider"
+                    type="range"
+                    min={3}
+                    max={8}
+                    value={patternRows}
+                    onChange={(e) => setPatternRows(Number(e.target.value))}
+                    className="w-full accent-lime-400 cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                <div className="rounded-xl border border-slate-800 bg-[#080C18] p-5">
+                  <p className="text-xs font-semibold text-emerald-400 mb-3">
+                    Visual Shape Preview (n = {patternRows})
+                  </p>
+                  <pre className="font-mono text-sm sm:text-base leading-6 text-cyan-300 whitespace-pre overflow-x-auto">
+                    {activePattern.generatePreview(patternRows)}
+                  </pre>
+                </div>
+
+                <div className="rounded-xl border border-slate-800 bg-[#080C18] p-4">
+                  <h3 className="text-xs font-semibold text-lime-400 mb-2">Nested Loop Breakdown</h3>
+                  <ol className="space-y-1.5 text-xs sm:text-sm text-slate-300 list-decimal pl-4">
+                    {activePattern.loopBreakdown.map((step, i) => (
+                      <li key={i} className="leading-relaxed">
+                        {step}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              </div>
+
+              <CodePlaygroundWindow
+                key={activePattern.id}
+                initialCode={activePattern.code}
+                language="java"
+                title={activePattern.title}
+                expectedOutput={activePattern.generatePreview(5)}
+                layout="stacked"
+              />
+            </section>
+          </div>
         </div>
       )}
     </div>

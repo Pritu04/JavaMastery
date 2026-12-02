@@ -12,7 +12,7 @@ export function AuthPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const { login, register, loginDemoStudent } = useAuth();
+  const { user, isAdmin, login, register, loginDemoStudent, logout } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -58,6 +58,29 @@ export function AuthPage() {
             Track XP, submit timed quizzes, join BattleZone rooms, and save DevSpace progress.
           </p>
         </div>
+
+        {user && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-500/30 bg-cyan-950/25 px-3.5 py-2.5 text-xs text-cyan-200">
+            <span>
+              Signed in as <strong className="text-white">@{user.username}</strong> ({isAdmin ? 'Admin' : 'Student'})
+            </span>
+            <div className="flex items-center gap-2">
+              <Link
+                to={isAdmin ? '/admin' : '/dashboard'}
+                className="font-semibold text-cyan-300 hover:underline"
+              >
+                Open {isAdmin ? 'Admin' : 'Dashboard'}
+              </Link>
+              <button
+                type="button"
+                onClick={logout}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Mode Switcher */}
         <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#060913] p-1 border border-slate-800 mb-6">

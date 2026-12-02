@@ -1,6 +1,12 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { UserProfile } from '../types/domain';
-import { api, extractApiError, setInMemoryToken } from '../services/api';
+import {
+  api,
+  extractApiError,
+  getInMemoryToken,
+  registerUnauthorizedHandler,
+  setInMemoryToken,
+} from '../services/api';
 
 interface ToastMessage {
   id: number;
@@ -11,6 +17,7 @@ interface ToastMessage {
 interface AuthContextValue {
   user: UserProfile | null;
   setUser: React.Dispatch<React.SetStateAction<UserProfile | null>>;
+  authLoading: boolean;
   isAuthenticated: boolean;
   isAdmin: boolean;
   login: (email: string, password: string) => Promise<UserProfile>;
@@ -28,6 +35,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(() => Boolean(getInMemoryToken()));
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const notify = useCallback((text: string, type: 'success' | 'error' | 'info' = 'info') => {
@@ -40,6 +48,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const dismissToast = useCallback((id: number) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  // Register global 401 handler so stale/invalid tokens never linger in UI state
+  useEffect(() => {
+    registerUnauthorizedHandler(() => {
+      setUser(null);
+    });
+    return () => registerUnauthorizedHandler(null);
+  }, []);
+
+  // Hydrate active tab session across refreshes silently
+  useEffect(() => {
+    const token = getInMemoryToken();
+    if (!token) {
+      setAuthLoading(false);
+      return;
+    }
+    let active = true;
+    api
+      .get('/auth/me')
+      .then(({ data }) => {
+        if (active && data?.user) {
+          setUser(data.user);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setInMemoryToken(null);
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
@@ -105,11 +150,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [notify]);
 
   const refreshUser = useCallback(async () => {
+    if (!getInMemoryToken()) return;
     try {
       const { data } = await api.get('/auth/me');
       setUser(data.user);
     } catch {
-      // ignore if signed out
+      // ignore if signed out or token cleared by interceptor
     }
   }, []);
 
@@ -118,6 +164,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         setUser,
+        authLoading,
         isAuthenticated: Boolean(user),
         isAdmin: user?.role === 'ROLE_ADMIN',
         login,
