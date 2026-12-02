@@ -166,6 +166,7 @@ interface ServerCompetition {
   activeQuestionClosesAtMs: number;
   lastRevealedAnswer?: { questionId: string; correctOptionId: string; explanation: string };
   hostTransferHash?: string;
+  endedAt?: string;
   results: ServerCompetitionResult[];
   timerHandle?: NodeJS.Timeout;
 }
@@ -645,6 +646,7 @@ function computeCompetitionLeaderboard(comp: ServerCompetition) {
 function finishCompetition(comp: ServerCompetition) {
   if (comp.timerHandle) clearTimeout(comp.timerHandle);
   comp.status = 'ENDED';
+  comp.endedAt = new Date().toISOString();
   comp.activeQuestionIndex = comp.questions.length;
 
   const board = computeCompetitionLeaderboard(comp);
@@ -679,6 +681,7 @@ function finishCompetition(comp: ServerCompetition) {
   broadcastRoom(comp.id, {
     event: 'COMPETITION_ENDED',
     competitionId: comp.id,
+    endedAt: comp.endedAt,
     results: comp.results,
   });
   savePersistedState();
@@ -1436,6 +1439,7 @@ async function bootstrapServer() {
       maxParticipants: comp.maxParticipants,
       hostUserId: comp.hostUserId,
       totalQuestions: comp.questions.length,
+      endedAt: comp.endedAt ?? null,
       leaderboard: computeCompetitionLeaderboard(comp),
       results: comp.results,
       revealedAnswer:
@@ -1666,6 +1670,7 @@ async function bootstrapServer() {
     if (comp.timerHandle) clearTimeout(comp.timerHandle);
 
     comp.status = 'UPCOMING';
+    comp.endedAt = undefined;
     comp.activeQuestionIndex = -1;
     comp.activeQuestionStartedAtMs = 0;
     comp.activeQuestionClosesAtMs = 0;

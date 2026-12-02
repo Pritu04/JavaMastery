@@ -65,18 +65,42 @@ export interface CourseInfo {
 
 export interface ProjectFile {
   path: string;
-  language: 'java' | 'sql' | 'tsx' | 'yaml' | 'xml' | 'bash' | 'json';
+  language: 'java' | 'sql' | 'tsx' | 'ts' | 'yaml' | 'xml' | 'bash' | 'json' | 'env';
   content: string;
+}
+
+export interface ProjectIdeToolGuide {
+  tool: string;
+  role: string;
+  openFolder: string;
+  setupSteps: string[];
+}
+
+export interface ProjectConnectionStep {
+  title: string;
+  detail: string;
+}
+
+export interface ProjectRunStep {
+  step: string;
+  ideOrTerminal: string;
+  command: string;
+  verify: string;
 }
 
 export interface ProjectStep {
   stepNumber: number;
   phaseName: string;
   title: string;
+  ideName: string;
+  whereToCode: string;
+  technologiesUsed: string[];
   whatBuilding: string;
   whyBuilding: string;
+  howToDoIt: string[];
   files: ProjectFile[];
   codeExplanation: string;
+  runCommand?: string;
   expectedOutput: string;
   apiExample?: string;
   dbResult?: string;
@@ -91,6 +115,10 @@ export interface DevSpaceProject {
   tagline: string;
   problemStatement: string;
   techStack: string[];
+  techBreakdown: { layer: string; technology: string; purpose: string }[];
+  ideGuides: ProjectIdeToolGuide[];
+  frontendBackendBridge: ProjectConnectionStep[];
+  runOrder: ProjectRunStep[];
   difficulty: Difficulty;
   estimatedHours: number;
   xpReward: number;

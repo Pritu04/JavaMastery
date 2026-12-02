@@ -189,11 +189,11 @@ export function ArenaLobbyPage() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 space-y-10">
       {/* Arena Header Banner */}
-      <div className="relative overflow-hidden rounded-2xl border border-slate-800 bg-[#0B1120]">
+      <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#0D111A]">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
           <div className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-center">
-            <p className="text-xs font-medium text-cyan-400 mb-2">BATTLEZONE · PARTY QUIZ ARENA</p>
-            <h1 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight">
+            <p className="text-xs font-medium text-lime-400 mb-2">BattleZone · Live Quiz Arena</p>
+            <h1 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight text-balance">
               Share a quiz link, pick a funny avatar, battle live
             </h1>
             <p className="mt-3 text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl">
@@ -204,7 +204,7 @@ export function ArenaLobbyPage() {
               <button
                 type="button"
                 onClick={() => setShowHostDrawer((v) => !v)}
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-blue-600 px-5 py-2.5 text-xs font-semibold text-white hover:from-violet-500 hover:to-blue-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-lime-400 px-5 py-2.5 text-xs font-semibold text-slate-950 hover:bg-lime-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <PlusCircle className="h-4 w-4" />
                 <span>{showHostDrawer ? 'Close Quiz Builder' : 'Host a Quiz (Teacher)'}</span>
@@ -219,12 +219,12 @@ export function ArenaLobbyPage() {
                     value={roomCode}
                     onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
                     placeholder="Room Code (e.g. JM-CORE01)"
-                    className="w-full rounded-lg border border-slate-700 bg-[#060913] pl-9 pr-3 py-2.5 font-mono text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+                    className="w-full rounded-lg border border-white/15 bg-[#07090E] pl-9 pr-3 py-2.5 font-mono text-xs text-white placeholder-slate-500 focus:border-lime-400 focus:outline-none"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:border-cyan-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="rounded-lg border border-white/15 bg-[#07090E] px-4 py-2.5 text-xs font-semibold text-white hover:border-lime-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Open Link
                 </button>
@@ -234,12 +234,12 @@ export function ArenaLobbyPage() {
 
           <div className="lg:col-span-5 relative min-h-[220px]">
             <img
-              src="/src/assets/images/arena_battlezone_stage_1796105552892.jpg"
+              src="/src/assets/images/promo_battlezone_arena_1796191730698.jpg"
               alt="BattleZone Coding Arena Stage"
               referrerPolicy="no-referrer"
               className="h-full w-full object-cover"
             />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#0B1120] via-[#0B1120]/40 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0D111A] via-[#0D111A]/40 to-transparent" />
           </div>
         </div>
       </div>

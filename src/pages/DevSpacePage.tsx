@@ -1,10 +1,50 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { CheckCircle2, Code2, Database, FolderTree, Layers, Server } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  BookOpen,
+  Check,
+  CheckCircle2,
+  Code2,
+  Copy,
+  Database,
+  FolderTree,
+  Laptop,
+  Layers,
+  Play,
+  Server,
+  Terminal,
+  Wrench,
+} from 'lucide-react';
 import { DEVSPACE_PROJECTS } from '../data/projects/devspaceProjects';
 import { CodeBlock } from '../components/CodeBlock';
 import { useAuth } from '../context/AuthContext';
 import { api, extractApiError } from '../services/api';
+
+function CopyCmdButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // Clipboard blocked in sandboxed iframe
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:border-lime-400/50 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+    >
+      {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+      <span>{copied ? 'Copied' : 'Copy'}</span>
+    </button>
+  );
+}
 
 export function DevSpacePage() {
   const { projectSlug } = useParams<{ projectSlug?: string }>();
@@ -14,12 +54,14 @@ export function DevSpacePage() {
   const selectedProject =
     DEVSPACE_PROJECTS.find((p) => p.slug === projectSlug) ?? DEVSPACE_PROJECTS[0];
 
+  const [viewMode, setViewMode] = useState<'steps' | 'setup'>('steps');
   const [activeStepNum, setActiveStepNum] = useState<number>(1);
   const [activeFileIdx, setActiveFileIdx] = useState<number>(0);
   const [leftTab, setLeftTab] = useState<'steps' | 'architecture'>('steps');
   const [savingStep, setSavingStep] = useState(false);
 
-  const step = selectedProject.steps.find((s) => s.stepNumber === activeStepNum) ?? selectedProject.steps[0];
+  const step =
+    selectedProject.steps.find((s) => s.stepNumber === activeStepNum) ?? selectedProject.steps[0];
   const activeFile = step.files[activeFileIdx] ?? step.files[0];
 
   const completedStepsForProject = new Set(
@@ -27,6 +69,12 @@ export function DevSpacePage() {
       .filter((k) => k.startsWith(`${selectedProject.id}:`))
       .map((k) => Number(k.split(':')[1]))
   );
+
+  const jumpToStep = (stepNumber: number) => {
+    setActiveStepNum(stepNumber);
+    setActiveFileIdx(0);
+    setViewMode('steps');
+  };
 
   const handleMarkStepComplete = async () => {
     if (!isAuthenticated) {
@@ -55,16 +103,16 @@ export function DevSpacePage() {
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8 space-y-6">
-      {/* DevSpace Project Selector Strip */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-slate-800 pb-6">
-        <div>
-          <p className="text-xs font-medium text-cyan-400 mb-1.5">
-            DEVSPACE · BUILD REAL WORLD PROJECTS
+      {/* Header & Project Selector Strip */}
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-5 border-b border-slate-800/90 pb-6">
+        <div className="space-y-1.5">
+          <p className="text-xs font-semibold uppercase tracking-widest text-lime-400">
+            DevSpace · Step-by-Step Full-Stack Builder
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
             {selectedProject.title}
           </h1>
-          <p className="mt-1 text-sm text-slate-300">{selectedProject.tagline}</p>
+          <p className="text-sm text-slate-300 max-w-2xl">{selectedProject.tagline}</p>
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -79,10 +127,10 @@ export function DevSpacePage() {
                   setActiveStepNum(1);
                   setActiveFileIdx(0);
                 }}
-                className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'bg-blue-600 text-white'
-                    : 'border border-slate-800 bg-[#0B1120] text-slate-300 hover:border-slate-600'
+                    ? 'bg-lime-400 text-[#07090E]'
+                    : 'border border-slate-800 bg-[#0D111A] text-slate-300 hover:border-slate-600 hover:text-white'
                 }`}
               >
                 0{proj.number}. {proj.title}
@@ -92,242 +140,485 @@ export function DevSpacePage() {
         </div>
       </div>
 
-      {/* Progress Summary */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800 bg-[#0B1120] px-5 py-3 text-xs">
-        <div className="flex flex-wrap items-center gap-3 text-slate-300">
-          <span>{selectedProject.difficulty}</span>
-          <span aria-hidden="true">·</span>
-          <span>{selectedProject.estimatedHours} Hours</span>
-          <span aria-hidden="true">·</span>
-          <span className="font-mono text-cyan-400">+{selectedProject.xpReward} XP</span>
-          <span aria-hidden="true">·</span>
-          <span>{selectedProject.techStack.join(' / ')}</span>
+      {/* Metadata Bar + Primary Workspace Mode Switch */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-[#0D111A] px-5 py-3.5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-300">
+          <span className="font-semibold text-white">{selectedProject.difficulty}</span>
+          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span className="tabular-nums">{selectedProject.estimatedHours} Hours</span>
+          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span className="font-mono text-lime-400 tabular-nums">+{selectedProject.xpReward} XP</span>
+          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span className="text-slate-400">{selectedProject.techStack.join(' · ')}</span>
         </div>
-        <div className="font-mono text-emerald-400 tabular-nums">
-          {completedStepsForProject.size}/{selectedProject.steps.length} Steps Completed
+
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="font-mono text-xs text-emerald-400 tabular-nums">
+            {completedStepsForProject.size}/{selectedProject.steps.length} Steps Done
+          </span>
+          <div className="inline-flex rounded-xl border border-slate-800 bg-[#07090E] p-1">
+            <button
+              type="button"
+              onClick={() => setViewMode('steps')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                viewMode === 'steps'
+                  ? 'bg-lime-400 text-[#07090E]'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span>Step-by-Step Guide (33)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('setup')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                viewMode === 'setup'
+                  ? 'bg-lime-400 text-[#07090E]'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Wrench className="h-3.5 w-3.5" />
+              <span>IDE Setup, Stack &amp; Run Guide</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* 3-Panel Interactive Split Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* LEFT PANEL: Steps, Checklist & Architecture */}
-        <section className="lg:col-span-3 rounded-2xl border border-slate-800 bg-[#0B1120] overflow-hidden">
-          <div className="grid grid-cols-2 border-b border-slate-800 bg-[#080C18]">
-            <button
-              type="button"
-              onClick={() => setLeftTab('steps')}
-              className={`py-2.5 text-xs font-semibold cursor-pointer ${
-                leftTab === 'steps' ? 'text-cyan-400 border-b-2 border-cyan-400' : 'text-slate-400'
-              }`}
-            >
-              33 Build Steps
-            </button>
-            <button
-              type="button"
-              onClick={() => setLeftTab('architecture')}
-              className={`py-2.5 text-xs font-semibold cursor-pointer ${
-                leftTab === 'architecture' ? 'text-cyan-400 border-b-2 border-cyan-400' : 'text-slate-400'
-              }`}
-            >
-              Architecture &amp; ER
-            </button>
-          </div>
-
-          {leftTab === 'steps' ? (
-            <div className="max-h-[640px] overflow-y-auto p-2 space-y-1">
-              {selectedProject.steps.map((s) => {
-                const active = s.stepNumber === step.stepNumber;
-                const done = completedStepsForProject.has(s.stepNumber);
-                return (
-                  <button
-                    key={s.stepNumber}
-                    type="button"
-                    onClick={() => {
-                      setActiveStepNum(s.stepNumber);
-                      setActiveFileIdx(0);
-                    }}
-                    className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-blue-600/20 text-white font-semibold border border-blue-500/30'
-                        : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
-                    }`}
-                  >
-                    <span className="truncate">
-                      {String(s.stepNumber).padStart(2, '0')}. {s.title}
-                    </span>
-                    {done && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />}
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="max-h-[640px] overflow-y-auto p-4 space-y-5 text-xs">
+      {viewMode === 'setup' ? (
+        /* SETUP, IDE, TECH STACK & FRONTEND-BACKEND CONNECTION MASTER GUIDE */
+        <div className="space-y-6">
+          {/* 1. IDEs & Where to Write Code */}
+          <section className="rounded-2xl border border-slate-800 bg-[#0D111A] p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h3 className="font-semibold text-white mb-1 flex items-center gap-1.5">
-                  <Layers className="h-3.5 w-3.5 text-cyan-400" />
-                  <span>System Pipeline</span>
-                </h3>
-                <p className="text-slate-300 leading-relaxed">{selectedProject.architectureSummary}</p>
+                <h2 className="font-display text-lg font-bold text-white flex items-center gap-2">
+                  <Laptop className="h-5 w-5 text-lime-400" />
+                  <span>1. Which IDEs to Install &amp; Where to Code</span>
+                </h2>
+                <p className="text-xs text-slate-400 mt-1">
+                  Open backend and frontend in their dedicated IDEs so Java Maven dependencies and React TypeScript tooling work smoothly.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => jumpToStep(7)}
+                className="rounded-xl border border-slate-700 bg-[#07090E] px-3.5 py-2 text-xs font-semibold text-lime-400 hover:border-lime-400/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Open Step 07 (pom.xml &amp; package.json) →
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {selectedProject.ideGuides.map((guide) => (
+                <div
+                  key={guide.tool}
+                  className="rounded-xl border border-slate-800 bg-[#07090E] p-4 space-y-3"
+                >
+                  <div>
+                    <div className="text-sm font-bold text-white">{guide.tool}</div>
+                    <div className="text-xs font-medium text-lime-400 mt-0.5">{guide.role}</div>
+                  </div>
+                  <div className="rounded-lg border border-slate-800/80 bg-[#0D111A] px-3 py-2 font-mono text-[11px] text-slate-200">
+                    Open: {guide.openFolder}
+                  </div>
+                  <ol className="space-y-1.5 text-xs text-slate-300 list-decimal list-inside leading-relaxed">
+                    {guide.setupSteps.map((s, idx) => (
+                      <li key={idx}>{s}</li>
+                    ))}
+                  </ol>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* 2. Technologies Used & Why */}
+          <section className="rounded-2xl border border-slate-800 bg-[#0D111A] p-6 space-y-4">
+            <h2 className="font-display text-lg font-bold text-white flex items-center gap-2">
+              <Layers className="h-5 w-5 text-lime-400" />
+              <span>2. Technologies Used in {selectedProject.title}</span>
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {selectedProject.techBreakdown.map((item) => (
+                <div
+                  key={item.layer}
+                  className="rounded-xl border border-slate-800 bg-[#07090E] p-4 space-y-1.5"
+                >
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    {item.layer}
+                  </div>
+                  <div className="text-sm font-bold text-white">{item.technology}</div>
+                  <p className="text-xs text-slate-300 leading-relaxed">{item.purpose}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* 3. How Frontend Connects to Backend */}
+          <section className="rounded-2xl border border-slate-800 bg-[#0D111A] p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-white flex items-center gap-2">
+                  <ArrowLeftRight className="h-5 w-5 text-lime-400" />
+                  <span>3. How React Frontend Connects to Spring Boot Backend</span>
+                </h2>
+                <p className="text-xs text-slate-400 mt-1">
+                  Follow these 4 checkpoints so browser requests from port 5173 talk to Spring Boot on port 8080 without CORS or 403 errors.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => jumpToStep(21)}
+                  className="rounded-xl border border-slate-700 bg-[#07090E] px-3 py-2 text-xs font-semibold text-slate-200 hover:border-lime-400/50 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  View Step 21 (CORS &amp; Security)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => jumpToStep(25)}
+                  className="rounded-xl bg-lime-400 px-3 py-2 text-xs font-semibold text-[#07090E] hover:bg-lime-300 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  View Step 25 (Axios api.ts)
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {selectedProject.frontendBackendBridge.map((bridge) => (
+                <div
+                  key={bridge.title}
+                  className="rounded-xl border border-slate-800 bg-[#07090E] p-4 space-y-1.5"
+                >
+                  <div className="text-sm font-semibold text-lime-400">{bridge.title}</div>
+                  <p className="text-xs text-slate-300 leading-relaxed">{bridge.detail}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* 4. Exact Run Order to Start the Project */}
+          <section className="rounded-2xl border border-slate-800 bg-[#0D111A] p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-white flex items-center gap-2">
+                  <Play className="h-5 w-5 text-lime-400" />
+                  <span>4. How to Run This Project End-to-End</span>
+                </h2>
+                <p className="text-xs text-slate-400 mt-1">
+                  Start services in this exact order: Database → Spring Boot Backend → React Vite Frontend.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => jumpToStep(26)}
+                className="rounded-xl bg-lime-400 px-4 py-2 text-xs font-semibold text-[#07090E] hover:bg-lime-300 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Jump to Live CRUD &amp; Run (Step 26) →
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {selectedProject.runOrder.map((run) => (
+                <div
+                  key={run.step}
+                  className="rounded-xl border border-slate-800 bg-[#07090E] p-4 space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-3 text-xs">
+                      <span className="font-bold text-white">{run.step}</span>
+                      <span className="text-slate-600" aria-hidden="true">·</span>
+                      <span className="text-lime-400 font-medium">{run.ideOrTerminal}</span>
+                    </div>
+                    <CopyCmdButton text={run.command} />
+                  </div>
+                  <pre className="rounded-lg border border-slate-800 bg-[#050810] px-3 py-2 font-mono text-xs text-slate-100 overflow-x-auto">
+                    {run.command}
+                  </pre>
+                  <p className="text-xs text-emerald-400">Verify: {run.verify}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      ) : (
+        /* 3-PANEL INTERACTIVE STEP-BY-STEP WORKSPACE */
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* LEFT PANEL: 33 Build Steps & Architecture/ER */}
+          <section className="lg:col-span-3 rounded-2xl border border-slate-800 bg-[#0D111A] overflow-hidden">
+            <div className="grid grid-cols-2 border-b border-slate-800 bg-[#07090E]">
+              <button
+                type="button"
+                onClick={() => setLeftTab('steps')}
+                className={`py-2.5 text-xs font-semibold cursor-pointer ${
+                  leftTab === 'steps'
+                    ? 'text-lime-400 border-b-2 border-lime-400'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                33 Build Steps
+              </button>
+              <button
+                type="button"
+                onClick={() => setLeftTab('architecture')}
+                className={`py-2.5 text-xs font-semibold cursor-pointer ${
+                  leftTab === 'architecture'
+                    ? 'text-lime-400 border-b-2 border-lime-400'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Architecture &amp; ER
+              </button>
+            </div>
+
+            {leftTab === 'steps' ? (
+              <div className="max-h-[700px] overflow-y-auto p-2 space-y-1">
+                {selectedProject.steps.map((s) => {
+                  const active = s.stepNumber === step.stepNumber;
+                  const done = completedStepsForProject.has(s.stepNumber);
+                  return (
+                    <button
+                      key={s.stepNumber}
+                      type="button"
+                      onClick={() => {
+                        setActiveStepNum(s.stepNumber);
+                        setActiveFileIdx(0);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-lime-400/15 text-white font-semibold border border-lime-400/40'
+                          : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
+                      }`}
+                    >
+                      <span className="truncate tabular-nums">
+                        {String(s.stepNumber).padStart(2, '0')}. {s.title}
+                      </span>
+                      {done && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="max-h-[700px] overflow-y-auto p-4 space-y-5 text-xs">
+                <div>
+                  <h3 className="font-semibold text-white mb-1 flex items-center gap-1.5">
+                    <Layers className="h-3.5 w-3.5 text-lime-400" />
+                    <span>System Pipeline</span>
+                  </h3>
+                  <p className="text-slate-300 leading-relaxed">{selectedProject.architectureSummary}</p>
+                </div>
+
+                <div>
+                  <h3 className="font-semibold text-white mb-2 flex items-center gap-1.5">
+                    <Database className="h-3.5 w-3.5 text-lime-400" />
+                    <span>MySQL ER Entities</span>
+                  </h3>
+                  <div className="space-y-2.5">
+                    {selectedProject.erEntities.map((ent) => (
+                      <div key={ent.name} className="rounded-lg border border-slate-800 bg-[#07090E] p-2.5">
+                        <div className="font-mono font-semibold text-lime-400">{ent.name}</div>
+                        <div className="text-[11px] text-slate-300 mt-1">{ent.columns.join(', ')}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">{ent.relations}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="font-semibold text-white mb-2 flex items-center gap-1.5">
+                    <FolderTree className="h-3.5 w-3.5 text-lime-400" />
+                    <span>Folder Tree &amp; IDEs</span>
+                  </h3>
+                  <pre className="rounded-lg border border-slate-800 bg-[#07090E] p-3 font-mono text-[11px] text-slate-300 overflow-x-auto leading-relaxed">
+                    {selectedProject.folderTree.join('\n')}
+                  </pre>
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* CENTER PANEL: IDE Target, Files, Code & Run Command */}
+          <section className="lg:col-span-5 space-y-4">
+            <div className="rounded-2xl border border-slate-800 bg-[#0D111A] p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold text-lime-400 tabular-nums">
+                    Step {step.stepNumber} · {step.phaseName}
+                  </p>
+                  <h2 className="font-display text-xl font-bold text-white mt-0.5">{step.title}</h2>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingStep}
+                  onClick={handleMarkStepComplete}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    completedStepsForProject.has(step.stepNumber)
+                      ? 'border border-emerald-500/40 bg-emerald-950/60 text-emerald-300'
+                      : 'bg-lime-400 text-[#07090E] hover:bg-lime-300'
+                  }`}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>
+                    {completedStepsForProject.has(step.stepNumber) ? 'Completed' : 'Mark Step Done'}
+                  </span>
+                </button>
               </div>
 
-              <div>
-                <h3 className="font-semibold text-white mb-2 flex items-center gap-1.5">
-                  <Database className="h-3.5 w-3.5 text-cyan-400" />
-                  <span>MySQL ER Entities</span>
-                </h3>
-                <div className="space-y-2.5">
-                  {selectedProject.erEntities.map((ent) => (
-                    <div key={ent.name} className="rounded-lg border border-slate-800 bg-[#060913] p-2.5">
-                      <div className="font-mono font-semibold text-cyan-300">{ent.name}</div>
-                      <div className="text-[11px] text-slate-400 mt-1">{ent.columns.join(', ')}</div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">{ent.relations}</div>
-                    </div>
-                  ))}
+              {/* Where to Code + IDE + Tech Stack strip */}
+              <div className="rounded-xl border border-slate-800 bg-[#07090E] p-3.5 space-y-2 text-xs">
+                <div className="flex items-start gap-2">
+                  <Laptop className="h-3.5 w-3.5 text-lime-400 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="text-slate-400">IDE / Tool: </span>
+                    <span className="font-semibold text-white">{step.ideName}</span>
+                  </div>
+                </div>
+                <div className="flex items-start gap-2">
+                  <FolderTree className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5" />
+                  <div className="font-mono text-[11px] text-slate-300 break-all">
+                    {step.whereToCode}
+                  </div>
+                </div>
+                <div className="pt-1 border-t border-slate-800/80 text-[11px] text-slate-400">
+                  <span className="font-semibold text-slate-300">Technologies: </span>
+                  {step.technologiesUsed.join(' · ')}
                 </div>
               </div>
 
-              <div>
-                <h3 className="font-semibold text-white mb-2 flex items-center gap-1.5">
-                  <FolderTree className="h-3.5 w-3.5 text-cyan-400" />
-                  <span>Folder Tree</span>
-                </h3>
-                <pre className="rounded-lg border border-slate-800 bg-[#060913] p-3 font-mono text-[11px] text-slate-300 overflow-x-auto">
-                  {selectedProject.folderTree.join('\n')}
-                </pre>
+              {/* File Explorer Tabs */}
+              <div className="flex flex-wrap gap-2">
+                {step.files.map((f, idx) => (
+                  <button
+                    key={f.path}
+                    type="button"
+                    onClick={() => setActiveFileIdx(idx)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-xs transition-colors cursor-pointer ${
+                      idx === activeFileIdx
+                        ? 'border border-lime-400/50 bg-[#07090E] text-lime-300'
+                        : 'border border-slate-800 bg-[#07090E] text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Code2 className="h-3.5 w-3.5" />
+                    <span>{f.path.split('/').pop()}</span>
+                  </button>
+                ))}
               </div>
-            </div>
-          )}
-        </section>
 
-        {/* CENTER PANEL: Code Explorer & Source */}
-        <section className="lg:col-span-5 space-y-4">
-          <div className="rounded-2xl border border-slate-800 bg-[#0B1120] p-5 space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-medium text-cyan-400">
-                  Step {step.stepNumber} · {step.phaseName}
-                </p>
-                <h2 className="font-display text-xl font-bold text-white mt-0.5">{step.title}</h2>
-              </div>
-              <button
-                type="button"
-                disabled={savingStep}
-                onClick={handleMarkStepComplete}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors shrink-0 cursor-pointer ${
-                  completedStepsForProject.has(step.stepNumber)
-                    ? 'border border-emerald-500/40 bg-emerald-950/60 text-emerald-300'
-                    : 'bg-blue-600 text-white hover:bg-blue-500'
-                }`}
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                <span>
-                  {completedStepsForProject.has(step.stepNumber) ? 'Completed' : 'Mark Step Done'}
-                </span>
-              </button>
-            </div>
+              {activeFile && (
+                <CodeBlock
+                  code={activeFile.content}
+                  language={activeFile.language}
+                  title={activeFile.path}
+                />
+              )}
 
-            {/* File Explorer Tabs */}
-            <div className="flex flex-wrap gap-2">
-              {step.files.map((f, idx) => (
+              {step.runCommand && (
+                <div className="rounded-xl border border-slate-800 bg-[#07090E] p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-lime-400">
+                      <Terminal className="h-3.5 w-3.5" />
+                      <span>Run / Verify Command</span>
+                    </span>
+                    <CopyCmdButton text={step.runCommand} />
+                  </div>
+                  <pre className="font-mono text-xs text-slate-200 overflow-x-auto whitespace-pre-wrap">
+                    {step.runCommand}
+                  </pre>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between pt-2">
                 <button
-                  key={f.path}
                   type="button"
-                  onClick={() => setActiveFileIdx(idx)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-xs transition-colors cursor-pointer ${
-                    idx === activeFileIdx
-                      ? 'border border-cyan-500/50 bg-slate-900 text-cyan-300'
-                      : 'border border-slate-800 bg-[#060913] text-slate-400 hover:text-white'
-                  }`}
+                  disabled={step.stepNumber <= 1}
+                  onClick={() => {
+                    setActiveStepNum((n) => Math.max(1, n - 1));
+                    setActiveFileIdx(0);
+                  }}
+                  className="rounded-xl border border-slate-700 px-3.5 py-2 text-xs font-medium text-slate-200 hover:border-slate-500 disabled:opacity-40 cursor-pointer"
                 >
-                  <Code2 className="h-3.5 w-3.5" />
-                  <span>{f.path.split('/').pop()}</span>
+                  ← Previous Step
                 </button>
-              ))}
+                <button
+                  type="button"
+                  disabled={step.stepNumber >= selectedProject.steps.length}
+                  onClick={() => {
+                    setActiveStepNum((n) => Math.min(selectedProject.steps.length, n + 1));
+                    setActiveFileIdx(0);
+                  }}
+                  className="rounded-xl bg-slate-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                >
+                  Next Step →
+                </button>
+              </div>
             </div>
+          </section>
 
-            {activeFile && (
-              <CodeBlock
-                code={activeFile.content}
-                language={activeFile.language}
-                title={activeFile.path}
-              />
-            )}
-
-            <div className="flex items-center justify-between pt-2">
-              <button
-                type="button"
-                disabled={step.stepNumber <= 1}
-                onClick={() => { setActiveStepNum((n) => Math.max(1, n - 1)); setActiveFileIdx(0); }}
-                className="rounded-lg border border-slate-700 px-3.5 py-2 text-xs font-medium text-slate-200 disabled:opacity-40 cursor-pointer"
-              >
-                ← Previous Step
-              </button>
-              <button
-                type="button"
-                disabled={step.stepNumber >= selectedProject.steps.length}
-                onClick={() => {
-                  setActiveStepNum((n) => Math.min(selectedProject.steps.length, n + 1));
-                  setActiveFileIdx(0);
-                }}
-                className="rounded-lg bg-slate-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
-              >
-                Next Step →
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* RIGHT PANEL: Mentor Explanation, Output, API & Testing */}
-        <aside className="lg:col-span-4 space-y-4">
-          <div className="rounded-2xl border border-slate-800 bg-[#0B1120] p-5 space-y-4 text-sm">
-            <div>
-              <h3 className="text-xs font-semibold text-cyan-400 mb-1">What Are We Building?</h3>
-              <p className="text-slate-200 leading-relaxed">{step.whatBuilding}</p>
-            </div>
-            <div>
-              <h3 className="text-xs font-semibold text-violet-400 mb-1">Why Are We Building It?</h3>
-              <p className="text-slate-300 leading-relaxed text-xs sm:text-sm">{step.whyBuilding}</p>
-            </div>
-            <div>
-              <h3 className="text-xs font-semibold text-slate-300 mb-1">What Does This Code Do?</h3>
-              <p className="text-slate-400 leading-relaxed text-xs sm:text-sm">{step.codeExplanation}</p>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-slate-800 bg-[#0B1120] p-5 space-y-3">
-            <h3 className="text-xs font-semibold text-emerald-400">Expected Output</h3>
-            <pre className="rounded-lg border border-slate-800 bg-[#060913] p-3 font-mono text-xs text-slate-200 whitespace-pre-wrap">
-              {step.expectedOutput}
-            </pre>
-
-            {step.apiExample && (
-              <>
-                <h3 className="text-xs font-semibold text-cyan-400 pt-1 flex items-center gap-1.5">
-                  <Server className="h-3.5 w-3.5" />
-                  <span>API Request Example</span>
+          {/* RIGHT PANEL: Step-Wise Student Instructions, Why/What, Output & API */}
+          <aside className="lg:col-span-4 space-y-4">
+            <div className="rounded-2xl border border-slate-800 bg-[#0D111A] p-5 space-y-4 text-sm">
+              <div>
+                <h3 className="text-xs font-semibold text-lime-400 mb-2">
+                  How to Follow This Step
                 </h3>
-                <pre className="rounded-lg border border-slate-800 bg-[#060913] p-3 font-mono text-xs text-cyan-200 whitespace-pre-wrap">
-                  {step.apiExample}
-                </pre>
-              </>
-            )}
+                <ol className="space-y-2 text-xs text-slate-200 list-decimal list-inside leading-relaxed">
+                  {step.howToDoIt.map((instruction, idx) => (
+                    <li key={idx}>{instruction}</li>
+                  ))}
+                </ol>
+              </div>
 
-            {step.dbResult && (
-              <>
-                <h3 className="text-xs font-semibold text-amber-400 pt-1">MySQL Result Snapshot</h3>
-                <pre className="rounded-lg border border-slate-800 bg-[#060913] p-3 font-mono text-xs text-amber-100 whitespace-pre-wrap">
-                  {step.dbResult}
-                </pre>
-              </>
-            )}
+              <div className="border-t border-slate-800 pt-3">
+                <h3 className="text-xs font-semibold text-white mb-1">What Are We Building?</h3>
+                <p className="text-slate-300 leading-relaxed text-xs sm:text-sm">{step.whatBuilding}</p>
+              </div>
 
-            <div className="pt-1">
-              <h3 className="text-xs font-semibold text-slate-300 mb-1">How to Test It</h3>
-              <p className="text-xs text-slate-400 leading-relaxed">{step.testingGuide}</p>
+              <div>
+                <h3 className="text-xs font-semibold text-slate-200 mb-1">Why Are We Building It?</h3>
+                <p className="text-slate-400 leading-relaxed text-xs sm:text-sm">{step.whyBuilding}</p>
+              </div>
+
+              <div>
+                <h3 className="text-xs font-semibold text-slate-200 mb-1">What Does This Code Do?</h3>
+                <p className="text-slate-400 leading-relaxed text-xs sm:text-sm">{step.codeExplanation}</p>
+              </div>
             </div>
-          </div>
-        </aside>
-      </div>
+
+            <div className="rounded-2xl border border-slate-800 bg-[#0D111A] p-5 space-y-3">
+              <h3 className="text-xs font-semibold text-emerald-400">Expected Output</h3>
+              <pre className="rounded-lg border border-slate-800 bg-[#07090E] p-3 font-mono text-xs text-slate-200 whitespace-pre-wrap">
+                {step.expectedOutput}
+              </pre>
+
+              {step.apiExample && (
+                <>
+                  <h3 className="text-xs font-semibold text-lime-400 pt-1 flex items-center gap-1.5">
+                    <Server className="h-3.5 w-3.5" />
+                    <span>Frontend ↔ Backend Flow / API</span>
+                  </h3>
+                  <pre className="rounded-lg border border-slate-800 bg-[#07090E] p-3 font-mono text-xs text-slate-200 whitespace-pre-wrap">
+                    {step.apiExample}
+                  </pre>
+                </>
+              )}
+
+              {step.dbResult && (
+                <>
+                  <h3 className="text-xs font-semibold text-amber-400 pt-1">MySQL Result Snapshot</h3>
+                  <pre className="rounded-lg border border-slate-800 bg-[#07090E] p-3 font-mono text-xs text-amber-100 whitespace-pre-wrap">
+                    {step.dbResult}
+                  </pre>
+                </>
+              )}
+
+              <div className="pt-1">
+                <h3 className="text-xs font-semibold text-slate-300 mb-1">How to Test &amp; Verify</h3>
+                <p className="text-xs text-slate-400 leading-relaxed">{step.testingGuide}</p>
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
     </div>
   );
 }

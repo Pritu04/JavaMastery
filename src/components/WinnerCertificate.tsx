@@ -16,11 +16,22 @@ function escapeXml(value: string): string {
     .replace(/'/g, '&apos;');
 }
 
+export function formatCertificateDate(input?: string | Date | null): string {
+  const parsed = input ? new Date(input) : new Date();
+  const safeDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  return safeDate.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
 export function WinnerCertificate({
   winnerName,
-  dateText = '1 December 2026',
+  dateText,
   canDownloadOrPrint = false,
 }: WinnerCertificateProps) {
+  const resolvedDateText = dateText?.trim() || formatCertificateDate();
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [exportingPng, setExportingPng] = useState(false);
 
@@ -150,7 +161,7 @@ export function WinnerCertificate({
 
       ctx.fillStyle = '#7D5C12';
       ctx.font = `600 34px ${serifDisplay}`;
-      ctx.fillText(`Date: ${dateText}`, 1485, 1456);
+      ctx.fillText(`Date: ${resolvedDateText}`, 1485, 1456);
 
       // Official Seal Text (bottom left)
       ctx.fillStyle = '#091B3A';
@@ -707,7 +718,7 @@ export function WinnerCertificate({
               fontWeight="600"
               style={{ fontFamily: serifDisplay }}
             >
-              Date: {dateText}
+              Date: {resolvedDateText}
             </text>
 
             {/* Bottom Left Official Medallion Seal */}

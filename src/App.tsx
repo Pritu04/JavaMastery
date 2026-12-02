@@ -122,7 +122,7 @@ function AppShell() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#060913] text-slate-100">
+    <div className="min-h-screen flex flex-col bg-[#07090E] text-slate-100">
       {isStudentLocked && effectiveLockCode ? (
         <StudentOnlyTopBar roomCode={effectiveLockCode} />
       ) : (

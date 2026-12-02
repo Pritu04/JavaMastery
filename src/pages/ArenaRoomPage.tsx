@@ -34,7 +34,7 @@ import {
 import { connectArenaSocket } from '../services/arenaSocket';
 import { useAuth } from '../context/AuthContext';
 import { CodeBlock } from '../components/CodeBlock';
-import { WinnerCertificate } from '../components/WinnerCertificate';
+import { formatCertificateDate, WinnerCertificate } from '../components/WinnerCertificate';
 import {
   CharacterAvatar,
   FUNNY_CHARACTERS,
@@ -90,6 +90,7 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
   const [submissionFeedback, setSubmissionFeedback] = useState<string | null>(null);
   const [revealedAnswer, setRevealedAnswer] = useState<{ correctOptionId: string; explanation: string } | null>(null);
   const [results, setResults] = useState<CompetitionWinnerEntry[]>([]);
+  const [endedAt, setEndedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [roomError, setRoomError] = useState<string | null>(null);
   const [roomClosedByLink, setRoomClosedByLink] = useState<boolean>(false);
@@ -213,6 +214,7 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
           setRevealedAnswer(null);
           setActiveQ(null);
           setResults([]);
+          setEndedAt(null);
           setAnnouncements([]);
           confettiFiredRef.current = false;
           winnerSpokenRef.current = false;
@@ -234,6 +236,7 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
       setRevealedAnswer(null);
       setActiveQ(null);
       setResults([]);
+      setEndedAt(null);
       setAnnouncements([]);
       confettiFiredRef.current = false;
       winnerSpokenRef.current = false;
@@ -387,6 +390,7 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
         lastQuestionIdRef.current = null;
         setActiveQ(null);
         setResults(ensureArray<CompetitionWinnerEntry>(data.results));
+        if (data.endedAt) setEndedAt(String(data.endedAt));
         if (prevStatus !== 'ENDED' && isBackgroundPoll) {
           refreshUser();
         }
@@ -403,6 +407,7 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
         lastQuestionIdRef.current = null;
         setActiveQ(null);
         setResults([]);
+        setEndedAt(null);
       }
     } catch (err) {
       if (!isBackgroundPoll) {
@@ -498,6 +503,7 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
             lastQuestionIdRef.current = null;
             setStatus('ENDED');
             setActiveQ(null);
+            setEndedAt(payload.endedAt ? String(payload.endedAt) : new Date().toISOString());
             setResults(ensureArray<CompetitionWinnerEntry>(payload.results));
             refreshUser();
             break;
@@ -507,6 +513,7 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
             setStatus('UPCOMING');
             setActiveQ(null);
             setResults([]);
+            setEndedAt(null);
             setSelectedOptId(null);
             setSubmissionFeedback(null);
             setRevealedAnswer(null);
@@ -1020,7 +1027,7 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
                 {canAccessWinnerCertificate ? (
                   <WinnerCertificate
                     winnerName={champion.nickname || champion.fullName}
-                    dateText="1 December 2026"
+                    dateText={formatCertificateDate(endedAt)}
                     canDownloadOrPrint={true}
                   />
                 ) : (
