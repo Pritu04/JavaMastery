@@ -1124,6 +1124,37 @@ async function bootstrapServer() {
     res.json({ global: ranked, hallOfFame });
   });
 
+  // Check if the AI Studio Shared App (ais-pre-...) is provisioned and live
+  app.get('/api/shared-app-status', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    const match = rawHost.match(/^ais-dev-([a-z0-9-]+)\.([a-z0-9.-]+\.run\.app)$/i);
+    if (!match) {
+      res.json({ isDevPreview: false, sharedAppLive: true, sharedOrigin: null });
+      return;
+    }
+    const sharedHost = `ais-pre-${match[1]}.${match[2]}`;
+    const sharedOrigin = `https://${sharedHost}`;
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3500);
+      const probe = await fetch(`${sharedOrigin}/`, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      res.json({
+        isDevPreview: true,
+        sharedAppLive: probe.status !== 404,
+        statusCode: probe.status,
+        sharedOrigin,
+      });
+    } catch {
+      res.json({ isDevPreview: true, sharedAppLive: false, sharedOrigin });
+    }
+  });
+
   // BattleZone Competitions & Fun Quiz Parties
   app.get('/api/competitions', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');

@@ -105,6 +105,9 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
   const [reattempting, setReattempting] = useState<boolean>(false);
   const [hostKeyHash, setHostKeyHash] = useState<string>('');
   const [showPreviewControls, setShowPreviewControls] = useState<boolean>(false);
+  const [sharedAppLive, setSharedAppLive] = useState<boolean | null>(null);
+  const [checkingSharedApp, setCheckingSharedApp] = useState<boolean>(false);
+  const [sharedCheckNote, setSharedCheckNote] = useState<string | null>(null);
 
   const confettiFiredRef = useRef(false);
   const winnerSpokenRef = useRef(false);
@@ -140,6 +143,46 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
       active = false;
     };
   }, [roomInfo?.roomCode]);
+
+  const checkSharedAppStatus = async (manual = false) => {
+    if (typeof window === 'undefined' || !window.location.hostname.startsWith('ais-dev-')) return;
+    setCheckingSharedApp(true);
+    try {
+      const { data } = await api.get(`/shared-app-status?_t=${Date.now()}`);
+      const live = Boolean(data?.sharedAppLive);
+      setSharedAppLive(live);
+      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      if (live) {
+        setShowPreviewControls(false);
+        setSharedCheckNote(`Checked at ${timeStr} — Shared App is live! Open the Shared App Host tab below before starting and inviting students.`);
+        if (manual) notify('Shared App is live! Click Open Live Teacher Host Room (Shared App).', 'success');
+      } else {
+        setShowPreviewControls(true);
+        setSharedCheckNote(`Checked at ${timeStr} — Shared App still returned 404. Click Share (top-right of AI Studio) and enable sharing first.`);
+        if (manual) notify('Shared App (ais-pre-...) still returns 404. Click Share in the top-right AI Studio bar first.', 'error');
+      }
+    } catch {
+      setSharedAppLive(false);
+      setShowPreviewControls(true);
+      setSharedCheckNote('Could not reach Shared App yet (404). Click Share in the top-right AI Studio bar first.');
+      if (manual) notify('Shared App (ais-pre-...) is not reachable yet.', 'error');
+    } finally {
+      setCheckingSharedApp(false);
+    }
+  };
+
+  useEffect(() => {
+    checkSharedAppStatus(false);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.location.hostname.startsWith('ais-dev-')) return;
+    if (sharedAppLive !== false) return;
+    const timer = window.setInterval(() => {
+      checkSharedAppStatus(false);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [sharedAppLive]);
 
   // Update browser tab title cleanly for shared quiz room links
   useEffect(() => {
@@ -796,7 +839,7 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {!hideSiteChrome && status !== 'ENDED' && (
+          {!hideSiteChrome && status !== 'ENDED' && !inviteLinks.isPrivateDevHost && (
             <button
               type="button"
               onClick={() => handleCopyInviteLink(false)}
@@ -838,7 +881,7 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
           )}
 
           {canManageRoom && status === 'UPCOMING' && (
-            inviteLinks.isPrivateDevHost && !showPreviewControls ? (
+            inviteLinks.isPrivateDevHost && sharedAppLive === true && !showPreviewControls ? (
               <a
                 href={inviteLinks.publicHostUrl}
                 target="_blank"
@@ -1099,7 +1142,7 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
                     </h2>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {(!inviteLinks.isPrivateDevHost || showPreviewControls) && (
+                    {!inviteLinks.isPrivateDevHost && (
                       <>
                         <a
                           href={inviteLinks.whatsappHref}
@@ -1125,19 +1168,37 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
 
                 {inviteLinks.isPrivateDevHost && (
                   <div className="rounded-xl border border-amber-500/40 bg-amber-950/25 px-4 py-4 text-xs text-amber-100 space-y-3">
-                    <p className="leading-relaxed">
-                      You are inside the AI Studio Editor Preview (<code className="font-mono text-amber-300">ais-dev-...</code>), which runs on a <strong>separate server</strong> from the Shared App (<code className="font-mono text-amber-300">ais-pre-...</code>) that WhatsApp students open. Click below to open your Teacher Host Room on the Shared App, then send the WhatsApp link and click <strong>Start Quiz Now</strong> from that tab so every student receives your questions live.
-                    </p>
+                    {sharedAppLive === false ? (
+                      <p className="leading-relaxed">
+                        Your Shared App (<code className="font-mono text-amber-300">ais-pre-...</code>) is currently returning <strong>404 Page not found</strong> because this project has not been <strong>Shared</strong> or <strong>Published</strong> in AI Studio yet. Click <strong>Share</strong> (top-right toolbar in AI Studio) to turn on your Shared App link, then click <strong>Re-check Shared App Link</strong>—or start and test locally using <strong>Copy Same-Server Preview URL</strong>.
+                      </p>
+                    ) : (
+                      <p className="leading-relaxed">
+                        <strong>Important:</strong> You are inside the AI Studio Editor Preview (<code className="font-mono text-amber-300">ais-dev-...</code>), which is a <strong>different server</strong> from the Shared App (<code className="font-mono text-amber-300">ais-pre-...</code>). Always click <strong>Open Live Teacher Host Room (Shared App)</strong> below, then send the WhatsApp link and click <strong>Start Quiz Now</strong> from that Shared App tab so every student joins and starts on the exact same server.
+                      </p>
+                    )}
                     <div className="flex flex-wrap items-center gap-2.5">
-                      <a
-                        href={inviteLinks.publicHostUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 whitespace-nowrap"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        <span>Open Live Teacher Host Room (Shared App) →</span>
-                      </a>
+                      {sharedAppLive === true ? (
+                        <a
+                          href={inviteLinks.publicHostUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 whitespace-nowrap"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          <span>Open Live Teacher Host Room (Shared App) →</span>
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={checkingSharedApp}
+                          onClick={() => checkSharedAppStatus(true)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-60 whitespace-nowrap cursor-pointer"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          <span>{checkingSharedApp ? 'Checking Shared App...' : 'Re-check Shared App Link'}</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setShowPreviewControls((v) => !v)}
@@ -1146,31 +1207,28 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
                         {showPreviewControls ? 'Hide Local Preview Controls' : 'Test Locally on Preview Only'}
                       </button>
                       {showPreviewControls && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyInviteLink(false)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-cyan-300 hover:border-cyan-400 whitespace-nowrap cursor-pointer"
-                          >
-                            <Copy className="h-3.5 w-3.5" />
-                            <span>Copy WhatsApp Invite</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyInviteLink(true)}
-                            className="rounded-lg border border-amber-400/40 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 whitespace-nowrap cursor-pointer"
-                          >
-                            Copy Same-Server Preview URL
-                          </button>
-                        </>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyInviteLink(true)}
+                          className="rounded-lg border border-amber-400/40 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 whitespace-nowrap cursor-pointer"
+                        >
+                          Copy Same-Server Preview URL
+                        </button>
                       )}
                     </div>
+                    {sharedCheckNote && (
+                      <p className="text-[11px] font-medium text-amber-200">{sharedCheckNote}</p>
+                    )}
                   </div>
                 )}
 
                 <div className="rounded-xl border border-slate-800 bg-[#060913] px-3.5 py-2.5 space-y-1.5 text-xs">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <code className="font-mono text-cyan-300 break-all">{inviteLinks.studentInviteUrl}</code>
+                    <code className="font-mono text-cyan-300 break-all">
+                      {inviteLinks.isPrivateDevHost && showPreviewControls
+                        ? inviteLinks.previewTestUrl
+                        : inviteLinks.studentInviteUrl}
+                    </code>
                     <span className="font-mono text-slate-400 shrink-0">Code: <strong className="text-white">{roomInfo.roomCode}</strong></span>
                   </div>
                   <p className="text-[11px] text-slate-400 leading-relaxed">
