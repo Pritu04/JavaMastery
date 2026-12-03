@@ -142,6 +142,8 @@ export function TopicQuizPage() {
         {!result && (
           <div className="flex items-center gap-4">
             <select
+              id="quiz-question-count"
+              name="questionCount"
               aria-label="Question count"
               value={questionCount}
               onChange={(e) => {

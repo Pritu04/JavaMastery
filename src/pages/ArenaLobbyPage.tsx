@@ -215,6 +215,9 @@ export function ArenaLobbyPage() {
                 <div className="relative flex-1">
                   <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                   <input
+                    id="arena-room-code-input"
+                    name="roomCode"
+                    aria-label="Room Code"
                     type="text"
                     value={roomCode}
                     onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
@@ -275,8 +278,10 @@ export function ArenaLobbyPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="lg:col-span-2">
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">Quiz Party Title</label>
+              <label htmlFor="party-title-input" className="block text-xs font-medium text-slate-300 mb-1.5">Quiz Party Title</label>
               <input
+                id="party-title-input"
+                name="partyTitle"
                 type="text"
                 required
                 value={partyTitle}
@@ -287,8 +292,10 @@ export function ArenaLobbyPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">Curriculum Topic</label>
+              <label htmlFor="party-topic-select" className="block text-xs font-medium text-slate-300 mb-1.5">Curriculum Topic</label>
               <select
+                id="party-topic-select"
+                name="partyTopicId"
                 value={partyTopicId}
                 onChange={(e) => setPartyTopicId(e.target.value)}
                 className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2.5 text-sm text-white focus:border-cyan-400 focus:outline-none"
@@ -303,8 +310,10 @@ export function ArenaLobbyPage() {
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">Questions</label>
+                <label htmlFor="party-questions-select" className="block text-xs font-medium text-slate-300 mb-1.5">Questions</label>
                 <select
+                  id="party-questions-select"
+                  name="partyQuestionCount"
                   value={partyQCount}
                   onChange={(e) => setPartyQCount(Number(e.target.value))}
                   className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2.5 text-sm text-white focus:border-cyan-400 focus:outline-none"
@@ -315,8 +324,10 @@ export function ArenaLobbyPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">Timer</label>
+                <label htmlFor="party-timer-select" className="block text-xs font-medium text-slate-300 mb-1.5">Timer</label>
                 <select
+                  id="party-timer-select"
+                  name="partyTimer"
                   value={partyTimer}
                   onChange={(e) => setPartyTimer(Number(e.target.value))}
                   className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2.5 text-sm text-white focus:border-cyan-400 focus:outline-none"
@@ -332,7 +343,7 @@ export function ArenaLobbyPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2">
             <div className="lg:col-span-5 space-y-3">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">Host Role</label>
+                <span className="block text-xs font-medium text-slate-300 mb-1.5">Host Role</span>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -361,9 +372,11 @@ export function ArenaLobbyPage() {
 
               {hostPlays && (
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">Your Funny Host Nickname</label>
+                  <label htmlFor="host-nickname-input" className="block text-xs font-medium text-slate-300 mb-1.5">Your Funny Host Nickname</label>
                   <div className="flex gap-2">
                     <input
+                      id="host-nickname-input"
+                      name="hostNickname"
                       type="text"
                       value={hostNickname}
                       onChange={(e) => setHostNickname(e.target.value)}

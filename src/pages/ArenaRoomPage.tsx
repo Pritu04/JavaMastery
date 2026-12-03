@@ -1278,9 +1278,11 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">Funny Nickname (Must Be Unique)</label>
+                  <label htmlFor="arena-nickname-input" className="block text-xs font-medium text-slate-300 mb-1.5">Funny Nickname (Must Be Unique)</label>
                   <div className="flex flex-col sm:flex-row gap-2.5">
                     <input
+                      id="arena-nickname-input"
+                      name="nickname"
                       type="text"
                       required
                       maxLength={28}

@@ -184,9 +184,12 @@ export function AdminDashboardPage() {
             {needsFirstClaim && (
               <>
                 <div>
-                  <label className="block text-xs text-slate-300 mb-1">Admin Email</label>
+                  <label htmlFor="admin-claim-email" className="block text-xs text-slate-300 mb-1">Admin Email</label>
                   <input
+                    id="admin-claim-email"
+                    name="adminEmail"
                     type="email"
+                    autoComplete="email"
                     required
                     value={adminEmail}
                     onChange={(e) => setAdminEmail(e.target.value)}
@@ -194,9 +197,12 @@ export function AdminDashboardPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-300 mb-1">Display Name</label>
+                  <label htmlFor="admin-claim-name" className="block text-xs text-slate-300 mb-1">Display Name</label>
                   <input
+                    id="admin-claim-name"
+                    name="adminName"
                     type="text"
+                    autoComplete="name"
                     required
                     value={adminName}
                     onChange={(e) => setAdminName(e.target.value)}
@@ -206,11 +212,14 @@ export function AdminDashboardPage() {
               </>
             )}
             <div>
-              <label className="block text-xs text-slate-300 mb-1">
+              <label htmlFor="admin-claim-password" className="block text-xs text-slate-300 mb-1">
                 {bootstrap?.envPasscodeConfigured ? 'Server ADMIN_PASSCODE' : 'Admin Password (8+ chars)'}
               </label>
               <input
+                id="admin-claim-password"
+                name="adminPassword"
                 type="password"
+                autoComplete="current-password"
                 required
                 minLength={8}
                 value={adminPassword}
@@ -294,6 +303,9 @@ export function AdminDashboardPage() {
           <h2 className="font-display text-lg font-semibold text-white">Create BattleZone Competition</h2>
           <form onSubmit={handleCreateCompetition} className="space-y-3 text-xs">
             <input
+              id="admin-comp-title"
+              name="compTitle"
+              aria-label="Competition title"
               type="text"
               required
               value={compTitle}
@@ -303,6 +315,9 @@ export function AdminDashboardPage() {
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <select
+                id="admin-comp-topic"
+                name="compTopicId"
+                aria-label="Competition topic"
                 value={compTopicId}
                 onChange={(e) => setCompTopicId(e.target.value)}
                 className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white"
@@ -314,6 +329,9 @@ export function AdminDashboardPage() {
                 ))}
               </select>
               <select
+                id="admin-comp-difficulty"
+                name="compDiff"
+                aria-label="Competition difficulty"
                 value={compDiff}
                 onChange={(e) => setCompDiff(e.target.value as any)}
                 className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white"
@@ -325,8 +343,10 @@ export function AdminDashboardPage() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-slate-400 block mb-1">Seconds / Question</label>
+                <label htmlFor="admin-comp-timer" className="text-slate-400 block mb-1">Seconds / Question</label>
                 <input
+                  id="admin-comp-timer"
+                  name="compTimer"
                   type="number"
                   min={10}
                   max={45}
@@ -336,8 +356,10 @@ export function AdminDashboardPage() {
                 />
               </div>
               <div>
-                <label className="text-slate-400 block mb-1">Max Participants</label>
+                <label htmlFor="admin-comp-max" className="text-slate-400 block mb-1">Max Participants</label>
                 <input
+                  id="admin-comp-max"
+                  name="compMax"
                   type="number"
                   min={2}
                   max={500}
@@ -398,6 +420,9 @@ export function AdminDashboardPage() {
           <h2 className="font-display text-lg font-semibold text-white">Add Question to Quiz Bank</h2>
           <form onSubmit={handleAddQuestion} className="space-y-3 text-xs">
             <select
+              id="admin-q-topic"
+              name="qTopicId"
+              aria-label="Question topic"
               value={qTopicId}
               onChange={(e) => setQTopicId(e.target.value)}
               className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white"
@@ -409,6 +434,9 @@ export function AdminDashboardPage() {
               ))}
             </select>
             <input
+              id="admin-q-prompt"
+              name="qPrompt"
+              aria-label="Question prompt"
               type="text"
               required
               value={qPrompt}
@@ -417,13 +445,16 @@ export function AdminDashboardPage() {
               className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white"
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <input type="text" required value={optA} onChange={(e) => setOptA(e.target.value)} placeholder="Option A" className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white" />
-              <input type="text" required value={optB} onChange={(e) => setOptB(e.target.value)} placeholder="Option B" className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white" />
-              <input type="text" required value={optC} onChange={(e) => setOptC(e.target.value)} placeholder="Option C" className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white" />
-              <input type="text" required value={optD} onChange={(e) => setOptD(e.target.value)} placeholder="Option D" className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white" />
+              <input id="admin-q-opt-a" name="optA" aria-label="Option A" type="text" required value={optA} onChange={(e) => setOptA(e.target.value)} placeholder="Option A" className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white" />
+              <input id="admin-q-opt-b" name="optB" aria-label="Option B" type="text" required value={optB} onChange={(e) => setOptB(e.target.value)} placeholder="Option B" className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white" />
+              <input id="admin-q-opt-c" name="optC" aria-label="Option C" type="text" required value={optC} onChange={(e) => setOptC(e.target.value)} placeholder="Option C" className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white" />
+              <input id="admin-q-opt-d" name="optD" aria-label="Option D" type="text" required value={optD} onChange={(e) => setOptD(e.target.value)} placeholder="Option D" className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white" />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <select
+                id="admin-q-correct"
+                name="correctLabel"
+                aria-label="Correct option"
                 value={correctLabel}
                 onChange={(e) => setCorrectLabel(e.target.value as any)}
                 className="rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-white"
@@ -434,6 +465,9 @@ export function AdminDashboardPage() {
                 <option value="D">Correct: D</option>
               </select>
               <input
+                id="admin-q-explanation"
+                name="qExplanation"
+                aria-label="Question explanation"
                 type="text"
                 value={qExplanation}
                 onChange={(e) => setQExplanation(e.target.value)}

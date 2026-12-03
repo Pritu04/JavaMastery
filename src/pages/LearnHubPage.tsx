@@ -544,6 +544,9 @@ export function LearnHubPage() {
               <div className="relative flex-1">
                 <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                 <input
+                  id="learn-syllabus-search"
+                  name="syllabusSearch"
+                  aria-label="Search syllabus chapters"
                   type="text"
                   value={query}
                   onChange={(e) => updateLearnQuery({ q: e.target.value })}

@@ -165,6 +165,9 @@ export function CommunityPage() {
 
                 <div className="flex gap-2 pt-1">
                   <input
+                    id={`community-reply-${post.id}`}
+                    name={`reply-${post.id}`}
+                    aria-label={`Reply to ${post.title}`}
                     type="text"
                     value={replyDrafts[post.id] ?? ''}
                     onChange={(e) => setReplyDrafts((prev) => ({ ...prev, [post.id]: e.target.value }))}
@@ -199,8 +202,10 @@ export function CommunityPage() {
             ) : (
               <form onSubmit={handleCreatePost} className="space-y-3">
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Board</label>
+                  <label htmlFor="community-post-board" className="block text-xs text-slate-400 mb-1">Board</label>
                   <select
+                    id="community-post-board"
+                    name="category"
                     value={category}
                     onChange={(e) => setCategory(e.target.value as any)}
                     className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-xs text-white"
@@ -211,8 +216,10 @@ export function CommunityPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Title</label>
+                  <label htmlFor="community-post-title" className="block text-xs text-slate-400 mb-1">Title</label>
                   <input
+                    id="community-post-title"
+                    name="title"
                     type="text"
                     required
                     minLength={4}
@@ -223,8 +230,10 @@ export function CommunityPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Details</label>
+                  <label htmlFor="community-post-details" className="block text-xs text-slate-400 mb-1">Details</label>
                   <textarea
+                    id="community-post-details"
+                    name="body"
                     rows={4}
                     required
                     value={body}

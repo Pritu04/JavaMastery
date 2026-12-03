@@ -219,6 +219,7 @@ export function CodePlaygroundWindow({
           </label>
           <input
             id={`stdin-${fileName}`}
+            name="stdin"
             type="text"
             value={stdinText}
             onChange={(e) => setStdinText(e.target.value)}
@@ -305,6 +306,8 @@ export function CodePlaygroundWindow({
             ))}
           </div>
           <textarea
+            id={`editor-${fileName}`}
+            name="codeEditor"
             aria-label={`${title} code editor`}
             value={code}
             onChange={(e) => setCode(e.target.value)}

@@ -114,9 +114,12 @@ export function AuthPage() {
           {mode === 'register' && (
             <>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">Full Name</label>
+                <label htmlFor="auth-full-name" className="block text-xs font-medium text-slate-300 mb-1.5">Full Name</label>
                 <input
+                  id="auth-full-name"
+                  name="fullName"
                   type="text"
+                  autoComplete="name"
                   required
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
@@ -125,9 +128,12 @@ export function AuthPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">Username</label>
+                <label htmlFor="auth-username" className="block text-xs font-medium text-slate-300 mb-1.5">Username</label>
                 <input
+                  id="auth-username"
+                  name="username"
                   type="text"
+                  autoComplete="username"
                   required
                   minLength={3}
                   value={username}
@@ -140,9 +146,12 @@ export function AuthPage() {
           )}
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">Email Address</label>
+            <label htmlFor="auth-email" className="block text-xs font-medium text-slate-300 mb-1.5">Email Address</label>
             <input
+              id="auth-email"
+              name="email"
               type="email"
+              autoComplete="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -152,9 +161,12 @@ export function AuthPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">Password</label>
+            <label htmlFor="auth-password" className="block text-xs font-medium text-slate-300 mb-1.5">Password</label>
             <input
+              id="auth-password"
+              name="password"
               type="password"
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               required
               minLength={6}
               value={password}

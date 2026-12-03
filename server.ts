@@ -2339,11 +2339,20 @@ async function bootstrapServer() {
         try {
           const result = await vite.transformRequest('/@vite/client');
           if (!result) return next();
-          const code = result.code.replace(
-            'transport.connect(createHMRHandler(handleMessage));',
-            '/* HMR WebSocket connection disabled when DISABLE_HMR=true */'
-          );
-          res.status(200).setHeader('Content-Type', 'application/javascript; charset=utf-8').send(code);
+          const code = result.code
+            .replace(
+              'transport.connect(createHMRHandler(handleMessage));',
+              '/* HMR WebSocket connection disabled when DISABLE_HMR=true */'
+            )
+            .replace(
+              /createConnection:\s*\(\)\s*=>\s*new WebSocket\([^)]*\)/g,
+              'createConnection: () => ({ addEventListener() {}, removeEventListener() {}, send() {}, close() {}, readyState: 3 })'
+            );
+          res
+            .status(200)
+            .setHeader('Content-Type', 'application/javascript; charset=utf-8')
+            .setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+            .send(code);
         } catch (err) {
           next(err);
         }
