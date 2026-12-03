@@ -30,7 +30,7 @@ import {
   getLockedStudentRoomCode,
   setLockedStudentRoomCode,
 } from './utils/inviteLink';
-import { trackRouteVisit } from './utils/navigationHistory';
+import { NavigationProvider } from './context/NavigationContext';
 
 function HomeOrJoinRedirect() {
   const [params] = useSearchParams();
@@ -123,50 +123,46 @@ function AppShell() {
     return <Navigate to={`/arena/join/${encodeURIComponent(effectiveLockCode)}`} replace />;
   }
 
-  useEffect(() => {
-    if (!isStudentLocked) {
-      trackRouteVisit(location.pathname, location.search);
-    }
-  }, [location.pathname, location.search, isStudentLocked]);
-
   return (
-    <div className="min-h-screen flex flex-col bg-[#07090E] text-slate-100">
-      {isStudentLocked && effectiveLockCode ? (
-        <StudentOnlyTopBar roomCode={effectiveLockCode} />
-      ) : (
-        <Navbar />
-      )}
-      {!isStudentLocked && <BackNavBar />}
-      <main className="flex-1">
-        <Routes>
-          <Route path="/" element={<HomeOrJoinRedirect />} />
-          <Route path="/auth" element={<AuthPage />} />
-          <Route path="/dashboard" element={<StudentDashboardPage />} />
-          <Route path="/learn" element={<LearnHubPage />} />
-          <Route path="/learn/:courseSlug" element={<LearnHubPage />} />
-          <Route path="/learn/:courseSlug/:topicSlug" element={<TopicPage />} />
-          <Route path="/quiz/:topicId" element={<TopicQuizPage />} />
-          <Route path="/arena" element={<ArenaLobbyPage />} />
-          <Route
-            path="/arena/join/:roomCode"
-            element={<ArenaRoomPage studentLocked={isStudentLocked} />}
-          />
-          <Route
-            path="/arena/:id"
-            element={<ArenaRoomPage studentLocked={isStudentLocked} />}
-          />
-          <Route path="/projects" element={<DevSpacePage />} />
-          <Route path="/projects/:projectSlug" element={<DevSpacePage />} />
-          <Route path="/leaderboard" element={<LeaderboardPage />} />
-          <Route path="/community" element={<CommunityPage />} />
-          <Route path="/achievements" element={<AchievementsPage />} />
-          <Route path="/profile" element={<ProfilePage />} />
-          <Route path="/admin" element={<AdminDashboardPage />} />
-          <Route path="*" element={<HomeOrJoinRedirect />} />
-        </Routes>
-      </main>
-      {!isStudentLocked && <Footer />}
-    </div>
+    <NavigationProvider disabled={isStudentLocked}>
+      <div className="min-h-screen flex flex-col bg-[#07090E] text-slate-100">
+        {isStudentLocked && effectiveLockCode ? (
+          <StudentOnlyTopBar roomCode={effectiveLockCode} />
+        ) : (
+          <Navbar />
+        )}
+        {!isStudentLocked && <BackNavBar />}
+        <main className="flex-1">
+          <Routes>
+            <Route path="/" element={<HomeOrJoinRedirect />} />
+            <Route path="/auth" element={<AuthPage />} />
+            <Route path="/dashboard" element={<StudentDashboardPage />} />
+            <Route path="/learn" element={<LearnHubPage />} />
+            <Route path="/learn/:courseSlug" element={<LearnHubPage />} />
+            <Route path="/learn/:courseSlug/:topicSlug" element={<TopicPage />} />
+            <Route path="/quiz/:topicId" element={<TopicQuizPage />} />
+            <Route path="/arena" element={<ArenaLobbyPage />} />
+            <Route
+              path="/arena/join/:roomCode"
+              element={<ArenaRoomPage studentLocked={isStudentLocked} />}
+            />
+            <Route
+              path="/arena/:id"
+              element={<ArenaRoomPage studentLocked={isStudentLocked} />}
+            />
+            <Route path="/projects" element={<DevSpacePage />} />
+            <Route path="/projects/:projectSlug" element={<DevSpacePage />} />
+            <Route path="/leaderboard" element={<LeaderboardPage />} />
+            <Route path="/community" element={<CommunityPage />} />
+            <Route path="/achievements" element={<AchievementsPage />} />
+            <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/admin" element={<AdminDashboardPage />} />
+            <Route path="*" element={<HomeOrJoinRedirect />} />
+          </Routes>
+        </main>
+        {!isStudentLocked && <Footer />}
+      </div>
+    </NavigationProvider>
   );
 }
 

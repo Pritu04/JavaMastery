@@ -1,30 +1,65 @@
-import { ArrowLeft, Search } from 'lucide-react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { getSmartBackInfo, performSmartBack } from '../utils/navigationHistory';
+import { ArrowLeft, ChevronRight, Search } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useNavigation } from '../context/NavigationContext';
 
 export function BackNavBar() {
-  const location = useLocation();
-  const navigate = useNavigate();
+  const {
+    visibleBreadcrumbs,
+    currentEntry,
+    previousEntry,
+    canGoBack,
+    learnResumeUrl,
+    learnResumeLabel,
+    goBack,
+    jumpToBreadcrumb,
+  } = useNavigation();
 
-  if (location.pathname === '/') return null;
-
-  const { target, label, learnResumeUrl, learnResumeLabel } = getSmartBackInfo(
-    location.pathname,
-    location.search
-  );
+  if (currentEntry.pathname === '/') return null;
 
   return (
     <div className="border-b border-white/8 bg-[#090D16]/90 backdrop-blur-sm">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={() => performSmartBack(target, navigate)}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#0D1322] px-3 py-1.5 text-xs font-semibold text-white hover:border-cyan-400 hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <ArrowLeft className="h-3.5 w-3.5 text-cyan-400" />
-            <span>{label}</span>
-          </button>
+          {previousEntry && (
+            <button
+              type="button"
+              onClick={goBack}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#0D1322] px-3 py-1.5 text-xs font-semibold text-white hover:border-cyan-400 hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 text-cyan-400" />
+              <span>Back to {previousEntry.label}</span>
+            </button>
+          )}
+
+          {visibleBreadcrumbs.length > 1 && (
+            <nav
+              aria-label="Breadcrumb history"
+              className="hidden md:flex items-center gap-1 text-xs text-slate-400 min-w-0 overflow-hidden"
+            >
+              {visibleBreadcrumbs.map((crumb, idx) => {
+                const isLast = idx === visibleBreadcrumbs.length - 1;
+                return (
+                  <span key={`${crumb.url}-${idx}`} className="inline-flex items-center gap-1 min-w-0">
+                    {idx > 0 && <ChevronRight className="h-3 w-3 text-slate-600 shrink-0" aria-hidden="true" />}
+                    {isLast ? (
+                      <span className="truncate max-w-[180px] font-semibold text-slate-200">
+                        {crumb.label}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => jumpToBreadcrumb(crumb.url)}
+                        className="truncate max-w-[160px] text-slate-400 hover:text-cyan-300 transition-colors cursor-pointer"
+                        title={`Return to ${crumb.label}`}
+                      >
+                        {crumb.label}
+                      </button>
+                    )}
+                  </span>
+                );
+              })}
+            </nav>
+          )}
 
           {learnResumeUrl && learnResumeLabel && (
             <Link

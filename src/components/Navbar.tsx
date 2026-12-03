@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown, Menu, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Menu, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useNavigation } from '../context/NavigationContext';
 import { COURSES } from '../data/curriculum';
 import { PROGRAMMING_ASSIGNMENTS } from '../data/curriculum/practicePrograms';
 
 export function Navbar() {
   const { user, isAdmin, logout } = useAuth();
+  const { canGoBack, previousEntry, goBack } = useNavigation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [learnOpen, setLearnOpen] = useState(false);
   const location = useLocation();
@@ -17,14 +19,28 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-white/10 bg-[#07090E]/90 backdrop-blur-xl">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
-        {/* Zone 1: Single clean wordmark */}
-        <Link
-          to="/"
-          className="font-display text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 rounded"
-        >
-          JavaMastery
-        </Link>
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
+        {/* Zone 1: Back button (when navigating history) + single clean wordmark */}
+        <div className="flex items-center gap-3 shrink-0">
+          {canGoBack && previousEntry && (
+            <button
+              type="button"
+              onClick={goBack}
+              title={`Back to ${previousEntry.label}`}
+              aria-label={`Back to ${previousEntry.label}`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#111723] px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:border-lime-400/60 hover:text-lime-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 text-lime-400" />
+              <span>Back</span>
+            </button>
+          )}
+          <Link
+            to="/"
+            className="font-display text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 rounded"
+          >
+            JavaMastery
+          </Link>
+        </div>
 
         {/* Zone 2: Concise single-line navigation links */}
         <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-7 text-sm font-medium">
