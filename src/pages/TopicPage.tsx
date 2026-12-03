@@ -19,11 +19,11 @@ import { getCourseTopics, getTopicBySlugs, COURSES } from '../data/curriculum';
 import { PROGRAMMING_ASSIGNMENTS } from '../data/curriculum/practicePrograms';
 import { CodeBlock } from '../components/CodeBlock';
 import { CodePlaygroundWindow } from '../components/CodePlaygroundWindow';
-import { IterationTracePanel } from '../components/IterationTracePanel';
+import { DeepDivePanel } from '../components/DeepDivePanel';
 import { useAuth } from '../context/AuthContext';
 import { api, extractApiError } from '../services/api';
 import { buildDetailedStudyGuide } from '../utils/detailedNotes';
-import { getAssignmentExplanation, getTopicLiveLoopTraces } from '../utils/iterationExplainer';
+import { buildAssignmentDeepDive, buildTopicDeepDive } from '../utils/deepDiveBuilder';
 import { loadLearnState } from '../utils/navigationHistory';
 
 const LOOP_LOGIC_TOPIC_IDS = new Set([
@@ -46,10 +46,7 @@ export function TopicPage() {
   const course = COURSES.find((c) => c.slug === courseSlug);
   const courseTopics = useMemo(() => (course ? getCourseTopics(course.slug) : []), [course]);
   const studyGuide = useMemo(() => (topic ? buildDetailedStudyGuide(topic) : null), [topic]);
-  const topicLoopTraces = useMemo(
-    () => (topic ? getTopicLiveLoopTraces(topic.id, topic.codeExample, topic.codeLanguage) : []),
-    [topic]
-  );
+  const topicDeepDive = useMemo(() => (topic ? buildTopicDeepDive(topic) : null), [topic]);
   const savedLearn = useMemo(() => loadLearnState(), []);
 
   const relatedAssignments = useMemo(() => {
@@ -197,7 +194,7 @@ export function TopicPage() {
                 { href: '#notes-overview', label: '1. Simple Guide & Analogy' },
                 { href: '#notes-theory', label: '2. Theory & How It Works' },
                 { href: '#notes-runner', label: '3. Live Runner & Syntax' },
-                { href: '#notes-walkthrough', label: '4. Line-by-Line Code Guide' },
+                { href: '#notes-walkthrough', label: '4. Deep Dive & Code Trace' },
                 { href: '#notes-assignments', label: '5. Assignments & Pitfalls' },
                 { href: '#notes-interview', label: '6. Interview Q&A' },
               ].map((sec) => (
@@ -346,14 +343,21 @@ export function TopicPage() {
             />
           </section>
 
-          {/* SECTION 4: Complete Line-by-Line Walkthrough & Dry-Run Trace */}
-          <section id="notes-walkthrough" className="space-y-4 scroll-mt-24">
+          {/* SECTION 4: Deep Dive & Complete Line-by-Line Walkthrough */}
+          <section id="notes-walkthrough" className="space-y-5 scroll-mt-24">
             <div className="flex items-center gap-2">
               <Code2 className="h-5 w-5 text-cyan-400" />
               <h2 className="font-display text-xl sm:text-2xl font-bold text-white">
-                4. Complete Line-by-Line Program Walkthrough ({studyGuide.completeLineByLine.length} Steps)
+                4. Deep Dive: Iterations, Variable States &amp; Walkthrough ({studyGuide.completeLineByLine.length} Lines)
               </h2>
             </div>
+
+            {topicDeepDive && (
+              <DeepDivePanel
+                report={topicDeepDive}
+                title={`Deep Dive: Variable States, Logic Flow & Iterations (${topic.title})`}
+              />
+            )}
 
             <div className="divide-y divide-slate-800 rounded-xl border border-slate-800 bg-[#0B1120]">
               {studyGuide.completeLineByLine.map((item) => (
@@ -381,16 +385,6 @@ export function TopicPage() {
                 {studyGuide.outputTrace}
               </p>
             </div>
-
-            {topicLoopTraces.length > 0 && (
-              <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-5">
-                <IterationTracePanel
-                  traces={topicLoopTraces}
-                  title="How Every Iteration Runs in This Chapter Example"
-                  defaultOpenCount={3}
-                />
-              </div>
-            )}
           </section>
 
           {/* SECTION 5: Programming Assignments, Common Mistakes & Exercises */}
@@ -437,7 +431,7 @@ export function TopicPage() {
                   </button>
 
                   {showSol && (() => {
-                    const solExpl = getAssignmentExplanation(assignment);
+                    const solDeepDive = buildAssignmentDeepDive(assignment);
                     return (
                       <div className="space-y-4">
                         <CodePlaygroundWindow
@@ -451,13 +445,12 @@ export function TopicPage() {
                         <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
                           {assignment.solutionExplanation}
                         </p>
-                        {solExpl.liveLoops.length > 0 && (
-                          <IterationTracePanel
-                            traces={solExpl.liveLoops}
-                            title="Solution Iteration-by-Iteration Trace"
-                            defaultOpenCount={2}
-                          />
-                        )}
+                        <DeepDivePanel
+                          report={solDeepDive}
+                          title={`Deep Dive: Solution Variable States & Flow (${assignment.title})`}
+                          compact
+                          defaultOpenSteps={5}
+                        />
                       </div>
                     );
                   })()}

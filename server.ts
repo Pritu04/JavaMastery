@@ -3,14 +3,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import express, { NextFunction, Request, Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
-import { createServer as createViteServer } from 'vite';
 import {
   ACHIEVEMENTS,
   ALL_TOPICS,
   buildTopicQuizBank,
-  InternalQuizQuestion,
+  type InternalQuizQuestion,
   LEVEL_THRESHOLDS,
 } from './src/data/curriculum/index.ts';
 import { DEVSPACE_PROJECTS } from './src/data/projects/devspaceProjects.ts';
@@ -864,6 +863,10 @@ function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
 async function bootstrapServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, status: 'UP' });
+  });
 
   // Auth Routes
   app.post('/api/auth/register', (req, res) => {
@@ -2301,7 +2304,15 @@ async function bootstrapServer() {
   };
 
   // --- Vite Middleware (Dev) or Static Dist (Prod) ---
-  if (process.env.NODE_ENV === 'production' && fs.existsSync(path.resolve('dist'))) {
+  const hasDist = fs.existsSync(path.resolve('dist/index.html'));
+  const isStartScript = process.env.npm_lifecycle_event === 'start';
+  const isExplicitDev =
+    process.env.npm_lifecycle_event === 'dev' ||
+    (process.env.NODE_ENV === 'development' && !isStartScript) ||
+    process.execArgv.some((arg) => arg.includes('tsx'));
+  const isProduction = hasDist && (process.env.NODE_ENV === 'production' || isStartScript || !isExplicitDev);
+
+  if (isProduction) {
     app.use(express.static(path.resolve('dist'), { index: false }));
     app.get('*', (req, res) => {
       const indexPath = path.resolve('dist/index.html');
@@ -2314,10 +2325,30 @@ async function bootstrapServer() {
       res.sendFile(indexPath);
     });
   } else {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+        watch: process.env.DISABLE_HMR === 'true' ? null : undefined,
+      },
       appType: 'spa',
     });
+    if (process.env.DISABLE_HMR === 'true') {
+      app.get('/@vite/client', async (_req, res, next) => {
+        try {
+          const result = await vite.transformRequest('/@vite/client');
+          if (!result) return next();
+          const code = result.code.replace(
+            'transport.connect(createHMRHandler(handleMessage));',
+            '/* HMR WebSocket connection disabled when DISABLE_HMR=true */'
+          );
+          res.status(200).setHeader('Content-Type', 'application/javascript; charset=utf-8').send(code);
+        } catch (err) {
+          next(err);
+        }
+      });
+    }
     app.get('*', async (req, res, next) => {
       const { roomCode, isQuizSlug } = resolveQuizInviteRequest(req);
       if (!isQuizSlug) {

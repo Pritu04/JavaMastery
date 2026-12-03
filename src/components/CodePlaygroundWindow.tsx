@@ -18,7 +18,8 @@ import {
   extractJavaClassName,
 } from '../utils/intellijExport';
 import { buildCompleteCodeLineNotes } from '../utils/detailedNotes';
-import { IterationTracePanel } from './IterationTracePanel';
+import { buildDeepDiveFromRunResult } from '../utils/deepDiveBuilder';
+import { DeepDivePanel } from './DeepDivePanel';
 
 interface CodePlaygroundWindowProps {
   initialCode: string;
@@ -63,6 +64,14 @@ export function CodePlaygroundWindow({
     () => buildCompleteCodeLineNotes(code, language, title),
     [code, language, title]
   );
+
+  const liveDeepDive = useMemo(() => {
+    if (!runResult || !runResult.ok) return null;
+    if ((runResult.executionTimeline?.length ?? 0) === 0 && (runResult.iterationTraces?.length ?? 0) === 0) {
+      return null;
+    }
+    return buildDeepDiveFromRunResult(code, title, runResult, language);
+  }, [code, language, runResult, title]);
 
   const lineNumbers = useMemo(() => {
     const count = Math.max(1, code.split('\n').length);
@@ -336,9 +345,9 @@ export function CodePlaygroundWindow({
                   >
                     <Repeat className="h-3.5 w-3.5" />
                     <span>
-                      Iteration Trace
-                      {runResult?.iterationTraces && runResult.iterationTraces.length > 0
-                        ? ` (${runResult.iterationTraces.length})`
+                      Deep Dive Trace
+                      {liveDeepDive
+                        ? ` (${liveDeepDive.steps.length})`
                         : ''}
                     </span>
                   </button>
@@ -404,18 +413,18 @@ export function CodePlaygroundWindow({
 
             {outputTab === 'iterations' && language === 'java' && (
               <div className="space-y-3">
-                {runResult?.iterationTraces && runResult.iterationTraces.length > 0 ? (
-                  <IterationTracePanel
-                    traces={runResult.iterationTraces}
-                    title="Live Loop Execution: How Every Iteration Worked"
-                    defaultOpenCount={3}
+                {liveDeepDive ? (
+                  <DeepDivePanel
+                    report={liveDeepDive}
+                    title="Live Deep Dive: Iterations, Variable States & Logic Flow"
+                    compact
+                    defaultOpenSteps={6}
                   />
                 ) : (
                   <div className="rounded-lg border border-slate-800 bg-[#070B14] p-4 text-xs text-slate-300 space-y-1.5">
-                    <p className="font-semibold text-white">No loop iterations executed in this run.</p>
+                    <p className="font-semibold text-white">No runtime timeline generated for this snippet.</p>
                     <p className="text-slate-400">
-                      This program runs straight-line code without a <code className="text-cyan-300">for</code> or{' '}
-                      <code className="text-cyan-300">while</code> loop, or uses external Spring/JDBC libraries. Switch to{' '}
+                      This program uses external Spring Boot/JDBC libraries or requires a <code className="text-cyan-300">main(String[] args)</code> method. Switch to{' '}
                       <button
                         type="button"
                         onClick={() => setOutputTab('lines')}
@@ -423,7 +432,7 @@ export function CodePlaygroundWindow({
                       >
                         Explain Every Line
                       </button>{' '}
-                      to read each statement step-by-step.
+                      to inspect each statement step-by-step.
                     </p>
                   </div>
                 )}

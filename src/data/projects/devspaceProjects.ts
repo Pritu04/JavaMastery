@@ -1,4 +1,4 @@
-import { DevSpaceProject, ProjectFile, ProjectStep } from '../../types/domain';
+import type { DevSpaceProject, ProjectFile, ProjectStep } from '../../types/domain.ts';
 
 interface ProjectMeta {
   id: string;

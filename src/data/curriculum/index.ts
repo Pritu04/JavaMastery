@@ -1,8 +1,8 @@
-import { AchievementDef, CourseInfo, CourseSlug, QuizQuestion, TopicItem } from '../../types/domain';
-import { CORE_JAVA_TOPICS } from './coreJava';
-import { ADVANCED_JAVA_TOPICS } from './advancedJava';
-import { SQL_TOPICS } from './sqlCourse';
-import { REACT_TOPICS } from './reactCourse';
+import type { AchievementDef, CourseInfo, CourseSlug, QuizQuestion, TopicItem } from '../../types/domain.ts';
+import { CORE_JAVA_TOPICS } from './coreJava.ts';
+import { ADVANCED_JAVA_TOPICS } from './advancedJava.ts';
+import { SQL_TOPICS } from './sqlCourse.ts';
+import { REACT_TOPICS } from './reactCourse.ts';
 
 export const COURSES: CourseInfo[] = [
   {

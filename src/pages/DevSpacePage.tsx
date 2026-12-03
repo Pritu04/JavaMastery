@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { DEVSPACE_PROJECTS } from '../data/projects/devspaceProjects';
 import { CodeBlock } from '../components/CodeBlock';
+import { DeepDivePanel } from '../components/DeepDivePanel';
+import { buildProjectStepDeepDive } from '../utils/deepDiveBuilder';
 import { useAuth } from '../context/AuthContext';
 import { api, extractApiError } from '../services/api';
 
@@ -616,6 +618,12 @@ export function DevSpacePage() {
                 <p className="text-xs text-slate-400 leading-relaxed">{step.testingGuide}</p>
               </div>
             </div>
+
+            <DeepDivePanel
+              report={buildProjectStepDeepDive(selectedProject, step)}
+              title={`Deep Dive: Step ${step.stepNumber} Logic Flow & Data State`}
+              compact
+            />
           </aside>
         </div>
       )}

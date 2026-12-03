@@ -1,4 +1,4 @@
-import { TopicItem } from '../types/domain';
+import type { TopicItem } from '../types/domain.ts';
 
 export interface CodeLineNote {
   lineNumber: number;

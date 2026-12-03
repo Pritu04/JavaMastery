@@ -11,11 +11,28 @@ export interface LoopIterationEntry {
 
 export interface LoopTraceBlock {
   loopId: number;
-  loopType: 'for' | 'while' | 'do-while' | 'for-each';
+  loopType: 'for' | 'while' | 'do-while' | 'for-each' | 'stream';
   line: number;
   headerText: string;
   totalIterations: number;
   entries: LoopIterationEntry[];
+}
+
+export interface ExecutionStep {
+  stepNumber: number;
+  line: number;
+  codeLine: string;
+  phase:
+    | 'Variable Setup'
+    | 'Logic & State'
+    | 'Decision Branch'
+    | 'Loop Execution'
+    | 'Output'
+    | 'Exception Handling'
+    | 'Return';
+  logicFlow: string;
+  variablesAfter: Record<string, string>;
+  printedOutput: string;
 }
 
 export interface RunResult {
@@ -25,6 +42,7 @@ export interface RunResult {
   requiresExternalIde?: boolean;
   elapsedMs: number;
   iterationTraces?: LoopTraceBlock[];
+  executionTimeline?: ExecutionStep[];
 }
 
 type TokenType =
@@ -1230,15 +1248,39 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
   const stdout: string[] = [];
   const sourceLines = sourceCode.split('\n');
   const iterationTraces: LoopTraceBlock[] = [];
+  const executionTimeline: ExecutionStep[] = [];
   let nextLoopId = 1;
   const MAX_TRACED_LOOPS = 12;
   const MAX_ENTRIES_PER_LOOP = 25;
+  const MAX_TIMELINE_STEPS = 50;
+  let timelineDepth = 0;
+
+  function recordTimelineStep(
+    lineNum: number,
+    phase: ExecutionStep['phase'],
+    logicFlow: string,
+    varsSnapshot: Record<string, string>,
+    printedOutput = ''
+  ) {
+    if (executionTimeline.length >= MAX_TIMELINE_STEPS || timelineDepth > 1) return;
+    const rawLine = sourceLines[Math.max(0, (lineNum || 1) - 1)]?.trim() || logicFlow;
+    executionTimeline.push({
+      stepNumber: executionTimeline.length + 1,
+      line: lineNum || 1,
+      codeLine: rawLine.length > 90 ? `${rawLine.slice(0, 87)}...` : rawLine,
+      phase,
+      logicFlow,
+      variablesAfter: varsSnapshot,
+      printedOutput,
+    });
+  }
 
   function formatTraceVal(v: any): string {
     if (v === undefined) return 'undefined';
     if (v && typeof v === 'object') {
       if (v.__type === 'Scanner') return '<Scanner>';
       if (v.__type === 'Iterator') return '<Iterator>';
+      if (v.__type === 'Stream') return `Stream(${v.data?.length ?? 0})`;
       if (v.__javaObject && !v.__javaRecord) return `${v.__className}@obj`;
     }
     const str = toJavaString(v);
@@ -1263,9 +1305,9 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
     return out;
   }
 
-  function createLoopBlock(loopType: LoopTraceBlock['loopType'], lineNum: number): LoopTraceBlock | null {
+  function createLoopBlock(loopType: LoopTraceBlock['loopType'], lineNum: number, overrideHeader?: string): LoopTraceBlock | null {
     if (iterationTraces.length >= MAX_TRACED_LOOPS) return null;
-    const rawHeader = sourceLines[Math.max(0, (lineNum || 1) - 1)]?.trim() || `${loopType} (...)`;
+    const rawHeader = overrideHeader || sourceLines[Math.max(0, (lineNum || 1) - 1)]?.trim() || `${loopType} (...)`;
     const headerText = rawHeader.replace(/\{$/, '').trim();
     const block: LoopTraceBlock = {
       loopId: nextLoopId++,
@@ -1388,10 +1430,45 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
       __type: 'Stream',
       data: [...arr],
       filter(fn: any) {
-        return makeStream(this.data.filter((x: any) => Boolean(fn(x))));
+        const block = createLoopBlock('stream', 1, 'Stream.filter(predicate)');
+        const kept: any[] = [];
+        this.data.forEach((x: any, idx: number) => {
+          const passed = Boolean(fn(x));
+          if (passed) kept.push(x);
+          if (block) {
+            block.totalIterations = idx + 1;
+            if (idx < MAX_ENTRIES_PER_LOOP) {
+              block.entries.push({
+                iteration: idx + 1,
+                conditionResult: passed ? 'true' : 'false (loop stops)',
+                beforeVars: { item: formatTraceVal(x) },
+                afterVars: { decision: passed ? 'KEPT in stream' : 'FILTERED OUT' },
+                printedOutput: passed ? `-> passes filter (${formatTraceVal(x)})` : '(excluded)',
+              });
+            }
+          }
+        });
+        return makeStream(kept);
       },
       map(fn: any) {
-        return makeStream(this.data.map((x: any) => fn(x)));
+        const block = createLoopBlock('stream', 1, 'Stream.map(mapper)');
+        const mapped = this.data.map((x: any, idx: number) => {
+          const outVal = fn(x);
+          if (block) {
+            block.totalIterations = idx + 1;
+            if (idx < MAX_ENTRIES_PER_LOOP) {
+              block.entries.push({
+                iteration: idx + 1,
+                conditionResult: 'true',
+                beforeVars: { input: formatTraceVal(x) },
+                afterVars: { mapped: formatTraceVal(outVal) },
+                printedOutput: `${formatTraceVal(x)} -> ${formatTraceVal(outVal)}`,
+              });
+            }
+          }
+          return outVal;
+        });
+        return makeStream(mapped);
       },
       sorted(cmp?: any) {
         const copy = [...this.data];
@@ -1418,12 +1495,28 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
         if (collector?.kind === 'toList') return [...this.data];
         if (collector?.kind === 'counting') return this.data.length;
         if (collector?.kind === 'groupingBy') {
+          const block = createLoopBlock('stream', 1, 'Stream.collect(Collectors.groupingBy(...))');
           const map = new Map<any, any[]>();
-          for (const item of this.data) {
+          this.data.forEach((item: any, idx: number) => {
             const k = collector.keyFn(item);
             if (!map.has(k)) map.set(k, []);
             map.get(k)!.push(item);
-          }
+            if (block) {
+              block.totalIterations = idx + 1;
+              if (idx < MAX_ENTRIES_PER_LOOP) {
+                block.entries.push({
+                  iteration: idx + 1,
+                  conditionResult: 'true',
+                  beforeVars: { element: formatTraceVal(item) },
+                  afterVars: {
+                    groupKey: formatTraceVal(k),
+                    bucketSize: String(map.get(k)!.length),
+                  },
+                  printedOutput: `Added to bucket "${formatTraceVal(k)}" (count=${map.get(k)!.length})`,
+                });
+              }
+            }
+          });
           const out = new Map<any, any>();
           for (const [k, list] of map.entries()) {
             if (collector.downstream?.kind === 'counting') out.set(k, list.length);
@@ -2062,83 +2155,80 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
       case 'block':
         execBlock(stmt.body, env, currentCls, instance);
         return;
-      case 'varDecl':
+      case 'varDecl': {
+        const assignedNames: string[] = [];
+        const outBefore = stdout.join('\n');
         for (const d of stmt.decls) {
-          env.define(d.name, d.init !== null ? evalExpr(d.init, env, currentCls, instance) : undefined);
+          const val = d.init !== null ? evalExpr(d.init, env, currentCls, instance) : undefined;
+          env.define(d.name, val);
+          assignedNames.push(`${d.name} = ${formatTraceVal(val)}`);
         }
+        const outAfter = stdout.join('\n');
+        recordTimelineStep(
+          stmt.line,
+          'Variable Setup',
+          `Initialized ${assignedNames.join(', ')}`,
+          snapshotScopeVars(env),
+          outAfter.slice(outBefore.length).replace(/^\n/, '')
+        );
         return;
-      case 'expr':
+      }
+      case 'expr': {
+        const outBefore = stdout.join('\n');
+        const beforeVars = snapshotScopeVars(env);
         evalExpr(stmt.expr, env, currentCls, instance);
+        const afterVars = snapshotScopeVars(env);
+        const outAfter = stdout.join('\n');
+        const delta = outAfter.slice(outBefore.length).replace(/^\n/, '');
+        const changed = Object.entries(afterVars)
+          .filter(([k, v]) => beforeVars[k] !== v)
+          .map(([k, v]) => `${k}: ${beforeVars[k] ?? 'unset'} -> ${v}`);
+        recordTimelineStep(
+          stmt.line,
+          delta ? 'Output' : 'Logic & State',
+          delta
+            ? `Printed console output: "${delta.trim()}"`
+            : changed.length > 0
+            ? `Updated state (${changed.join(', ')})`
+            : `Executed expression statement`,
+          afterVars,
+          delta
+        );
         return;
-      case 'if':
-        if (evalExpr(stmt.cond, env, currentCls, instance)) execStmt(stmt.thenBranch, env, currentCls, instance);
+      }
+      case 'if': {
+        const condResult = Boolean(evalExpr(stmt.cond, env, currentCls, instance));
+        recordTimelineStep(
+          stmt.line,
+          'Decision Branch',
+          `Condition evaluated to ${condResult ? 'TRUE -> executing if-branch' : stmt.elseBranch ? 'FALSE -> executing else-branch' : 'FALSE -> skipping if-block'}`,
+          snapshotScopeVars(env)
+        );
+        if (condResult) execStmt(stmt.thenBranch, env, currentCls, instance);
         else if (stmt.elseBranch) execStmt(stmt.elseBranch, env, currentCls, instance);
         return;
+      }
       case 'while': {
         const block = createLoopBlock('while', stmt.line);
         let iter = 0;
-        while (evalExpr(stmt.cond, env, currentCls, instance)) {
-          stepGuard(stmt.line);
-          iter++;
-          const beforeVars = block && iter <= MAX_ENTRIES_PER_LOOP ? snapshotScopeVars(env) : {};
-          const outBefore = block && iter <= MAX_ENTRIES_PER_LOOP ? stdout.join('\n') : '';
-          let broke = false;
-          try {
-            execStmt(stmt.body, env, currentCls, instance);
-          } catch (sig) {
-            if (sig instanceof BreakSignal) {
-              broke = true;
-            } else if (!(sig instanceof ContinueSignal)) {
-              throw sig;
+        const outStart = stdout.join('\n');
+        timelineDepth++;
+        try {
+          while (evalExpr(stmt.cond, env, currentCls, instance)) {
+            stepGuard(stmt.line);
+            iter++;
+            const beforeVars = block && iter <= MAX_ENTRIES_PER_LOOP ? snapshotScopeVars(env) : {};
+            const outBefore = block && iter <= MAX_ENTRIES_PER_LOOP ? stdout.join('\n') : '';
+            let broke = false;
+            try {
+              execStmt(stmt.body, env, currentCls, instance);
+            } catch (sig) {
+              if (sig instanceof BreakSignal) {
+                broke = true;
+              } else if (!(sig instanceof ContinueSignal)) {
+                throw sig;
+              }
             }
-          }
-          if (block) {
-            block.totalIterations = iter;
-            if (iter <= MAX_ENTRIES_PER_LOOP) {
-              const outAfter = stdout.join('\n');
-              block.entries.push({
-                iteration: iter,
-                conditionResult: 'true',
-                beforeVars,
-                afterVars: snapshotScopeVars(env),
-                printedOutput: outAfter.slice(outBefore.length).replace(/^\n/, ''),
-              });
-            }
-          }
-          if (broke) break;
-        }
-        if (block && block.entries.length < MAX_ENTRIES_PER_LOOP) {
-          const exitVars = snapshotScopeVars(env);
-          block.entries.push({
-            iteration: iter + 1,
-            conditionResult: 'false (loop stops)',
-            beforeVars: exitVars,
-            afterVars: exitVars,
-            printedOutput: '(exited loop)',
-          });
-        }
-        return;
-      }
-      case 'doWhile': {
-        const block = createLoopBlock('do-while', stmt.line);
-        let iter = 0;
-        let cont = true;
-        do {
-          stepGuard(stmt.line);
-          iter++;
-          const beforeVars = block && iter <= MAX_ENTRIES_PER_LOOP ? snapshotScopeVars(env) : {};
-          const outBefore = block && iter <= MAX_ENTRIES_PER_LOOP ? stdout.join('\n') : '';
-          let broke = false;
-          try {
-            execStmt(stmt.body, env, currentCls, instance);
-          } catch (sig) {
-            if (sig instanceof BreakSignal) {
-              broke = true;
-            } else if (!(sig instanceof ContinueSignal)) {
-              throw sig;
-            }
-          }
-          if (broke) {
             if (block) {
               block.totalIterations = iter;
               if (iter <= MAX_ENTRIES_PER_LOOP) {
@@ -2152,23 +2242,95 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
                 });
               }
             }
-            break;
+            if (broke) break;
           }
-          cont = Boolean(evalExpr(stmt.cond, env, currentCls, instance));
-          if (block) {
-            block.totalIterations = iter;
-            if (iter <= MAX_ENTRIES_PER_LOOP) {
-              const outAfter = stdout.join('\n');
-              block.entries.push({
-                iteration: iter,
-                conditionResult: cont ? 'true' : 'false (loop stops)',
-                beforeVars,
-                afterVars: snapshotScopeVars(env),
-                printedOutput: outAfter.slice(outBefore.length).replace(/^\n/, ''),
-              });
+          if (block && block.entries.length < MAX_ENTRIES_PER_LOOP) {
+            const exitVars = snapshotScopeVars(env);
+            block.entries.push({
+              iteration: iter + 1,
+              conditionResult: 'false (loop stops)',
+              beforeVars: exitVars,
+              afterVars: exitVars,
+              printedOutput: '(exited loop)',
+            });
+          }
+        } finally {
+          timelineDepth--;
+        }
+        const outEnd = stdout.join('\n');
+        recordTimelineStep(
+          stmt.line,
+          'Loop Execution',
+          `Executed while-loop across ${iter} iteration${iter === 1 ? '' : 's'} until condition became false.`,
+          snapshotScopeVars(env),
+          outEnd.slice(outStart.length).replace(/^\n/, '')
+        );
+        return;
+      }
+      case 'doWhile': {
+        const block = createLoopBlock('do-while', stmt.line);
+        let iter = 0;
+        let cont = true;
+        const outStart = stdout.join('\n');
+        timelineDepth++;
+        try {
+          do {
+            stepGuard(stmt.line);
+            iter++;
+            const beforeVars = block && iter <= MAX_ENTRIES_PER_LOOP ? snapshotScopeVars(env) : {};
+            const outBefore = block && iter <= MAX_ENTRIES_PER_LOOP ? stdout.join('\n') : '';
+            let broke = false;
+            try {
+              execStmt(stmt.body, env, currentCls, instance);
+            } catch (sig) {
+              if (sig instanceof BreakSignal) {
+                broke = true;
+              } else if (!(sig instanceof ContinueSignal)) {
+                throw sig;
+              }
             }
-          }
-        } while (cont);
+            if (broke) {
+              if (block) {
+                block.totalIterations = iter;
+                if (iter <= MAX_ENTRIES_PER_LOOP) {
+                  const outAfter = stdout.join('\n');
+                  block.entries.push({
+                    iteration: iter,
+                    conditionResult: 'true',
+                    beforeVars,
+                    afterVars: snapshotScopeVars(env),
+                    printedOutput: outAfter.slice(outBefore.length).replace(/^\n/, ''),
+                  });
+                }
+              }
+              break;
+            }
+            cont = Boolean(evalExpr(stmt.cond, env, currentCls, instance));
+            if (block) {
+              block.totalIterations = iter;
+              if (iter <= MAX_ENTRIES_PER_LOOP) {
+                const outAfter = stdout.join('\n');
+                block.entries.push({
+                  iteration: iter,
+                  conditionResult: cont ? 'true' : 'false (loop stops)',
+                  beforeVars,
+                  afterVars: snapshotScopeVars(env),
+                  printedOutput: outAfter.slice(outBefore.length).replace(/^\n/, ''),
+                });
+              }
+            }
+          } while (cont);
+        } finally {
+          timelineDepth--;
+        }
+        const outEnd = stdout.join('\n');
+        recordTimelineStep(
+          stmt.line,
+          'Loop Execution',
+          `Executed do-while loop across ${iter} iteration${iter === 1 ? '' : 's'} (body runs at least once before condition check).`,
+          snapshotScopeVars(env),
+          outEnd.slice(outStart.length).replace(/^\n/, '')
+        );
         return;
       }
       case 'for': {
@@ -2176,49 +2338,63 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
         if (stmt.init) execStmt(stmt.init, forEnv, currentCls, instance);
         const block = createLoopBlock('for', stmt.line);
         let iter = 0;
-        while (!stmt.cond || evalExpr(stmt.cond, forEnv, currentCls, instance)) {
-          stepGuard(stmt.line);
-          iter++;
-          const beforeVars = block && iter <= MAX_ENTRIES_PER_LOOP ? snapshotScopeVars(forEnv) : {};
-          const outBefore = block && iter <= MAX_ENTRIES_PER_LOOP ? stdout.join('\n') : '';
-          let broke = false;
-          try {
-            execStmt(stmt.body, forEnv, currentCls, instance);
-          } catch (sig) {
-            if (sig instanceof BreakSignal) {
-              broke = true;
-            } else if (!(sig instanceof ContinueSignal)) {
-              throw sig;
+        const outStart = stdout.join('\n');
+        timelineDepth++;
+        try {
+          while (!stmt.cond || evalExpr(stmt.cond, forEnv, currentCls, instance)) {
+            stepGuard(stmt.line);
+            iter++;
+            const beforeVars = block && iter <= MAX_ENTRIES_PER_LOOP ? snapshotScopeVars(forEnv) : {};
+            const outBefore = block && iter <= MAX_ENTRIES_PER_LOOP ? stdout.join('\n') : '';
+            let broke = false;
+            try {
+              execStmt(stmt.body, forEnv, currentCls, instance);
+            } catch (sig) {
+              if (sig instanceof BreakSignal) {
+                broke = true;
+              } else if (!(sig instanceof ContinueSignal)) {
+                throw sig;
+              }
             }
-          }
-          if (!broke) {
-            for (const u of stmt.updates) evalExpr(u, forEnv, currentCls, instance);
-          }
-          if (block) {
-            block.totalIterations = iter;
-            if (iter <= MAX_ENTRIES_PER_LOOP) {
-              const outAfter = stdout.join('\n');
-              block.entries.push({
-                iteration: iter,
-                conditionResult: 'true',
-                beforeVars,
-                afterVars: snapshotScopeVars(forEnv),
-                printedOutput: outAfter.slice(outBefore.length).replace(/^\n/, ''),
-              });
+            if (!broke) {
+              for (const u of stmt.updates) evalExpr(u, forEnv, currentCls, instance);
             }
+            if (block) {
+              block.totalIterations = iter;
+              if (iter <= MAX_ENTRIES_PER_LOOP) {
+                const outAfter = stdout.join('\n');
+                block.entries.push({
+                  iteration: iter,
+                  conditionResult: 'true',
+                  beforeVars,
+                  afterVars: snapshotScopeVars(forEnv),
+                  printedOutput: outAfter.slice(outBefore.length).replace(/^\n/, ''),
+                });
+              }
+            }
+            if (broke) break;
           }
-          if (broke) break;
+          if (block && block.entries.length < MAX_ENTRIES_PER_LOOP) {
+            const exitVars = snapshotScopeVars(forEnv);
+            block.entries.push({
+              iteration: iter + 1,
+              conditionResult: 'false (loop stops)',
+              beforeVars: exitVars,
+              afterVars: exitVars,
+              printedOutput: '(exited loop)',
+            });
+          }
+        } finally {
+          timelineDepth--;
         }
-        if (block && block.entries.length < MAX_ENTRIES_PER_LOOP) {
-          const exitVars = snapshotScopeVars(forEnv);
-          block.entries.push({
-            iteration: iter + 1,
-            conditionResult: 'false (loop stops)',
-            beforeVars: exitVars,
-            afterVars: exitVars,
-            printedOutput: '(exited loop)',
-          });
-        }
+        const outEnd = stdout.join('\n');
+        recordTimelineStep(
+          stmt.line,
+          'Loop Execution',
+          `Executed for-loop across ${iter} iteration${iter === 1 ? '' : 's'} (see Iteration Trace table below for every variable turn).`,
+          snapshotScopeVars(env),
+          outEnd.slice(outStart.length).replace(/^\n/, '')
+        );
         return;
       }
       case 'forEach': {
@@ -2226,42 +2402,62 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
         const items = Array.isArray(col) ? col : col instanceof Set ? Array.from(col) : [];
         const block = createLoopBlock('for-each', stmt.line);
         let iter = 0;
-        for (const item of items) {
-          stepGuard(stmt.line);
-          iter++;
-          const loopEnv = new Env(env);
-          loopEnv.define(stmt.varName, item);
-          const beforeVars = block && iter <= MAX_ENTRIES_PER_LOOP ? snapshotScopeVars(loopEnv) : {};
-          const outBefore = block && iter <= MAX_ENTRIES_PER_LOOP ? stdout.join('\n') : '';
-          let broke = false;
-          try {
-            execStmt(stmt.body, loopEnv, currentCls, instance);
-          } catch (sig) {
-            if (sig instanceof BreakSignal) {
-              broke = true;
-            } else if (!(sig instanceof ContinueSignal)) {
-              throw sig;
+        const outStart = stdout.join('\n');
+        timelineDepth++;
+        try {
+          for (const item of items) {
+            stepGuard(stmt.line);
+            iter++;
+            const loopEnv = new Env(env);
+            loopEnv.define(stmt.varName, item);
+            const beforeVars = block && iter <= MAX_ENTRIES_PER_LOOP ? snapshotScopeVars(loopEnv) : {};
+            const outBefore = block && iter <= MAX_ENTRIES_PER_LOOP ? stdout.join('\n') : '';
+            let broke = false;
+            try {
+              execStmt(stmt.body, loopEnv, currentCls, instance);
+            } catch (sig) {
+              if (sig instanceof BreakSignal) {
+                broke = true;
+              } else if (!(sig instanceof ContinueSignal)) {
+                throw sig;
+              }
             }
-          }
-          if (block) {
-            block.totalIterations = iter;
-            if (iter <= MAX_ENTRIES_PER_LOOP) {
-              const outAfter = stdout.join('\n');
-              block.entries.push({
-                iteration: iter,
-                conditionResult: 'true',
-                beforeVars,
-                afterVars: snapshotScopeVars(loopEnv),
-                printedOutput: outAfter.slice(outBefore.length).replace(/^\n/, ''),
-              });
+            if (block) {
+              block.totalIterations = iter;
+              if (iter <= MAX_ENTRIES_PER_LOOP) {
+                const outAfter = stdout.join('\n');
+                block.entries.push({
+                  iteration: iter,
+                  conditionResult: 'true',
+                  beforeVars,
+                  afterVars: snapshotScopeVars(loopEnv),
+                  printedOutput: outAfter.slice(outBefore.length).replace(/^\n/, ''),
+                });
+              }
             }
+            if (broke) break;
           }
-          if (broke) break;
+        } finally {
+          timelineDepth--;
         }
+        const outEnd = stdout.join('\n');
+        recordTimelineStep(
+          stmt.line,
+          'Loop Execution',
+          `Iterated enhanced for-each over ${iter} element${iter === 1 ? '' : 's'} (${stmt.varName}).`,
+          snapshotScopeVars(env),
+          outEnd.slice(outStart.length).replace(/^\n/, '')
+        );
         return;
       }
       case 'switch': {
         const val = evalExpr(stmt.expr, env, currentCls, instance);
+        recordTimelineStep(
+          stmt.line,
+          'Decision Branch',
+          `Switch evaluated selector = ${formatTraceVal(val)} to pick matching case branch.`,
+          snapshotScopeVars(env)
+        );
         let matched = false;
         let defaultCase: any = null;
         for (const c of stmt.cases) {
@@ -2293,6 +2489,12 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
       }
       case 'try': {
         const tryEnv = new Env(env);
+        recordTimelineStep(
+          stmt.line,
+          'Exception Handling',
+          'Entered protected try block (monitoring statements & closing declared resources automatically).',
+          snapshotScopeVars(env)
+        );
         try {
           for (const r of stmt.resources) execStmt(r, tryEnv, currentCls, instance);
           execBlock(stmt.tryBlock, tryEnv, currentCls, instance);
@@ -2300,6 +2502,12 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
           if (sig instanceof ThrownSignal && stmt.catchBlock) {
             const cEnv = new Env(env);
             if (stmt.catchParam) cEnv.define(stmt.catchParam, sig.errorObj);
+            recordTimelineStep(
+              stmt.line,
+              'Exception Handling',
+              `Exception caught -> executing catch (${stmt.catchParam ?? 'e'}) recovery block.`,
+              snapshotScopeVars(cEnv)
+            );
             execBlock(stmt.catchBlock, cEnv, currentCls, instance);
           } else {
             throw sig;
@@ -2309,14 +2517,30 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
         }
         return;
       }
-      case 'throw':
-        throw new ThrownSignal(evalExpr(stmt.expr, env, currentCls, instance));
+      case 'throw': {
+        const errVal = evalExpr(stmt.expr, env, currentCls, instance);
+        recordTimelineStep(
+          stmt.line,
+          'Exception Handling',
+          `Threw exception ${formatTraceVal(errVal)} -> transferring control to nearest catch handler.`,
+          snapshotScopeVars(env)
+        );
+        throw new ThrownSignal(errVal);
+      }
       case 'break':
         throw new BreakSignal();
       case 'continue':
         throw new ContinueSignal();
-      case 'return':
-        throw new ReturnSignal(stmt.expr ? evalExpr(stmt.expr, env, currentCls, instance) : undefined);
+      case 'return': {
+        const retVal = stmt.expr ? evalExpr(stmt.expr, env, currentCls, instance) : undefined;
+        recordTimelineStep(
+          stmt.line,
+          'Return',
+          retVal !== undefined ? `Returned ${formatTraceVal(retVal)} to caller.` : 'Exited method cleanly.',
+          snapshotScopeVars(env)
+        );
+        throw new ReturnSignal(retVal);
+      }
     }
   }
 
@@ -2328,6 +2552,7 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
       output: resultText || '(Program finished with 0 output)',
       elapsedMs: Math.round(performance.now() - start),
       iterationTraces: iterationTraces.filter((b) => b.totalIterations > 0),
+      executionTimeline,
     };
   } catch (err: any) {
     if (err instanceof ThrownSignal) {

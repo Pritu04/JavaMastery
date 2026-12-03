@@ -35,13 +35,14 @@ import { CourseSlug, TopicItem } from '../types/domain';
 import { useAuth } from '../context/AuthContext';
 import { CodeBlock } from '../components/CodeBlock';
 import { CodePlaygroundWindow } from '../components/CodePlaygroundWindow';
+import { DeepDivePanel } from '../components/DeepDivePanel';
 import { InternshipRoadmapView } from '../components/InternshipRoadmapView';
-import { IterationTracePanel } from '../components/IterationTracePanel';
 import {
   buildPatternIterationGuide,
   getAssignmentExplanation,
   getLogicProgramExplanation,
 } from '../utils/iterationExplainer';
+import { buildAssignmentDeepDive, buildProgramDeepDive } from '../utils/deepDiveBuilder';
 import { buildCompleteCodeLineNotes } from '../utils/detailedNotes';
 
 type LearnTab = 'syllabus' | 'internship' | 'assignments' | 'programs' | 'patterns';
@@ -311,6 +312,11 @@ export function LearnHubPage() {
 
   const activeProgramBundle = useMemo(
     () => getLogicProgramExplanation(activeProgram),
+    [activeProgram]
+  );
+
+  const activeProgramDeepDive = useMemo(
+    () => buildProgramDeepDive(activeProgram),
     [activeProgram]
   );
 
@@ -958,6 +964,7 @@ export function LearnHubPage() {
 
                   {showSolution && (() => {
                     const solExpl = getAssignmentExplanation(assignment);
+                    const solDeepDive = buildAssignmentDeepDive(assignment);
                     return (
                       <div className="space-y-4">
                         <CodeBlock
@@ -974,13 +981,12 @@ export function LearnHubPage() {
                           </p>
                         </div>
 
-                        {solExpl.liveLoops.length > 0 && (
-                          <IterationTracePanel
-                            traces={solExpl.liveLoops}
-                            title="How Every Iteration Works in This Solution"
-                            defaultOpenCount={3}
-                          />
-                        )}
+                        <DeepDivePanel
+                          report={solDeepDive}
+                          title={`Deep Dive: Iterations, Variable States & Logic Flow (${assignment.title})`}
+                          compact
+                          defaultOpenSteps={6}
+                        />
 
                         <div className="rounded-xl border border-slate-800 bg-[#080C18] overflow-hidden">
                           <div className="border-b border-slate-800 bg-[#0B1222] px-4 py-2.5 flex items-center justify-between">
@@ -1115,13 +1121,10 @@ export function LearnHubPage() {
                 </div>
               </div>
 
-              {activeProgramBundle.liveLoops.length > 0 && (
-                <IterationTracePanel
-                  traces={activeProgramBundle.liveLoops}
-                  title="Iteration-by-Iteration Variable Trace (Every Loop Turn & Exit)"
-                  defaultOpenCount={3}
-                />
-              )}
+              <DeepDivePanel
+                report={activeProgramDeepDive}
+                title={`Deep Dive: Every Iteration, Variable State & Logic Flow (${activeProgram.title})`}
+              />
 
               <CodePlaygroundWindow
                 key={activeProgram.id}
@@ -1270,11 +1273,11 @@ export function LearnHubPage() {
                 </div>
               </div>
 
-              {/* Dynamic Row-by-Row Iteration Table Synced to Slider */}
+              {/* Dynamic Row-by-Row Deep Dive Iteration Table Synced to Slider */}
               <div className="rounded-xl border border-slate-800 bg-[#080C18] overflow-hidden">
                 <div className="border-b border-slate-800 bg-[#0B1222] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xs sm:text-sm font-semibold text-white">
-                    Row-by-Row Iteration Walkthrough (Synced to n = {patternRows})
+                    Deep Dive: Nested Loop Iterations, Variable States &amp; Formula (Synced to n = {patternRows})
                   </h3>
                   <span className="text-[11px] font-mono text-lime-400 tabular-nums">
                     {activePatternGuide.rows.length} outer iterations

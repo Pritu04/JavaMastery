@@ -1,5 +1,5 @@
-import { TopicItem } from '../../types/domain';
-import { buildCompleteCodeLineNotes } from '../../utils/detailedNotes';
+import type { TopicItem } from '../../types/domain.ts';
+import { buildCompleteCodeLineNotes } from '../../utils/detailedNotes.ts';
 
 interface SqlSpec {
   title: string;
