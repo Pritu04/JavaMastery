@@ -1357,4 +1357,389 @@ export function LeaderboardFetcher() {
     solutionExplanation:
       'Prevents memory-leak warnings on fast route switches using AbortController and explicit response.ok checks.',
   },
+  {
+    id: 'assign-ind-salary',
+    courseSlug: 'core-java',
+    relatedTopicIds: ['core-java-6', 'core-java-7', 'core-java-8', 'core-java-9'],
+    title: 'Assignment 12: Employee Salary & Payroll Calculator (Phase 1)',
+    difficulty: 'EASY',
+    estimatedMinutes: 20,
+    problemStatement:
+      'Compute gross salary and net take-home pay from Basic Salary by adding HRA (20%), DA (10%), and subtracting Provident Fund (12% of Basic).',
+    sampleInput: 'employee = "Rohan Kulkarni", basic = 40000',
+    expectedOutput: `Employee: Rohan Kulkarni
+Gross Salary: Rs.52000.0
+PF Deduction: Rs.4800.0
+Net Salary: Rs.47200.0`,
+    stepByStepPlan: [
+      'Store basic as a double and calculate hra = basic * 0.20 and da = basic * 0.10.',
+      'Compute gross = basic + hra + da and pf = basic * 0.12.',
+      'Subtract pf from gross to print the final net salary.',
+    ],
+    codeLanguage: 'java',
+    solutionCode: `public class EmployeeSalaryCalculator {
+    public static void main(String[] args) {
+        String name = "Rohan Kulkarni";
+        double basic = 40000;
+        double hra = basic * 0.20;
+        double da = basic * 0.10;
+        double gross = basic + hra + da;
+        double pf = basic * 0.12;
+        double netSalary = gross - pf;
+
+        System.out.println("Employee: " + name);
+        System.out.println("Gross Salary: Rs." + gross);
+        System.out.println("PF Deduction: Rs." + pf);
+        System.out.println("Net Salary: Rs." + netSalary);
+    }
+}`,
+    solutionExplanation:
+      'Practices double arithmetic, percentage operators, and clean console salary slip formatting.',
+  },
+  {
+    id: 'assign-ind-electricity',
+    courseSlug: 'core-java',
+    relatedTopicIds: ['core-java-9', 'core-java-10'],
+    title: 'Assignment 13: Slab-Based Electricity Bill Generator (Phase 1)',
+    difficulty: 'EASY',
+    estimatedMinutes: 20,
+    problemStatement:
+      'Calculate an electricity bill for consumed units using progressive slabs: first 100 units @ Rs.3/unit, next 100 units @ Rs.5/unit, above 200 units @ Rs.8/unit, plus Rs.50 meter charge.',
+    sampleInput: 'units = 260',
+    expectedOutput: `Units Consumed: 260
+Energy Charge: Rs.1280.0
+Total Bill (+Rs.50 meter fee): Rs.1330.0`,
+    stepByStepPlan: [
+      'Use if / else if slabs checking units <= 100, units <= 200, and units > 200.',
+      'Accumulate only the incremental units in each tier rather than multiplying all units by the top rate.',
+      'Add fixed meterFee = 50 at the end.',
+    ],
+    codeLanguage: 'java',
+    solutionCode: `public class ElectricityBillGenerator {
+    static double calculateEnergyCharge(int units) {
+        if (units <= 100) {
+            return units * 3.0;
+        } else if (units <= 200) {
+            return (100 * 3.0) + ((units - 100) * 5.0);
+        } else {
+            return (100 * 3.0) + (100 * 5.0) + ((units - 200) * 8.0);
+        }
+    }
+
+    public static void main(String[] args) {
+        int units = 260;
+        double energy = calculateEnergyCharge(units);
+        double total = energy + 50.0;
+        System.out.println("Units Consumed: " + units);
+        System.out.println("Energy Charge: Rs." + energy);
+        System.out.println("Total Bill (+Rs.50 meter fee): Rs." + total);
+    }
+}`,
+    solutionExplanation:
+      'Models real utility slab calculations using multi-branch if-else decision logic and reusable static methods.',
+  },
+  {
+    id: 'assign-ind-atm',
+    courseSlug: 'core-java',
+    relatedTopicIds: ['core-java-10', 'core-java-11'],
+    title: 'Assignment 14: ATM Banking Menu Simulation (Phase 1)',
+    difficulty: 'EASY',
+    estimatedMinutes: 25,
+    problemStatement:
+      'Simulate an ATM menu using switch-case and a transaction loop supporting: 1 (Check Balance), 2 (Deposit), 3 (Withdraw with insufficient-funds guard).',
+    sampleInput: 'actions = {1, 2 (deposit 2500), 3 (withdraw 4000), 3 (withdraw 9000)}',
+    expectedOutput: `Balance: Rs.5000.0
+Deposited Rs.2500.0 -> Balance: Rs.7500.0
+Withdrew Rs.4000.0 -> Balance: Rs.3500.0
+Declined: Insufficient balance for Rs.9000.0`,
+    stepByStepPlan: [
+      'Initialize double balance = 5000.0.',
+      'Loop over queued ATM choice codes and dispatch with switch (choice).',
+      'Check amount > 0 on deposit and amount <= balance before withdrawing.',
+    ],
+    codeLanguage: 'java',
+    solutionCode: `public class AtmSimulation {
+    public static void main(String[] args) {
+        double balance = 5000.0;
+        int[] choices = {1, 2, 3, 3};
+        double[] amounts = {0, 2500, 4000, 9000};
+
+        for (int i = 0; i < choices.length; i++) {
+            switch (choices[i]) {
+                case 1 -> System.out.println("Balance: Rs." + balance);
+                case 2 -> {
+                    balance += amounts[i];
+                    System.out.println("Deposited Rs." + amounts[i] + " -> Balance: Rs." + balance);
+                }
+                case 3 -> {
+                    if (amounts[i] <= balance) {
+                        balance -= amounts[i];
+                        System.out.println("Withdrew Rs." + amounts[i] + " -> Balance: Rs." + balance);
+                    } else {
+                        System.out.println("Declined: Insufficient balance for Rs." + amounts[i]);
+                    }
+                }
+                default -> System.out.println("Invalid option");
+            }
+        }
+    }
+}`,
+    solutionExplanation:
+      'Combines loops, arrays, Java 21 switch expressions, and defensive balance checking.',
+  },
+  {
+    id: 'assign-ind-result-inventory',
+    courseSlug: 'core-java',
+    relatedTopicIds: ['core-java-11', 'core-java-12', 'core-java-14'],
+    title: 'Assignment 15: Student Result & Inventory Stock Calculator (Phase 1)',
+    difficulty: 'EASY',
+    estimatedMinutes: 25,
+    problemStatement:
+      'Process an array of 5 subject marks (compute total, percentage, Pass/Fail if all subjects >= 40, and Grade) AND compute remaining warehouse inventory after sales with a reorder alert.',
+    sampleInput: 'marks = {78, 84, 91, 69, 88}; openingStock = 50, sold = 44',
+    expectedOutput: `Student Total: 410 / 500 | 82.0% | Grade: A | PASS
+Inventory Remaining: 6 units -> REORDER ALERT (below 10)`,
+    stepByStepPlan: [
+      'Sum all marks in a for-each loop while tracking boolean allPassed = mark >= 40.',
+      'Compute percentage = total / (double) marks.length and assign letter grade.',
+      'Subtract sold from openingStock and print REORDER ALERT if remaining < 10.',
+    ],
+    codeLanguage: 'java',
+    solutionCode: `public class ResultAndInventoryApp {
+    public static void main(String[] args) {
+        int[] marks = {78, 84, 91, 69, 88};
+        int total = 0;
+        boolean allPassed = true;
+        for (int m : marks) {
+            total += m;
+            if (m < 40) allPassed = false;
+        }
+        double pct = total / (double) marks.length;
+        String grade = !allPassed ? "F" : pct >= 80 ? "A" : pct >= 60 ? "B" : "C";
+        System.out.println("Student Total: " + total + " / 500 | " + pct + "% | Grade: " + grade + " | " + (allPassed ? "PASS" : "FAIL"));
+
+        int openingStock = 50, sold = 44, minThreshold = 10;
+        int remaining = openingStock - sold;
+        String alert = remaining < minThreshold ? "REORDER ALERT (below " + minThreshold + ")" : "Stock Healthy";
+        System.out.println("Inventory Remaining: " + remaining + " units -> " + alert);
+    }
+}`,
+    solutionExplanation:
+      'Demonstrates array aggregation, boolean pass flags, type-safe division, and business threshold checks.',
+  },
+  {
+    id: 'assign-ind-oop-emp',
+    courseSlug: 'core-java',
+    relatedTopicIds: ['core-java-16', 'core-java-17', 'core-java-18', 'core-java-20', 'core-java-36'],
+    title: 'Assignment 16: OOP Employee Management App (Developer, Manager, HR)',
+    difficulty: 'MEDIUM',
+    estimatedMinutes: 35,
+    problemStatement:
+      'Implement an abstract Employee base class with Developer, Manager, and HR subclasses overriding calculateBonus(), stored polymorphically in an Employee[] roster.',
+    sampleInput: 'Developer(base=60000), Manager(base=85000), HR(base=50000)',
+    expectedOutput: `Aanya [Developer] -> Total Pay: Rs.69000.0
+Rohan [Manager] -> Total Pay: Rs.102000.0
+Meera [HR] -> Total Pay: Rs.55000.0`,
+    stepByStepPlan: [
+      'Create abstract class Employee with protected name, baseSalary, and abstract double calculateBonus().',
+      'Override calculateBonus() in Developer (15%), Manager (20%), and HR (10%).',
+      'Iterate over Employee[] array using runtime polymorphism.',
+    ],
+    codeLanguage: 'java',
+    solutionCode: `abstract class StaffMember {
+    protected final String name;
+    protected final double baseSalary;
+
+    StaffMember(String name, double baseSalary) {
+        this.name = name;
+        this.baseSalary = baseSalary;
+    }
+
+    abstract String roleName();
+    abstract double calculateBonus();
+
+    double totalPay() { return baseSalary + calculateBonus(); }
+}
+
+class Developer extends StaffMember {
+    Developer(String name, double baseSalary) { super(name, baseSalary); }
+    @Override String roleName() { return "Developer"; }
+    @Override double calculateBonus() { return baseSalary * 0.15; }
+}
+
+class Manager extends StaffMember {
+    Manager(String name, double baseSalary) { super(name, baseSalary); }
+    @Override String roleName() { return "Manager"; }
+    @Override double calculateBonus() { return baseSalary * 0.20; }
+}
+
+class HR extends StaffMember {
+    HR(String name, double baseSalary) { super(name, baseSalary); }
+    @Override String roleName() { return "HR"; }
+    @Override double calculateBonus() { return baseSalary * 0.10; }
+}
+
+public class OopEmployeeApp {
+    public static void main(String[] args) {
+        StaffMember[] team = {
+            new Developer("Aanya", 60000),
+            new Manager("Rohan", 85000),
+            new HR("Meera", 50000)
+        };
+        for (StaffMember emp : team) {
+            System.out.println(emp.name + " [" + emp.roleName() + "] -> Total Pay: Rs." + emp.totalPay());
+        }
+    }
+}`,
+    solutionExplanation:
+      'Applies all four OOP pillars together—abstraction, inheritance, encapsulation, and polymorphic dynamic method dispatch.',
+  },
+  {
+    id: 'assign-ind-collections',
+    courseSlug: 'core-java',
+    relatedTopicIds: ['core-java-24', 'core-java-25', 'core-java-32', 'core-java-33', 'core-java-37'],
+    title: 'Assignment 17: Employee Salary Filter, Duplicate Removal & Product Sort',
+    difficulty: 'MEDIUM',
+    estimatedMinutes: 30,
+    problemStatement:
+      'Given employee records and duplicate department tags, remove duplicates with LinkedHashSet, filter employees earning >= 60,000 via Stream API, and sort products by price.',
+    sampleInput: 'Departments = ["Eng", "HR", "Eng", "QA"]',
+    expectedOutput: `Unique Departments: [Eng, HR, QA]
+High Earners: [Rohan (85000), Aanya (72000)]`,
+    stepByStepPlan: [
+      'Wrap the tag list inside new LinkedHashSet<>(...) to preserve order while removing duplicates.',
+      'Use .stream().filter(e -> e.salary() >= 60000).sorted(...).toList() for employee filtering.',
+    ],
+    codeLanguage: 'java',
+    solutionCode: `import java.util.*;
+
+public class CollectionsAndStreamsLab {
+    record Emp(String name, String dept, int salary) {}
+
+    public static void main(String[] args) {
+        List<String> rawDepts = List.of("Eng", "HR", "Eng", "QA");
+        Set<String> uniqueDepts = new LinkedHashSet<>(rawDepts);
+        System.out.println("Unique Departments: " + uniqueDepts);
+
+        List<Emp> staff = List.of(
+                new Emp("Aanya", "Eng", 72000),
+                new Emp("Kiran", "QA", 48000),
+                new Emp("Rohan", "Eng", 85000)
+        );
+        List<String> highEarners = staff.stream()
+                .filter(e -> e.salary() >= 60000)
+                .sorted((a, b) -> Integer.compare(b.salary(), a.salary()))
+                .map(e -> e.name() + " (" + e.salary() + ")")
+                .toList();
+        System.out.println("High Earners: " + highEarners);
+    }
+}`,
+    solutionExplanation:
+      'Demonstrates real-world deduplication with LinkedHashSet and declarative filtering + sorting using Java Streams.',
+  },
+  {
+    id: 'assign-ind-sql-empdb',
+    courseSlug: 'sql',
+    relatedTopicIds: ['sql-5', 'sql-10', 'sql-12', 'sql-14', 'sql-16'],
+    title: 'Assignment 18: Employee Management Database & 30 Industry SQL Queries (Phase 4)',
+    difficulty: 'HARD',
+    estimatedMinutes: 45,
+    problemStatement:
+      'Design a 5-table Employee Management Database (Department, Designation, Employee, Salary, Attendance) with foreign keys and run analytical JOIN, GROUP BY, and Subquery reports.',
+    sampleInput: 'Tables: department, designation, employee, salary, attendance',
+    expectedOutput: `Department payroll totals, 2nd highest salary, attendance summary, and employee master joins executed cleanly.`,
+    stepByStepPlan: [
+      'Create parent lookup tables first (department, designation) before employee, salary, and attendance.',
+      'Enforce FOREIGN KEY constraints linking employee.dept_id and salary.emp_id.',
+      'Practice SELECT, WHERE, LIKE, BETWEEN, GROUP BY, HAVING, INNER/LEFT JOIN, Subqueries, and Window Functions.',
+    ],
+    codeLanguage: 'sql',
+    solutionCode: `CREATE TABLE department (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  name VARCHAR(80) NOT NULL UNIQUE
+);
+
+CREATE TABLE designation (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  title VARCHAR(80) NOT NULL UNIQUE
+);
+
+CREATE TABLE employee (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  full_name VARCHAR(120) NOT NULL,
+  email VARCHAR(160) NOT NULL UNIQUE,
+  dept_id BIGINT NOT NULL,
+  designation_id BIGINT NOT NULL,
+  FOREIGN KEY (dept_id) REFERENCES department(id),
+  FOREIGN KEY (designation_id) REFERENCES designation(id)
+);
+
+CREATE TABLE salary (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  emp_id BIGINT NOT NULL,
+  net_amount DECIMAL(10,2) NOT NULL,
+  pay_month CHAR(7) NOT NULL,
+  FOREIGN KEY (emp_id) REFERENCES employee(id)
+);
+
+-- Query Examples (from the 30-query lab pack):
+-- 1. Department-wise headcount & average salary
+SELECT d.name AS department, COUNT(e.id) AS headcount, ROUND(AVG(s.net_amount), 2) AS avg_pay
+FROM department d
+LEFT JOIN employee e ON e.dept_id = d.id
+LEFT JOIN salary s ON s.emp_id = e.id
+GROUP BY d.id, d.name
+ORDER BY avg_pay DESC;
+
+-- 2. Employees earning above company average (Subquery)
+SELECT e.full_name, s.net_amount
+FROM employee e
+JOIN salary s ON s.emp_id = e.id
+WHERE s.net_amount > (SELECT AVG(net_amount) FROM salary);`,
+    solutionExplanation:
+      'Normalizes Employee, Department, Designation, Salary, and Attendance into 5 clean relational tables ready for Spring Data JPA.',
+  },
+  {
+    id: 'assign-ind-jdbc-console',
+    courseSlug: 'advanced-java',
+    relatedTopicIds: ['advanced-java-4', 'advanced-java-5', 'advanced-java-31'],
+    title: 'Assignment 19: Console Employee Management System (JDBC + Batch + Tx)',
+    difficulty: 'HARD',
+    estimatedMinutes: 45,
+    problemStatement:
+      'Build a JDBC DAO class that inserts multiple employees inside a batch transaction (setAutoCommit(false)) and queries department employees with PreparedStatement.',
+    sampleInput: 'Department = "Engineering", Bulk Import = 2 Employees',
+    expectedOutput: 'Inserted 2 employees atomically | Listed Engineering employees via ResultSet',
+    stepByStepPlan: [
+      'Open Connection via DriverManager or HikariDataSource inside try-with-resources.',
+      'Set con.setAutoCommit(false), batch insert with addBatch()/executeBatch(), then con.commit().',
+      'Call con.rollback() inside catch(SQLException) to protect partial writes.',
+    ],
+    codeLanguage: 'java',
+    solutionCode: `import java.sql.*;
+import java.util.List;
+
+public class EmployeeJdbcDao {
+    public void bulkRegister(Connection con, List<String[]> rows) throws SQLException {
+        String sql = "INSERT INTO employee(full_name, email, dept_id) VALUES (?, ?, ?)";
+        con.setAutoCommit(false);
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
+            for (String[] row : rows) {
+                ps.setString(1, row[0]);
+                ps.setString(2, row[1]);
+                ps.setLong(3, Long.parseLong(row[2]));
+                ps.addBatch();
+            }
+            ps.executeBatch();
+            con.commit();
+            System.out.println("Committed " + rows.size() + " employee records.");
+        } catch (SQLException ex) {
+            con.rollback();
+            throw ex;
+        }
+    }
+}`,
+    solutionExplanation:
+      'Combines parameterized PreparedStatements, batch processing, and atomic rollback protection — the Phase 5 console capstone.',
+  }
 ];

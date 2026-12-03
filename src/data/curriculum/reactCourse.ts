@@ -429,6 +429,121 @@ export function QuizSubmitButton({ quizId, answers }: { quizId: string; answers:
     interviewQ: 'Why must quiz scores and XP always be computed on the Spring Boot + MySQL server?',
     interviewA: 'Browser requests can be forged via DevTools or cURL; authoritative grading on the server prevents score tampering.',
     exercise: 'Trace a complete Quiz submission from React button click to MySQL INSERT and UI update.'
+  },
+  {
+    title: 'HTML5, CSS3 and Semantic Forms',
+    moduleTitle: 'Web Development Fundamentals',
+    difficulty: 'BEGINNER',
+    intro: 'Every web frontend starts with semantic HTML5 structure, accessible form controls, and modern CSS3 Flexbox/Grid layouts.',
+    beginner: 'Use semantic tags (<header>, <main>, <form>, <label for="...">), native required/type="email" validation, and CSS Flexbox.',
+    theory: 'Semantic HTML improves accessibility (screen readers), keyboard tab navigation, and SEO while built-in constraint attributes validate emails, min/max numbers, and required fields before JavaScript even submits.',
+    syntax: '<form id="empForm"><label for="email">Email</label><input id="email" type="email" required /></form>',
+    code: `import { useState } from 'react';
+
+export function SemanticEmployeeForm() {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  return (
+    <form className="space-y-3" onSubmit={(e) => e.preventDefault()}>
+      <label className="block text-sm">Full Name
+        <input value={name} onChange={e => setName(e.target.value)} required className="block border p-2" />
+      </label>
+      <label className="block text-sm">Work Email
+        <input type="email" value={email} onChange={e => setEmail(e.target.value)} required className="block border p-2" />
+      </label>
+      <button type="submit">Save Employee</button>
+    </form>
+  );
+}`,
+    output: 'Semantic HTML5 form validates empty fields and invalid email formats automatically.',
+    mistake: 'Using clickable <div> elements instead of <button type="submit"> or omitting <label> associations.',
+    interviewQ: 'What is the CSS Box Model?',
+    interviewA: 'Every HTML element is rendered as Content -> Padding -> Border -> Margin, controlled cleanly via box-sizing: border-box.',
+    exercise: 'Build a responsive 2-column employee registration card using CSS Grid/Flexbox.'
+  },
+  {
+    title: 'JavaScript ES6+, DOM and JSON',
+    moduleTitle: 'Web Development Fundamentals',
+    difficulty: 'BEGINNER',
+    intro: 'JavaScript powers browser interactivity through DOM manipulation, ES6+ async/await, array methods, and JSON serialization.',
+    beginner: 'Use const/let, arrow functions, JSON.stringify() to send objects to Java APIs, and JSON.parse() to read responses.',
+    theory: 'DOM APIs (document.querySelector, addEventListener) update the live browser page without full reloads. JSON (JavaScript Object Notation) is the lightweight key-value text format shared between JavaScript frontends and Spring Boot Jackson backends.',
+    syntax: 'const jsonBody = JSON.stringify({ fullName, department });\nconst parsed = JSON.parse(rawText);',
+    code: `import { useState } from 'react';
+
+export function JsonPayloadPreview() {
+  const [emp] = useState({ empCode: 'EMP-101', fullName: 'Aarav', salary: 55000 });
+  const serialized = JSON.stringify(emp, null, 2);
+  return <pre>{serialized}</pre>;
+}`,
+    output: '{\n  "empCode": "EMP-101",\n  "fullName": "Aarav",\n  "salary": 55000\n}',
+    mistake: 'Mutating objects unintentionally or using var instead of const/let with block scope.',
+    interviewQ: 'What is event bubbling in the DOM?',
+    interviewA: 'An event triggered on a nested element propagates upward through parent elements unless stopped with event.stopPropagation().',
+    exercise: 'Validate a registration form in JS/TS and preview the serialized JSON payload before calling fetch().'
+  },
+  {
+    title: 'HTTP, HTTPS and Client-Server REST',
+    moduleTitle: 'Web Development Fundamentals',
+    difficulty: 'BEGINNER',
+    intro: 'Understanding HTTP verbs, TLS encryption (HTTPS), headers, and status codes unlocks debugging any frontend-to-backend issue.',
+    beginner: 'Browser sends Request (Method + URL + Headers + JSON Body) -> Server replies with Status Code (200/201/400/401/404/500) + JSON.',
+    theory: 'HTTP is stateless: every request carries what the server needs (such as Authorization: Bearer <jwt>). HTTPS wraps HTTP in TLS encryption. Status families: 2xx Success, 3xx Redirect, 4xx Client Error, 5xx Server Error.',
+    syntax: 'GET /api/employees -> 200 OK\nPOST /api/employees -> 201 Created\nInvalid DTO -> 400 Bad Request',
+    code: `export async function inspectRestCall() {
+  const res = await fetch('/api/employees', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Kavya', department: 'Backend' })
+  });
+  return { status: res.status, ok: res.ok };
+}`,
+    output: '{ "status": 201, "ok": true }',
+    mistake: 'Assuming fetch() rejects on HTTP 404 or 500 errors (fetch only rejects on network failure—always check if (!res.ok)!).',
+    interviewQ: 'What is the difference between 401 Unauthorized and 403 Forbidden?',
+    interviewA: '401 means missing/invalid authentication credentials; 403 means the server knows who you are, but your role lacks permission.',
+    exercise: 'Inspect Network tab headers, request payload, and status code in browser DevTools for a POST API call.'
+  },
+  {
+    title: 'Employee Registration Frontend Lab',
+    moduleTitle: 'Web Development Fundamentals',
+    difficulty: 'INTERMEDIATE',
+    intro: 'Combine HTML5 forms, client-side validation, JSON fetch/Axios submission, and instant error/success feedback in one practical.',
+    beginner: 'Validate name, email, department, and positive salary on the client, disable the button while submitting, and show server feedback.',
+    theory: 'Client-side validation delivers instant UX feedback without network delay, while Spring Boot @Valid re-validates on the server so forged curl/Postman requests can never bypass rules.',
+    syntax: 'Client Validate -> Disable Submit -> POST /api/employees -> Render Success/Error',
+    code: `import { FormEvent, useState } from 'react';
+
+export function EmployeeRegistrationLab() {
+  const [name, setName] = useState('');
+  const [dept, setDept] = useState('Engineering');
+  const [status, setStatus] = useState('');
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (name.trim().length < 2) {
+      setStatus('Please enter a valid employee name.');
+      return;
+    }
+    setStatus(\`Registered \${name.trim()} in \${dept}!\`);
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-3">
+      <input value={name} onChange={e => setName(e.target.value)} placeholder="Employee Name" />
+      <select value={dept} onChange={e => setDept(e.target.value)}>
+        <option>Engineering</option><option>HR</option><option>Finance</option>
+      </select>
+      <button type="submit">Register Employee</button>
+      {status && <p>{status}</p>}
+    </form>
+  );
+}`,
+    output: 'Registered Aarav Sharma in Engineering!',
+    mistake: 'Relying solely on frontend validation without matching @Valid rules in the Spring Boot backend.',
+    interviewQ: 'Why do we validate forms on BOTH frontend and backend?',
+    interviewA: 'Frontend validation improves user experience immediately; backend validation enforces security and data integrity against direct API calls.',
+    exercise: 'Connect EmployeeRegistrationLab to a POST /api/employees Spring Boot endpoint with loading state.'
   }
 ];
 

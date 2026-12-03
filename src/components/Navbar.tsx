@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, Menu, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { COURSES } from '../data/curriculum';
+import { PROGRAMMING_ASSIGNMENTS } from '../data/curriculum/practicePrograms';
 
 export function Navbar() {
   const { user, isAdmin, logout } = useAuth();
@@ -44,41 +46,30 @@ export function Navbar() {
 
             {learnOpen && (
               <div className="absolute left-0 top-full w-72 rounded-xl border border-white/10 bg-[#0D111A] p-2 shadow-2xl">
-                <Link
-                  to="/learn/core-java"
-                  onClick={() => setLearnOpen(false)}
-                  className="block rounded-lg px-3 py-2 text-sm text-slate-200 hover:bg-white/5 hover:text-white"
-                >
-                  Core Java <span className="text-xs text-slate-400">· 35 Topics</span>
-                </Link>
-                <Link
-                  to="/learn/advanced-java"
-                  onClick={() => setLearnOpen(false)}
-                  className="block rounded-lg px-3 py-2 text-sm text-slate-200 hover:bg-white/5 hover:text-white"
-                >
-                  Advanced Java <span className="text-xs text-slate-400">· 30 Topics</span>
-                </Link>
-                <Link
-                  to="/learn/sql"
-                  onClick={() => setLearnOpen(false)}
-                  className="block rounded-lg px-3 py-2 text-sm text-slate-200 hover:bg-white/5 hover:text-white"
-                >
-                  SQL &amp; MySQL <span className="text-xs text-slate-400">· 24 Topics</span>
-                </Link>
-                <Link
-                  to="/learn/react-js"
-                  onClick={() => setLearnOpen(false)}
-                  className="block rounded-lg px-3 py-2 text-sm text-slate-200 hover:bg-white/5 hover:text-white"
-                >
-                  React JS <span className="text-xs text-slate-400">· 24 Topics</span>
-                </Link>
+                {COURSES.map((c) => (
+                  <Link
+                    key={c.slug}
+                    to={`/learn/${c.slug}`}
+                    onClick={() => setLearnOpen(false)}
+                    className="block rounded-lg px-3 py-2 text-sm text-slate-200 hover:bg-white/5 hover:text-white"
+                  >
+                    {c.title} <span className="text-xs text-slate-400">· {c.totalTopics} Topics</span>
+                  </Link>
+                ))}
                 <div className="my-1.5 border-t border-white/10" />
+                <Link
+                  to="/learn?tab=internship"
+                  onClick={() => setLearnOpen(false)}
+                  className="block rounded-lg px-3 py-2 text-sm text-amber-300 hover:bg-white/5 hover:text-white"
+                >
+                  12-Week Internship <span className="text-xs text-slate-400">· 10 Phases</span>
+                </Link>
                 <Link
                   to="/learn?tab=assignments"
                   onClick={() => setLearnOpen(false)}
                   className="block rounded-lg px-3 py-2 text-sm text-cyan-300 hover:bg-white/5 hover:text-white"
                 >
-                  Programming Assignments <span className="text-xs text-slate-400">· 11 Tasks</span>
+                  Programming Assignments <span className="text-xs text-slate-400">· {PROGRAMMING_ASSIGNMENTS.length} Tasks</span>
                 </Link>
                 <Link
                   to="/learn?tab=programs"
@@ -192,6 +183,7 @@ export function Navbar() {
           {[
             { to: '/', label: 'Home' },
             { to: '/learn', label: 'Syllabus & Notes' },
+            { to: '/learn?tab=internship', label: '12-Week Internship (10 Phases)' },
             { to: '/learn?tab=assignments', label: 'Programming Assignments' },
             { to: '/learn?tab=programs', label: 'Logic Programs (Even/Odd, Fibonacci)' },
             { to: '/learn?tab=patterns', label: 'Pattern Programming Lab' },

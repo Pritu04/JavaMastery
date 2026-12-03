@@ -28,8 +28,9 @@ import { CourseSlug, TopicItem } from '../types/domain';
 import { useAuth } from '../context/AuthContext';
 import { CodeBlock } from '../components/CodeBlock';
 import { CodePlaygroundWindow } from '../components/CodePlaygroundWindow';
+import { InternshipRoadmapView } from '../components/InternshipRoadmapView';
 
-type LearnTab = 'syllabus' | 'assignments' | 'programs' | 'patterns';
+type LearnTab = 'syllabus' | 'internship' | 'assignments' | 'programs' | 'patterns';
 
 const ASSIGNMENTS_STORAGE_KEY = 'jm_completed_assignments';
 
@@ -106,7 +107,9 @@ export function LearnHubPage() {
 
   const rawTab = searchParams.get('tab');
   const activeTab: LearnTab =
-    rawTab === 'assignments' || rawTab === 'programs' || rawTab === 'patterns' ? rawTab : 'syllabus';
+    rawTab === 'internship' || rawTab === 'assignments' || rawTab === 'programs' || rawTab === 'patterns'
+      ? rawTab
+      : 'syllabus';
 
   const activeCourse: CourseSlug | 'all' =
     courseSlug === 'core-java' || courseSlug === 'advanced-java' || courseSlug === 'sql' || courseSlug === 'react-js'
@@ -260,7 +263,9 @@ export function LearnHubPage() {
           {LOGIC_PROGRAMS.length + PATTERN_PROGRAMS.length} Coding Programs
         </p>
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight">
-          {activeTab === 'assignments'
+          {activeTab === 'internship'
+            ? '12-Week Industry Java Full Stack Internship'
+            : activeTab === 'assignments'
             ? 'Hands-On Programming Assignments'
             : activeTab === 'programs'
             ? 'Essential Java Logic Programs'
@@ -271,7 +276,9 @@ export function LearnHubPage() {
             : 'Syllabus, Easy Notes & Live Java Runner'}
         </h1>
         <p className="mt-2 text-sm sm:text-base text-slate-300 max-w-3xl">
-          {activeTab === 'assignments'
+          {activeTab === 'internship'
+            ? 'Beginner-to-job-ready 10-phase roadmap covering Java, OOP, Collections, SQL, JDBC, Web, Spring Boot, JPA, DevOps tools, and Capstone delivery.'
+            : activeTab === 'assignments'
             ? 'Write, run, and test real coding exercises across Core Java, Spring Boot, MySQL, and React JS—or export straight to IntelliJ IDEA.'
             : activeTab === 'programs'
             ? 'Run and experiment with Even/Odd, Fibonacci Series, Prime Check, Palindrome, Armstrong, and Sorting directly in your browser or IntelliJ IDEA.'
@@ -296,6 +303,19 @@ export function LearnHubPage() {
         >
           <BookOpen className="h-4 w-4" />
           <span>Syllabus &amp; Easy Notes ({ALL_TOPICS.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => switchTab('internship')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            activeTab === 'internship'
+              ? 'bg-lime-400 text-slate-950'
+              : 'border border-slate-800 bg-[#0B1120] text-slate-200 hover:border-slate-600'
+          }`}
+        >
+          <Layers className="h-4 w-4" />
+          <span>12-Week Internship (10 Phases)</span>
         </button>
 
         <button
@@ -337,6 +357,8 @@ export function LearnHubPage() {
           <span>Pattern Programming ({PATTERN_PROGRAMS.length})</span>
         </button>
       </div>
+
+      {activeTab === 'internship' && <InternshipRoadmapView />}
 
       {/* TAB 1: SYLLABUS & NOTES + LIVE RUNNER & INTELLIJ WORKSPACE */}
       {activeTab === 'syllabus' && (

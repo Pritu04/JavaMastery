@@ -1125,6 +1125,97 @@ public class DateTimeDemo {
       { question: 'Difference between Period and Duration?', answer: 'Period measures date-based amounts (years, months, days); Duration measures time-based amounts (seconds, nanoseconds).' }
     ],
     exercises: ['Compute the number of days remaining until a scheduled hackathon date using ChronoUnit.DAYS.between().']
+  },
+  {
+    title: 'Static and Final Keywords',
+    moduleTitle: 'Object-Oriented Programming',
+    difficulty: 'BEGINNER',
+    intro: 'static binds members to the class itself rather than individual objects, while final enforces immutability on constants, methods, and classes.',
+    beginner: 'Use static for shared counters or utility methods, and final for constants like MAX_RETRIES = 3 or unmodifiable references.',
+    theory: 'Static fields allocate once in JVM memory and are shared across all instances. Static blocks execute once when the class loads. A final variable cannot be reassigned, a final method cannot be overridden, and a final class (like String) cannot be subclassed.',
+    realWorld: 'Configuration constants (public static final double PF_RATE = 0.12) and Spring utility helpers depend on static and final.',
+    syntax: 'public static final double TAX_RATE = 0.18;\npublic static int nextId() { return ++counter; }',
+    code: `class EmployeeIdGenerator {
+    public static final String COMPANY_CODE = "JM";
+    private static int sequence = 100;
+    private final String empId;
+
+    EmployeeIdGenerator() {
+        sequence++;
+        this.empId = COMPANY_CODE + "-" + sequence;
+    }
+
+    public String getEmpId() { return empId; }
+
+    public static int totalIssued() { return sequence - 100; }
+
+    public static void main(String[] args) {
+        EmployeeIdGenerator e1 = new EmployeeIdGenerator();
+        EmployeeIdGenerator e2 = new EmployeeIdGenerator();
+        System.out.println("First ID: " + e1.getEmpId());
+        System.out.println("Second ID: " + e2.getEmpId());
+        System.out.println("Total Issued: " + EmployeeIdGenerator.totalIssued());
+    }
+}`,
+    output: 'First ID: JM-101\nSecond ID: JM-102\nTotal Issued: 2',
+    lines: [
+      { line: 'public static final String COMPANY_CODE = "JM";', meaning: 'Shared compile-time constant across all employee instances.' },
+      { line: 'private static int sequence = 100;', meaning: 'Single shared counter incremented every time a new object is created.' },
+      { line: 'private final String empId;', meaning: 'Assigned once in the constructor and locked permanently for that employee.' }
+    ],
+    mistakes: ['Trying to access instance fields (this.empId) directly inside a static method.', 'Assuming final on a List prevents adding elements (final locks the reference, not internal mutability).'],
+    interview: [
+      { question: 'What is the difference between final, finally, and finalize()?', answer: 'final restricts modification (variable/method/class); finally is a try-catch cleanup block; finalize() is a deprecated pre-GC hook removed in modern Java.' }
+    ],
+    exercises: ['Create an AppConfig class with static final constants and a static counter tracking active sessions.']
+  },
+  {
+    title: 'Iterator, Comparable and Comparator',
+    moduleTitle: 'Collections & Generics',
+    difficulty: 'INTERMEDIATE',
+    intro: 'Iterator traverses collections safely during removal, while Comparable and Comparator define natural and custom sorting orders.',
+    beginner: 'Implement Comparable<T> inside a class for its default sort order, and pass Comparator lambdas to sort by salary, name, or rating.',
+    theory: 'Modifying an ArrayList inside a standard for-each loop triggers ConcurrentModificationException; Iterator.remove() and removeIf() update internal modification counters safely. Comparable<T> uses compareTo(other), whereas Comparator<T> uses compare(a, b) for multi-criteria sorting.',
+    realWorld: 'Sorting products by price low-to-high vs rating high-to-low on an E-Commerce storefront or ranking Arena players.',
+    syntax: 'list.sort(Comparator.comparing(Employee::salary).reversed());\nIterator<String> it = list.iterator();',
+    code: `import java.util.*;
+
+public class SortingAndIteratorDemo {
+    record Product(String name, double price, int stock) {}
+
+    public static void main(String[] args) {
+        List<Product> catalog = new ArrayList<>(List.of(
+                new Product("Mechanical Keyboard", 4200, 12),
+                new Product("USB-C Hub", 1499, 0),
+                new Product("4K Monitor", 22500, 5)
+        ));
+
+        // Safe removal using Iterator (avoids ConcurrentModificationException)
+        Iterator<Product> it = catalog.iterator();
+        while (it.hasNext()) {
+            if (it.next().stock() == 0) {
+                it.remove();
+            }
+        }
+
+        // Custom sorting with Comparator (price ascending)
+        catalog.sort((a, b) -> Double.compare(a.price(), b.price()));
+        for (Product p : catalog) {
+            System.out.println(p.name() + " - Rs." + p.price());
+        }
+    }
+}`,
+    output: 'Mechanical Keyboard - Rs.4200.0\n4K Monitor - Rs.22500.0',
+    lines: [
+      { line: 'Iterator<Product> it = catalog.iterator();', meaning: 'Obtains a cursor that supports safe removal mid-traversal.' },
+      { line: 'if (it.next().stock() == 0) it.remove();', meaning: 'Safely removes out-of-stock products without ConcurrentModificationException.' },
+      { line: 'catalog.sort((a, b) -> ...)', meaning: 'Applies a Comparator lambda to sort remaining products by price ascending.' }
+    ],
+    mistakes: ['Calling list.remove(item) inside an enhanced for-each loop.', 'Using subtraction (a.price - b.price) inside compare() instead of Integer.compare/Double.compare (causes integer overflow bugs).'],
+    interview: [
+      { question: 'Comparable vs Comparator?', answer: 'Comparable defines a single natural order inside the class itself (compareTo); Comparator is an external strategy allowing multiple independent sort orders.' }
+    ],
+    exercises: ['Sort an Employee list by department alphabetically, and break ties by salary descending.']
   }
 ];
 

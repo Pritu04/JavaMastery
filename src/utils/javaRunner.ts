@@ -1420,6 +1420,7 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
     }
     if (obj === '__Double') {
       if (name === 'parseDouble') return parseFloat(String(args[0]));
+      if (name === 'compare') return args[0] < args[1] ? -1 : args[0] > args[1] ? 1 : 0;
     }
     if (obj === '__Character') {
       if (name === 'toLowerCase') return String(args[0]).toLowerCase();
@@ -1559,6 +1560,27 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
         if (name === 'map') return obj.present ? { __type: 'Optional', present: true, value: args[0](obj.value) } : obj;
         if (name === 'filter') return obj.present && args[0](obj.value) ? obj : { __type: 'Optional', present: false, value: null };
       }
+      if (obj.__type === 'Iterator') {
+        if (name === 'hasNext') return obj.cursor < obj.items.length;
+        if (name === 'next') {
+          obj.lastIndex = obj.cursor;
+          return obj.items[obj.cursor++];
+        }
+        if (name === 'remove') {
+          if (obj.lastIndex >= 0 && obj.lastIndex < obj.items.length) {
+            const removed = obj.items[obj.lastIndex];
+            if (Array.isArray(obj.backing)) {
+              obj.backing.splice(obj.lastIndex, 1);
+            } else if (obj.backing instanceof Set) {
+              obj.backing.delete(removed);
+            }
+            obj.items.splice(obj.lastIndex, 1);
+            if (obj.lastIndex < obj.cursor) obj.cursor--;
+            obj.lastIndex = -1;
+          }
+          return undefined;
+        }
+      }
       if (obj.__type === 'Stream') {
         if (typeof obj[name] === 'function') return obj[name](...args);
       }
@@ -1568,6 +1590,9 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
       if (Array.isArray(obj)) {
         if (name === 'size') return obj.length;
         if (name === 'isEmpty') return obj.length === 0;
+        if (name === 'iterator') {
+          return { __type: 'Iterator', backing: obj, items: [...obj], cursor: 0, lastIndex: -1 };
+        }
         if (name === 'add') {
           if (args.length === 2) obj.splice(args[0], 0, args[1]);
           else obj.push(args[0]);
@@ -1595,6 +1620,9 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
         if (name === 'add') return !obj.has(args[0]) && (obj.add(args[0]), true);
         if (name === 'contains') return obj.has(args[0]);
         if (name === 'size') return obj.size;
+        if (name === 'iterator') {
+          return { __type: 'Iterator', backing: obj, items: Array.from(obj), cursor: 0, lastIndex: -1 };
+        }
         if (name === 'remove') return obj.delete(args[0]);
         if (name === 'stream') return makeStream(Array.from(obj));
       }

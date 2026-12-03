@@ -783,6 +783,200 @@ public class ArenaProfileClient {
     interviewQ: 'What is a Circuit Breaker in microservices?',
     interviewA: 'A resilience pattern (e.g., Resilience4j) that stops cascading failures by failing fast when a downstream service becomes unhealthy.',
     exercise: 'Split JavaMastery into 4 logical bounded contexts and list each service’s owned MySQL tables.'
+  },
+  {
+    title: 'JDBC Transactions and Batch Processing',
+    moduleTitle: 'Database Connectivity (JDBC)',
+    difficulty: 'ADVANCED',
+    intro: 'Production JDBC systems group multi-row inserts into batches and wrap financial or multi-table writes in explicit transactions.',
+    beginner: 'Disable auto-commit with con.setAutoCommit(false), run executeBatch(), and call con.commit() or con.rollback() cleanly.',
+    theory: 'By default JDBC auto-commits every SQL statement immediately. Calling setAutoCommit(false) opens an ACID transaction block so failed steps trigger con.rollback(). addBatch() + executeBatch() cut network round-trips dramatically for bulk payroll/attendance imports.',
+    realWorld: 'Importing 500 monthly salary records in a Console Employee Management System inside one atomic transaction.',
+    syntax: 'con.setAutoCommit(false);\nps.addBatch();\nps.executeBatch();\ncon.commit();',
+    code: `import java.sql.*;
+
+public class JdbcBatchTransaction {
+    public static void giveDepartmentRaise(Connection con, String dept, double pct) throws SQLException {
+        con.setAutoCommit(false);
+        String sql = "UPDATE employee SET salary = salary * ? WHERE department = ?";
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setDouble(1, 1 + (pct / 100.0));
+            ps.setString(2, dept);
+            ps.addBatch();
+            ps.executeBatch();
+            con.commit();
+            System.out.println("Committed batch raise for " + dept);
+        } catch (SQLException ex) {
+            con.rollback();
+            throw ex;
+        }
+    }
+}`,
+    output: 'Committed batch raise for Engineering',
+    mistake: 'Leaving autoCommit=true during multi-table payroll updates or forgetting con.rollback() inside catch.',
+    interviewQ: 'Why does addBatch() + executeBatch() outperform executing 1,000 individual INSERT calls?',
+    interviewA: 'Batching sends grouped statements over the wire in fewer TCP round-trips, cutting network and commit overhead by 10x+.',
+    exercise: 'Write a JDBC batch loader inserting 5 Employee rows inside a single commit block.'
+  },
+  {
+    title: 'DTOs, Bean Validation and Exception Handling',
+    moduleTitle: 'Spring & Spring Boot',
+    difficulty: 'INTERMEDIATE',
+    intro: 'Clean Spring Boot APIs decouple database Entities from request/response DTOs, enforce Jakarta Validation, and centralize error JSON.',
+    beginner: 'Annotate DTO fields with @NotBlank, @Email, @Positive, accept @Valid @RequestBody, and handle failures in @RestControllerAdvice.',
+    theory: 'Returning JPA entities directly risks Infinite JSON Recursion and leaking passwordHash columns. Mapping inputs/outputs via Java Record DTOs + MethodArgumentNotValidException handlers guarantees safe, predictable 400 Bad Request field errors.',
+    realWorld: 'Validating Employee registration payloads (@Email, @Min(15000) salary) before touching the MySQL database.',
+    syntax: '@RestControllerAdvice\npublic class GlobalExceptionHandler { @ExceptionHandler(MethodArgumentNotValidException.class) ... }',
+    code: `import jakarta.validation.constraints.*;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+
+record EmployeeCreateRequest(
+    @NotBlank(message = "Name is required") String fullName,
+    @Email(message = "Valid email required") String email,
+    @Positive(message = "Salary must be positive") double salary
+) {}
+
+@RestControllerAdvice
+public class ApiExceptionHandler {
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<String> handleBadInput(IllegalArgumentException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ex.getMessage());
+    }
+}`,
+    output: 'Invalid salary -> HTTP 400 Bad Request { "error": "Salary must be positive" }',
+    mistake: 'Forgetting @Valid before @RequestBody in the controller method (causes validation annotations on DTOs to be ignored silently).',
+    interviewQ: 'Why separate Entity classes from DTOs in Spring Boot?',
+    interviewA: 'Entities model database tables and lazy relationships, while DTOs define stable, minimal API contracts without exposing sensitive columns.',
+    exercise: 'Create an EmployeeDto response record hiding passwordHash and returning formatted departmentName.'
+  },
+  {
+    title: 'JPA Relationships and Pagination',
+    moduleTitle: 'Enterprise Patterns & ORM',
+    difficulty: 'ADVANCED',
+    intro: 'Spring Data JPA models relational foreign keys cleanly with @OneToOne, @OneToMany, @ManyToOne, and @ManyToMany alongside Pageable.',
+    beginner: 'Use @ManyToOne(fetch = FetchType.LAZY) on child entities like Employee -> Department, and pass PageRequest.of(page, size) to queries.',
+    theory: 'Improper FetchType.EAGER relationships cause N+1 query storms in Hibernate. Combining FetchType.LAZY with JOIN FETCH JPQL queries and Spring Page<T> delivers paginated REST endpoints with exact totalPages metadata.',
+    realWorld: 'Paginating Employees by Department in the Employee Management System and Orders/Products in E-Commerce.',
+    syntax: '@ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "department_id")\nprivate Department department;',
+    code: `import jakarta.persistence.*;
+import org.springframework.data.domain.*;
+
+@Entity
+class EmployeeEntity {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    private String fullName;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "department_id", nullable = false)
+    private DepartmentEntity department;
+}
+
+@Entity
+class DepartmentEntity {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    private String name;
+}`,
+    output: 'GET /api/employees?page=0&size=10&sort=fullName,asc -> 200 OK Page<EmployeeDto>',
+    mistake: 'Using FetchType.EAGER on @OneToMany collections or triggering StackOverflowError in bidirectional toString()/JSON serialization.',
+    interviewQ: 'What is the N+1 query problem in Hibernate and how do you solve it?',
+    interviewA: 'Loading N parent entities triggers N extra SELECTs for lazy children; fix it using JPQL JOIN FETCH or @EntityGraph.',
+    exercise: 'Model @OneToMany between Department and Employee and expose a paginated search endpoint.'
+  },
+  {
+    title: 'Git, GitHub and Apache Maven',
+    moduleTitle: 'Industry Engineering & DevOps',
+    difficulty: 'BEGINNER',
+    intro: 'Every professional Java team collaborates via Git feature branches, GitHub Pull Requests, and Apache Maven reproducible builds.',
+    beginner: 'Create a feature branch per task (git checkout -b feat/employee-crud), run mvn clean test, and push clean commits to GitHub.',
+    theory: 'Maven standardizes directory structure (src/main/java, src/test/java), resolves transitive JARs from pom.xml, and builds fat JARs via mvn package. Git branches isolate in-progress API changes until reviewed and merged into main.',
+    realWorld: 'Shipping internship deliverables as a clean GitHub repository with .gitignore (never committing target/ or .env secrets).',
+    syntax: 'git checkout -b feat/payroll-api\nmvn clean test\ngit add . && git commit -m "Add payroll REST endpoints"',
+    code: `<!-- pom.xml build lifecycle commands -->
+<!-- 1. Compile & run JUnit tests:  mvn clean test -->
+<!-- 2. Package runnable JAR:      mvn clean package -DskipTests -->
+<!-- 3. Git workflow: -->
+<!--    git status -> git add src/ -> git commit -m "feat: employee API" -> git push origin feat/employee-api -->`,
+    output: '[INFO] BUILD SUCCESS | Total time: 3.4s | Committed to origin/feat/employee-api',
+    mistake: 'Committing target/, node_modules/, .idea/ workspace caches, or DB passwords into GitHub.',
+    interviewQ: 'What is the difference between git merge and git rebase?',
+    interviewA: 'git merge preserves branching history with a merge commit; git rebase replays commits linearly on top of the target branch.',
+    exercise: 'Initialize a Git repo with a proper Java .gitignore, create a feature branch, and merge via Pull Request.'
+  },
+  {
+    title: 'Postman, Swagger OpenAPI and Logging',
+    moduleTitle: 'Industry Engineering & DevOps',
+    difficulty: 'INTERMEDIATE',
+    intro: 'Industry backend engineers verify every endpoint in Postman, publish interactive Swagger docs, and trace runtime bugs via SLF4J logs.',
+    beginner: 'Replace System.out.println in Spring Boot with SLF4J Logger, export Postman collections, and visit /swagger-ui.html.',
+    theory: 'Adding springdoc-openapi-starter-webmvc-ui auto-generates live OpenAPI 3 documentation from your controllers. Structured SLF4J + Logback logs support log levels (DEBUG, INFO, WARN, ERROR) and request correlation without blocking stdout.',
+    realWorld: 'Submitting a complete Postman API collection alongside your Week 12 Capstone demonstration.',
+    syntax: 'private static final Logger log = LoggerFactory.getLogger(EmployeeService.class);\nlog.info("Created employee id={}", saved.getId());',
+    code: `import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+@Service
+public class AuditEmployeeService {
+    private static final Logger log = LoggerFactory.getLogger(AuditEmployeeService.class);
+
+    public void logCreation(Long id, String email) {
+        log.info("Employee registered successfully id={} email={}", id, email);
+    }
+}`,
+    output: '2026-12-02 10:15:04 INFO AuditEmployeeService : Employee registered successfully id=42 email=rohan@corp.dev',
+    mistake: 'Logging sensitive passwords or raw JWT tokens inside log.info() statements.',
+    interviewQ: 'Why use SLF4J parameterized logging ({}) instead of string concatenation (+)?',
+    interviewA: 'SLF4J skips building the formatted string entirely when that log level is disabled in production, saving CPU and Heap.',
+    exercise: 'Create a Postman collection covering Register, Login (saving JWT variable), Create, List, Update, and Delete.'
+  },
+  {
+    title: 'JUnit 5, Mockito and Docker Basics',
+    moduleTitle: 'Industry Engineering & DevOps',
+    difficulty: 'ADVANCED',
+    intro: 'Automated unit tests with JUnit 5 + Mockito verify business rules in milliseconds, while Docker packages your JAR consistently everywhere.',
+    beginner: 'Mock repositories with @Mock and inject into @InjectMocks services so tests run fast without needing a live MySQL instance.',
+    theory: 'Follow the AAA pattern (Arrange, Act, Assert) in JUnit 5 (@Test, Assertions.assertEquals, assertThrows). Multi-stage Dockerfiles compile Maven artifacts in stage 1 and ship a slim eclipse-temurin:21-jre image in stage 2.',
+    realWorld: 'Running automated tests on every push before deploying containerized Spring Boot APIs to cloud environments.',
+    syntax: '@ExtendWith(MockitoExtension.class)\nwhen(repo.findById(1L)).thenReturn(Optional.of(emp));',
+    code: `import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class SalaryCalculatorTest {
+    @Test
+    void calculatesNetSalaryWithPfDeduction() {
+        double gross = 50_000;
+        double pf = 6_000;
+        assertEquals(44_000, gross - pf);
+    }
+}`,
+    output: 'Tests run: 1, Failures: 0, Errors: 0 — BUILD SUCCESS',
+    mistake: 'Writing brittle unit tests that depend on local database state or real external APIs.',
+    interviewQ: 'What is the difference between @Mock and @MockBean?',
+    interviewA: '@Mock is pure Mockito (fast, no Spring context); @MockBean replaces a bean inside a Spring Boot integration test context.',
+    exercise: 'Write JUnit 5 tests covering happy path and ResourceNotFoundException for your EmployeeService.'
+  },
+  {
+    title: 'SDLC, Agile Scrum and Debugging',
+    moduleTitle: 'Industry Engineering & DevOps',
+    difficulty: 'BEGINNER',
+    intro: 'Shipping software in industry teams requires Agile Scrum habits, stack trace reading, code reviews, and clear bug reporting.',
+    beginner: 'Read stack traces from the "Caused by:" root cause first, use IntelliJ breakpoints to inspect variables, and write clean PR descriptions.',
+    theory: 'Agile teams break projects into 1–2 week Sprints with Sprint Planning, 15-minute Daily Stand-ups (Yesterday / Today / Blockers), Peer Code Reviews checking edge cases and security, and Sprint Demos.',
+    realWorld: 'Presenting your Week 12 Final Project with clear architecture diagrams, reproducible bug fixes, and clean commit history.',
+    syntax: '// Debugging Order: Read Caused by -> Check Line Number -> Set Breakpoint -> Inspect Stack Variables',
+    code: `// Industry Debugging & Code Review Checklist:
+// 1. Read the deepest "Caused by:" line in the Java stack trace.
+// 2. Check NullPointerException line number & validate DTO inputs early.
+// 3. Step through service logic in IntelliJ Debugger (F8 Step Over / F7 Step Into).
+// 4. Verify SQL generated by Hibernate with spring.jpa.show-sql=true.`,
+    output: 'Root cause isolated -> Breakpoint verified -> Fix covered by JUnit regression test.',
+    mistake: 'Ignoring the bottom "Caused by:" section of a stack trace or changing code randomly without reproducing the bug first.',
+    interviewQ: 'How do you approach debugging an unknown 500 Internal Server Error in Spring Boot?',
+    interviewA: 'Reproduce with Postman/cURL, inspect the Caused by root exception and line number in server logs, attach an IntelliJ breakpoint, and verify SQL/input state.',
+    exercise: 'Document a sample bug report with Steps to Reproduce, Expected Result, Actual Stack Trace, and Root Fix.'
   }
 ];
 
