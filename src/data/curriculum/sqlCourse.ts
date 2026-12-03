@@ -1,4 +1,5 @@
 import { TopicItem } from '../../types/domain';
+import { buildCompleteCodeLineNotes } from '../../utils/detailedNotes';
 
 interface SqlSpec {
   title: string;
@@ -384,17 +385,7 @@ function toSlug(text: string): string {
 }
 
 function buildSqlLineNotes(spec: SqlSpec): { line: string; meaning: string }[] {
-  const lines = spec.code.split('\n').map((l) => l.trim()).filter(Boolean);
-  const notes: { line: string; meaning: string }[] = [
-    { line: lines[0] || spec.syntax.split('\n')[0], meaning: spec.beginner },
-  ];
-  if (lines[1]) {
-    notes.push({ line: lines[1], meaning: `Refines the columns, conditions, or bindings for ${spec.title}.` });
-  }
-  if (lines[2]) {
-    notes.push({ line: lines[2], meaning: 'Applies relational filtering, grouping, sorting, or constraints.' });
-  }
-  return notes;
+  return buildCompleteCodeLineNotes(spec.code, 'sql', spec.title);
 }
 
 export const SQL_TOPICS: TopicItem[] = SQL_SPECS.map((spec, idx) => ({

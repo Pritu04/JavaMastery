@@ -1,11 +1,13 @@
 import { KeyboardEvent, useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  Code2,
   Copy,
   Download,
   FolderArchive,
   Laptop,
   Play,
+  Repeat,
   RotateCcw,
   Terminal,
 } from 'lucide-react';
@@ -15,6 +17,8 @@ import {
   downloadSingleSourceFile,
   extractJavaClassName,
 } from '../utils/intellijExport';
+import { buildCompleteCodeLineNotes } from '../utils/detailedNotes';
+import { IterationTracePanel } from './IterationTracePanel';
 
 interface CodePlaygroundWindowProps {
   initialCode: string;
@@ -40,10 +44,12 @@ export function CodePlaygroundWindow({
   const [copied, setCopied] = useState(false);
   const [downloadMsg, setDownloadMsg] = useState('');
   const [runResult, setRunResult] = useState<RunResult | null>(null);
+  const [outputTab, setOutputTab] = useState<'console' | 'iterations' | 'lines'>('console');
 
   useEffect(() => {
     setCode(initialCode);
     setRunResult(null);
+    setOutputTab('console');
     setDownloadMsg('');
   }, [initialCode, title]);
 
@@ -52,6 +58,11 @@ export function CodePlaygroundWindow({
     if (language === 'sql') return 'query.sql';
     return 'Example.tsx';
   }, [code, language]);
+
+  const liveLineNotes = useMemo(
+    () => buildCompleteCodeLineNotes(code, language, title),
+    [code, language, title]
+  );
 
   const lineNumbers = useMemo(() => {
     const count = Math.max(1, code.split('\n').length);
@@ -63,9 +74,18 @@ export function CodePlaygroundWindow({
     setRunResult(res);
   };
 
+  const handleOpenIterations = () => {
+    if (!runResult && language === 'java') {
+      const res = runPracticeSnippet(code, language, stdinText, expectedOutput);
+      setRunResult(res);
+    }
+    setOutputTab('iterations');
+  };
+
   const handleReset = () => {
     setCode(initialCode);
     setRunResult(null);
+    setOutputTab('console');
   };
 
   const handleCopy = async () => {
@@ -286,55 +306,141 @@ export function CodePlaygroundWindow({
           />
         </div>
 
-        {/* Live Console Output */}
-        <div className="bg-[#080C18] p-4 flex flex-col justify-between">
+        {/* Live Console Output, Iteration Tracer & Line-by-Line Explanation */}
+        <div className="bg-[#080C18] p-4 flex flex-col justify-between gap-3">
           <div>
-            <div className="flex items-center justify-between gap-2 mb-2.5">
-              <span className="text-xs font-semibold text-emerald-400">
-                {runResult
-                  ? runResult.ok
-                    ? `Live Console Output · Ran in ${runResult.elapsedMs} ms`
-                    : 'Execution Notice'
-                  : expectedOutput
-                  ? 'Console Output (Click "Run Program" or press Ctrl+Enter)'
-                  : 'Console Output'}
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3 border-b border-slate-800/80 pb-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setOutputTab('console')}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    outputTab === 'console'
+                      ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                      : 'text-slate-400 hover:text-white border border-transparent'
+                  }`}
+                >
+                  <Terminal className="h-3.5 w-3.5" />
+                  <span>Console Output</span>
+                </button>
+
+                {language === 'java' && (
+                  <button
+                    type="button"
+                    onClick={handleOpenIterations}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      outputTab === 'iterations'
+                        ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'
+                        : 'text-slate-400 hover:text-white border border-transparent'
+                    }`}
+                  >
+                    <Repeat className="h-3.5 w-3.5" />
+                    <span>
+                      Iteration Trace
+                      {runResult?.iterationTraces && runResult.iterationTraces.length > 0
+                        ? ` (${runResult.iterationTraces.length})`
+                        : ''}
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setOutputTab('lines')}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    outputTab === 'lines'
+                      ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
+                      : 'text-slate-400 hover:text-white border border-transparent'
+                  }`}
+                >
+                  <Code2 className="h-3.5 w-3.5" />
+                  <span>Explain Every Line ({liveLineNotes.length})</span>
+                </button>
+              </div>
+
+              <span className="text-[11px] text-slate-500 font-mono">
+                {runResult?.ok ? `Ran in ${runResult.elapsedMs} ms` : 'Editable · Ctrl+Enter'}
               </span>
-              <span className="text-[11px] text-slate-500 font-mono">Editable · Ctrl+Enter</span>
             </div>
 
-            {runResult ? (
-              <div className="space-y-3">
-                {runResult.output && (
-                  <pre className="font-mono text-xs sm:text-sm text-slate-100 whitespace-pre-wrap leading-relaxed">
-                    {runResult.output}
-                  </pre>
-                )}
-                {runResult.error && (
-                  <div className="rounded-lg border border-rose-500/30 bg-rose-950/30 p-3 text-xs font-mono text-rose-200 whitespace-pre-wrap leading-relaxed">
-                    {runResult.error}
-                    {runResult.requiresExternalIde && (
-                      <div className="mt-2.5">
-                        <button
-                          type="button"
-                          onClick={handleDownloadIntelliJZip}
-                          className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 font-sans text-xs font-semibold text-white hover:bg-blue-500 cursor-pointer"
-                        >
-                          <FolderArchive className="h-3.5 w-3.5" />
-                          <span>Download IntelliJ + Maven Project (.zip)</span>
-                        </button>
+            {outputTab === 'console' && (
+              <>
+                {runResult ? (
+                  <div className="space-y-3">
+                    {runResult.output && (
+                      <pre className="font-mono text-xs sm:text-sm text-slate-100 whitespace-pre-wrap leading-relaxed">
+                        {runResult.output}
+                      </pre>
+                    )}
+                    {runResult.error && (
+                      <div className="rounded-lg border border-rose-500/30 bg-rose-950/30 p-3 text-xs font-mono text-rose-200 whitespace-pre-wrap leading-relaxed">
+                        {runResult.error}
+                        {runResult.requiresExternalIde && (
+                          <div className="mt-2.5">
+                            <button
+                              type="button"
+                              onClick={handleDownloadIntelliJZip}
+                              className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 font-sans text-xs font-semibold text-white hover:bg-blue-500 cursor-pointer"
+                            >
+                              <FolderArchive className="h-3.5 w-3.5" />
+                              <span>Download IntelliJ + Maven Project (.zip)</span>
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
+                ) : expectedOutput ? (
+                  <pre className="font-mono text-xs sm:text-sm text-slate-400 whitespace-pre-wrap leading-relaxed">
+                    {expectedOutput}
+                  </pre>
+                ) : (
+                  <p className="font-mono text-xs text-slate-500">
+                    Edit the code on the left and click Run Program to execute.
+                  </p>
+                )}
+              </>
+            )}
+
+            {outputTab === 'iterations' && language === 'java' && (
+              <div className="space-y-3">
+                {runResult?.iterationTraces && runResult.iterationTraces.length > 0 ? (
+                  <IterationTracePanel
+                    traces={runResult.iterationTraces}
+                    title="Live Loop Execution: How Every Iteration Worked"
+                    defaultOpenCount={3}
+                  />
+                ) : (
+                  <div className="rounded-lg border border-slate-800 bg-[#070B14] p-4 text-xs text-slate-300 space-y-1.5">
+                    <p className="font-semibold text-white">No loop iterations executed in this run.</p>
+                    <p className="text-slate-400">
+                      This program runs straight-line code without a <code className="text-cyan-300">for</code> or{' '}
+                      <code className="text-cyan-300">while</code> loop, or uses external Spring/JDBC libraries. Switch to{' '}
+                      <button
+                        type="button"
+                        onClick={() => setOutputTab('lines')}
+                        className="text-cyan-300 underline cursor-pointer"
+                      >
+                        Explain Every Line
+                      </button>{' '}
+                      to read each statement step-by-step.
+                    </p>
+                  </div>
                 )}
               </div>
-            ) : expectedOutput ? (
-              <pre className="font-mono text-xs sm:text-sm text-slate-400 whitespace-pre-wrap leading-relaxed">
-                {expectedOutput}
-              </pre>
-            ) : (
-              <p className="font-mono text-xs text-slate-500">
-                Edit the code on the left and click Run Program to execute.
-              </p>
+            )}
+
+            {outputTab === 'lines' && (
+              <div className="max-h-80 overflow-y-auto divide-y divide-slate-800/70 rounded-lg border border-slate-800 bg-[#070B14]">
+                {liveLineNotes.map((item, idx) => (
+                  <div key={idx} className="p-3 space-y-1">
+                    <code className="block font-mono text-xs text-cyan-300 break-words">
+                      {idx + 1}. {item.line}
+                    </code>
+                    <p className="text-xs text-slate-300 leading-relaxed">{item.meaning}</p>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         </div>

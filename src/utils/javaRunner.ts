@@ -1,12 +1,30 @@
 // Real client-side Java Teaching Compiler & Interpreter (AST-based)
 // Executes Core Java programs, control flow, arrays, loops, patterns, recursion, classes, and collections.
 
+export interface LoopIterationEntry {
+  iteration: number;
+  conditionResult: 'true' | 'false (loop stops)';
+  beforeVars: Record<string, string>;
+  afterVars: Record<string, string>;
+  printedOutput: string;
+}
+
+export interface LoopTraceBlock {
+  loopId: number;
+  loopType: 'for' | 'while' | 'do-while' | 'for-each';
+  line: number;
+  headerText: string;
+  totalIterations: number;
+  entries: LoopIterationEntry[];
+}
+
 export interface RunResult {
   ok: boolean;
   output: string;
   error?: string;
   requiresExternalIde?: boolean;
   elapsedMs: number;
+  iterationTraces?: LoopTraceBlock[];
 }
 
 type TokenType =
@@ -1210,6 +1228,57 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
   }
 
   const stdout: string[] = [];
+  const sourceLines = sourceCode.split('\n');
+  const iterationTraces: LoopTraceBlock[] = [];
+  let nextLoopId = 1;
+  const MAX_TRACED_LOOPS = 12;
+  const MAX_ENTRIES_PER_LOOP = 25;
+
+  function formatTraceVal(v: any): string {
+    if (v === undefined) return 'undefined';
+    if (v && typeof v === 'object') {
+      if (v.__type === 'Scanner') return '<Scanner>';
+      if (v.__type === 'Iterator') return '<Iterator>';
+      if (v.__javaObject && !v.__javaRecord) return `${v.__className}@obj`;
+    }
+    const str = toJavaString(v);
+    return str.length > 44 ? `${str.slice(0, 41)}...` : str;
+  }
+
+  function snapshotScopeVars(env: Env): Record<string, string> {
+    const out: Record<string, string> = {};
+    const chain: Env[] = [];
+    let cur: Env | null = env;
+    while (cur) {
+      chain.unshift(cur);
+      cur = cur.parent;
+    }
+    for (const scope of chain) {
+      for (const [k, v] of scope.vars.entries()) {
+        if (k === 'args') continue;
+        if (v && typeof v === 'object' && v.__type === 'Scanner') continue;
+        out[k] = formatTraceVal(v);
+      }
+    }
+    return out;
+  }
+
+  function createLoopBlock(loopType: LoopTraceBlock['loopType'], lineNum: number): LoopTraceBlock | null {
+    if (iterationTraces.length >= MAX_TRACED_LOOPS) return null;
+    const rawHeader = sourceLines[Math.max(0, (lineNum || 1) - 1)]?.trim() || `${loopType} (...)`;
+    const headerText = rawHeader.replace(/\{$/, '').trim();
+    const block: LoopTraceBlock = {
+      loopId: nextLoopId++,
+      loopType,
+      line: lineNum || 1,
+      headerText,
+      totalIterations: 0,
+      entries: [],
+    };
+    iterationTraces.push(block);
+    return block;
+  }
+
   let stepCount = 0;
   const MAX_STEPS = 80000;
   const stdinLines = stdinText.split(/\r?\n/);
@@ -2005,63 +2074,189 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
         if (evalExpr(stmt.cond, env, currentCls, instance)) execStmt(stmt.thenBranch, env, currentCls, instance);
         else if (stmt.elseBranch) execStmt(stmt.elseBranch, env, currentCls, instance);
         return;
-      case 'while':
+      case 'while': {
+        const block = createLoopBlock('while', stmt.line);
+        let iter = 0;
         while (evalExpr(stmt.cond, env, currentCls, instance)) {
           stepGuard(stmt.line);
+          iter++;
+          const beforeVars = block && iter <= MAX_ENTRIES_PER_LOOP ? snapshotScopeVars(env) : {};
+          const outBefore = block && iter <= MAX_ENTRIES_PER_LOOP ? stdout.join('\n') : '';
+          let broke = false;
           try {
             execStmt(stmt.body, env, currentCls, instance);
           } catch (sig) {
-            if (sig instanceof BreakSignal) break;
-            if (sig instanceof ContinueSignal) continue;
-            throw sig;
+            if (sig instanceof BreakSignal) {
+              broke = true;
+            } else if (!(sig instanceof ContinueSignal)) {
+              throw sig;
+            }
           }
+          if (block) {
+            block.totalIterations = iter;
+            if (iter <= MAX_ENTRIES_PER_LOOP) {
+              const outAfter = stdout.join('\n');
+              block.entries.push({
+                iteration: iter,
+                conditionResult: 'true',
+                beforeVars,
+                afterVars: snapshotScopeVars(env),
+                printedOutput: outAfter.slice(outBefore.length).replace(/^\n/, ''),
+              });
+            }
+          }
+          if (broke) break;
+        }
+        if (block && block.entries.length < MAX_ENTRIES_PER_LOOP) {
+          const exitVars = snapshotScopeVars(env);
+          block.entries.push({
+            iteration: iter + 1,
+            conditionResult: 'false (loop stops)',
+            beforeVars: exitVars,
+            afterVars: exitVars,
+            printedOutput: '(exited loop)',
+          });
         }
         return;
-      case 'doWhile':
+      }
+      case 'doWhile': {
+        const block = createLoopBlock('do-while', stmt.line);
+        let iter = 0;
+        let cont = true;
         do {
           stepGuard(stmt.line);
+          iter++;
+          const beforeVars = block && iter <= MAX_ENTRIES_PER_LOOP ? snapshotScopeVars(env) : {};
+          const outBefore = block && iter <= MAX_ENTRIES_PER_LOOP ? stdout.join('\n') : '';
+          let broke = false;
           try {
             execStmt(stmt.body, env, currentCls, instance);
           } catch (sig) {
-            if (sig instanceof BreakSignal) break;
-            if (sig instanceof ContinueSignal) continue;
-            throw sig;
+            if (sig instanceof BreakSignal) {
+              broke = true;
+            } else if (!(sig instanceof ContinueSignal)) {
+              throw sig;
+            }
           }
-        } while (evalExpr(stmt.cond, env, currentCls, instance));
+          if (broke) {
+            if (block) {
+              block.totalIterations = iter;
+              if (iter <= MAX_ENTRIES_PER_LOOP) {
+                const outAfter = stdout.join('\n');
+                block.entries.push({
+                  iteration: iter,
+                  conditionResult: 'true',
+                  beforeVars,
+                  afterVars: snapshotScopeVars(env),
+                  printedOutput: outAfter.slice(outBefore.length).replace(/^\n/, ''),
+                });
+              }
+            }
+            break;
+          }
+          cont = Boolean(evalExpr(stmt.cond, env, currentCls, instance));
+          if (block) {
+            block.totalIterations = iter;
+            if (iter <= MAX_ENTRIES_PER_LOOP) {
+              const outAfter = stdout.join('\n');
+              block.entries.push({
+                iteration: iter,
+                conditionResult: cont ? 'true' : 'false (loop stops)',
+                beforeVars,
+                afterVars: snapshotScopeVars(env),
+                printedOutput: outAfter.slice(outBefore.length).replace(/^\n/, ''),
+              });
+            }
+          }
+        } while (cont);
         return;
+      }
       case 'for': {
         const forEnv = new Env(env);
         if (stmt.init) execStmt(stmt.init, forEnv, currentCls, instance);
+        const block = createLoopBlock('for', stmt.line);
+        let iter = 0;
         while (!stmt.cond || evalExpr(stmt.cond, forEnv, currentCls, instance)) {
           stepGuard(stmt.line);
+          iter++;
+          const beforeVars = block && iter <= MAX_ENTRIES_PER_LOOP ? snapshotScopeVars(forEnv) : {};
+          const outBefore = block && iter <= MAX_ENTRIES_PER_LOOP ? stdout.join('\n') : '';
+          let broke = false;
           try {
             execStmt(stmt.body, forEnv, currentCls, instance);
           } catch (sig) {
-            if (sig instanceof BreakSignal) break;
-            if (sig instanceof ContinueSignal) {
-              for (const u of stmt.updates) evalExpr(u, forEnv, currentCls, instance);
-              continue;
+            if (sig instanceof BreakSignal) {
+              broke = true;
+            } else if (!(sig instanceof ContinueSignal)) {
+              throw sig;
             }
-            throw sig;
           }
-          for (const u of stmt.updates) evalExpr(u, forEnv, currentCls, instance);
+          if (!broke) {
+            for (const u of stmt.updates) evalExpr(u, forEnv, currentCls, instance);
+          }
+          if (block) {
+            block.totalIterations = iter;
+            if (iter <= MAX_ENTRIES_PER_LOOP) {
+              const outAfter = stdout.join('\n');
+              block.entries.push({
+                iteration: iter,
+                conditionResult: 'true',
+                beforeVars,
+                afterVars: snapshotScopeVars(forEnv),
+                printedOutput: outAfter.slice(outBefore.length).replace(/^\n/, ''),
+              });
+            }
+          }
+          if (broke) break;
+        }
+        if (block && block.entries.length < MAX_ENTRIES_PER_LOOP) {
+          const exitVars = snapshotScopeVars(forEnv);
+          block.entries.push({
+            iteration: iter + 1,
+            conditionResult: 'false (loop stops)',
+            beforeVars: exitVars,
+            afterVars: exitVars,
+            printedOutput: '(exited loop)',
+          });
         }
         return;
       }
       case 'forEach': {
         const col = evalExpr(stmt.iterable, env, currentCls, instance);
         const items = Array.isArray(col) ? col : col instanceof Set ? Array.from(col) : [];
+        const block = createLoopBlock('for-each', stmt.line);
+        let iter = 0;
         for (const item of items) {
           stepGuard(stmt.line);
+          iter++;
           const loopEnv = new Env(env);
           loopEnv.define(stmt.varName, item);
+          const beforeVars = block && iter <= MAX_ENTRIES_PER_LOOP ? snapshotScopeVars(loopEnv) : {};
+          const outBefore = block && iter <= MAX_ENTRIES_PER_LOOP ? stdout.join('\n') : '';
+          let broke = false;
           try {
             execStmt(stmt.body, loopEnv, currentCls, instance);
           } catch (sig) {
-            if (sig instanceof BreakSignal) break;
-            if (sig instanceof ContinueSignal) continue;
-            throw sig;
+            if (sig instanceof BreakSignal) {
+              broke = true;
+            } else if (!(sig instanceof ContinueSignal)) {
+              throw sig;
+            }
           }
+          if (block) {
+            block.totalIterations = iter;
+            if (iter <= MAX_ENTRIES_PER_LOOP) {
+              const outAfter = stdout.join('\n');
+              block.entries.push({
+                iteration: iter,
+                conditionResult: 'true',
+                beforeVars,
+                afterVars: snapshotScopeVars(loopEnv),
+                printedOutput: outAfter.slice(outBefore.length).replace(/^\n/, ''),
+              });
+            }
+          }
+          if (broke) break;
         }
         return;
       }
@@ -2132,6 +2327,7 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
       ok: true,
       output: resultText || '(Program finished with 0 output)',
       elapsedMs: Math.round(performance.now() - start),
+      iterationTraces: iterationTraces.filter((b) => b.totalIterations > 0),
     };
   } catch (err: any) {
     if (err instanceof ThrownSignal) {

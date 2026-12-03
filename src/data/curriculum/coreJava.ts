@@ -1,4 +1,5 @@
 import { TopicItem } from '../../types/domain';
+import { buildCompleteCodeLineNotes } from '../../utils/detailedNotes';
 
 interface CoreTopicSpec {
   title: string;
@@ -1241,7 +1242,7 @@ export const CORE_JAVA_TOPICS: TopicItem[] = CORE_SPECS.map((spec, idx) => ({
   codeExample: spec.code,
   codeLanguage: 'java',
   expectedOutput: spec.output,
-  lineByLine: spec.lines,
+  lineByLine: buildCompleteCodeLineNotes(spec.code, 'java', spec.title, spec.lines),
   commonMistakes: spec.mistakes,
   interviewQuestions: spec.interview,
   practiceExercises: spec.exercises,

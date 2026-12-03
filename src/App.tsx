@@ -9,6 +9,7 @@ import {
 } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { Navbar } from './components/Navbar';
+import { BackNavBar } from './components/BackNavBar';
 import { Footer } from './components/Footer';
 import { LandingPage } from './pages/LandingPage';
 import { AuthPage } from './pages/AuthPage';
@@ -29,6 +30,7 @@ import {
   getLockedStudentRoomCode,
   setLockedStudentRoomCode,
 } from './utils/inviteLink';
+import { trackRouteVisit } from './utils/navigationHistory';
 
 function HomeOrJoinRedirect() {
   const [params] = useSearchParams();
@@ -121,6 +123,12 @@ function AppShell() {
     return <Navigate to={`/arena/join/${encodeURIComponent(effectiveLockCode)}`} replace />;
   }
 
+  useEffect(() => {
+    if (!isStudentLocked) {
+      trackRouteVisit(location.pathname, location.search);
+    }
+  }, [location.pathname, location.search, isStudentLocked]);
+
   return (
     <div className="min-h-screen flex flex-col bg-[#07090E] text-slate-100">
       {isStudentLocked && effectiveLockCode ? (
@@ -128,6 +136,7 @@ function AppShell() {
       ) : (
         <Navbar />
       )}
+      {!isStudentLocked && <BackNavBar />}
       <main className="flex-1">
         <Routes>
           <Route path="/" element={<HomeOrJoinRedirect />} />

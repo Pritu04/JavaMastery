@@ -1,4 +1,5 @@
 import { TopicItem } from '../../types/domain';
+import { buildCompleteCodeLineNotes } from '../../utils/detailedNotes';
 
 interface ReactSpec {
   title: string;
@@ -552,20 +553,7 @@ function toSlug(text: string): string {
 }
 
 function buildReactLineNotes(spec: ReactSpec): { line: string; meaning: string }[] {
-  const codeLines = spec.code
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith('//') && !l.startsWith('import '));
-  const notes = [
-    { line: spec.syntax.split('\n')[0], meaning: spec.beginner },
-  ];
-  if (codeLines[0]) {
-    notes.push({ line: codeLines[0], meaning: `Declares the component/hook pattern for ${spec.title}.` });
-  }
-  if (codeLines[1]) {
-    notes.push({ line: codeLines[1], meaning: 'Handles reactive state, JSX rendering, or typed event flow.' });
-  }
-  return notes;
+  return buildCompleteCodeLineNotes(spec.code, 'tsx', spec.title);
 }
 
 export const REACT_TOPICS: TopicItem[] = REACT_SPECS.map((spec, idx) => ({

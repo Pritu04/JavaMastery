@@ -3,19 +3,28 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
+  Code2,
   FileCode2,
   Grid3X3,
+  Layers,
+  Lightbulb,
+  Terminal,
 } from 'lucide-react';
 import { getCourseTopics, getTopicBySlugs, COURSES } from '../data/curriculum';
 import { PROGRAMMING_ASSIGNMENTS } from '../data/curriculum/practicePrograms';
 import { CodeBlock } from '../components/CodeBlock';
 import { CodePlaygroundWindow } from '../components/CodePlaygroundWindow';
+import { IterationTracePanel } from '../components/IterationTracePanel';
 import { useAuth } from '../context/AuthContext';
 import { api, extractApiError } from '../services/api';
+import { buildDetailedStudyGuide } from '../utils/detailedNotes';
+import { getAssignmentExplanation, getTopicLiveLoopTraces } from '../utils/iterationExplainer';
+import { loadLearnState } from '../utils/navigationHistory';
 
 const LOOP_LOGIC_TOPIC_IDS = new Set([
   'core-java-7',
@@ -36,6 +45,12 @@ export function TopicPage() {
   const topic = getTopicBySlugs(courseSlug, topicSlug);
   const course = COURSES.find((c) => c.slug === courseSlug);
   const courseTopics = useMemo(() => (course ? getCourseTopics(course.slug) : []), [course]);
+  const studyGuide = useMemo(() => (topic ? buildDetailedStudyGuide(topic) : null), [topic]);
+  const topicLoopTraces = useMemo(
+    () => (topic ? getTopicLiveLoopTraces(topic.id, topic.codeExample, topic.codeLanguage) : []),
+    [topic]
+  );
+  const savedLearn = useMemo(() => loadLearnState(), []);
 
   const relatedAssignments = useMemo(() => {
     if (!topic) return [];
@@ -44,11 +59,14 @@ export function TopicPage() {
     return PROGRAMMING_ASSIGNMENTS.filter((a) => a.courseSlug === topic.courseSlug).slice(0, 1);
   }, [topic]);
 
-  if (!topic || !course) {
+  if (!topic || !course || !studyGuide) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-16 text-center">
         <h1 className="font-display text-2xl font-bold text-white">Topic not found</h1>
-        <Link to="/learn" className="mt-4 inline-block rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white">
+        <Link
+          to={savedLearn?.url || '/learn'}
+          className="mt-4 inline-block rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white"
+        >
           Return to Curriculum
         </Link>
       </div>
@@ -92,8 +110,14 @@ export function TopicPage() {
         {/* Chapter Outline Rail */}
         <aside className="lg:w-72 shrink-0">
           <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-4 lg:sticky lg:top-20 max-h-[75vh] overflow-y-auto">
-            <Link to={`/learn/${course.slug}`} className="text-xs font-semibold text-cyan-400 hover:text-cyan-300">
-              ← {course.title} ({courseTopics.length} Chapters)
+            <Link
+              to={savedLearn?.course === course.slug && savedLearn.query ? savedLearn.url : `/learn/${course.slug}`}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-cyan-400 hover:text-cyan-300"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>
+                {course.title} ({courseTopics.length} Chapters)
+              </span>
             </Link>
             <div className="mt-3 space-y-1">
               {courseTopics.map((item) => {
@@ -122,11 +146,11 @@ export function TopicPage() {
 
         {/* Main Tutorial Content */}
         <article className="flex-1 min-w-0 space-y-8">
-          <header className="border-b border-slate-800 pb-6">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 mb-3">
+          <header className="border-b border-slate-800 pb-6 space-y-4">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
               <span>{course.title}</span>
               <span aria-hidden="true">·</span>
-              <span>
+              <span className="tabular-nums">
                 Chapter {topic.chapterNumber} of {courseTopics.length}
               </span>
               <span aria-hidden="true">·</span>
@@ -134,7 +158,9 @@ export function TopicPage() {
               <span aria-hidden="true">·</span>
               <span>{topic.difficulty}</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono text-cyan-400">+{topic.xpReward} XP</span>
+              <span className="tabular-nums">{topic.estimatedMinutes} min study</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono text-cyan-400 tabular-nums">+{topic.xpReward} XP</span>
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -146,7 +172,7 @@ export function TopicPage() {
                   type="button"
                   disabled={completing}
                   onClick={handleMarkCompleted}
-                  className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     isCompleted
                       ? 'border border-emerald-500/40 bg-emerald-950/60 text-emerald-300'
                       : 'border border-slate-700 bg-slate-900 text-white hover:border-cyan-400'
@@ -157,36 +183,77 @@ export function TopicPage() {
                 </button>
                 <Link
                   to={`/quiz/${topic.id}`}
-                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 transition-colors"
+                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0"
                 >
                   <ClipboardCheck className="h-4 w-4" />
                   <span>Attempt Quiz</span>
                 </Link>
               </div>
             </div>
+
+            {/* Quick Section Jump Bar */}
+            <nav aria-label="Study note sections" className="flex flex-wrap items-center gap-2 pt-1">
+              {[
+                { href: '#notes-overview', label: '1. Simple Guide & Analogy' },
+                { href: '#notes-theory', label: '2. Theory & How It Works' },
+                { href: '#notes-runner', label: '3. Live Runner & Syntax' },
+                { href: '#notes-walkthrough', label: '4. Line-by-Line Code Guide' },
+                { href: '#notes-assignments', label: '5. Assignments & Pitfalls' },
+                { href: '#notes-interview', label: '6. Interview Q&A' },
+              ].map((sec) => (
+                <a
+                  key={sec.href}
+                  href={sec.href}
+                  className="rounded-lg border border-slate-800 bg-[#0B1120] px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-cyan-400/50 hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0"
+                >
+                  {sec.label}
+                </a>
+              ))}
+            </nav>
           </header>
 
-          {/* Easy Study Notes & Quick Summary */}
-          <section className="space-y-4">
-            <h2 className="font-display text-xl font-semibold text-white">Easy Study Notes &amp; Core Concept</h2>
-            <p className="text-slate-200 leading-relaxed">{topic.introduction}</p>
+          {/* SECTION 1: Detailed Beginner-Friendly Study Notes & Analogy */}
+          <section id="notes-overview" className="space-y-4 scroll-mt-24">
+            <div className="flex items-center gap-2">
+              <BookOpen className="h-5 w-5 text-cyan-400" />
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-white">
+                1. Detailed Study Notes (Beginner-Friendly)
+              </h2>
+            </div>
 
-            <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-5 space-y-3">
-              <h3 className="text-xs font-semibold text-cyan-400">In Simple Words (Quick Revision Notes)</h3>
-              <ul className="space-y-2 text-sm text-slate-300">
-                <li>
-                  <strong className="text-white">Core Idea: </strong>
-                  {topic.beginnerExplanation}
-                </li>
-                <li>
-                  <strong className="text-white">Key Rule / Syntax: </strong>
-                  <code className="font-mono text-xs text-cyan-300">{topic.syntax.split('\n')[0]}</code>
-                </li>
-                <li>
-                  <strong className="text-white">Where It Is Used: </strong>
-                  {topic.realWorldExample}
-                </li>
-              </ul>
+            <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-5 sm:p-6 space-y-5">
+              <div className="space-y-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
+                  What Is {topic.title}?
+                </h3>
+                <p className="text-sm sm:text-base text-slate-200 leading-relaxed">{studyGuide.whatItIs}</p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-800/80">
+                <div className="rounded-lg border border-slate-800 bg-[#080C18] p-4 space-y-2">
+                  <h4 className="inline-flex items-center gap-1.5 text-xs font-semibold text-lime-400">
+                    <Lightbulb className="h-3.5 w-3.5" />
+                    <span>Real-Life Analogy</span>
+                  </h4>
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{studyGuide.realLifeAnalogy}</p>
+                </div>
+
+                <div className="rounded-lg border border-slate-800 bg-[#080C18] p-4 space-y-2">
+                  <h4 className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
+                    <Layers className="h-3.5 w-3.5" />
+                    <span>Why Do We Need It?</span>
+                  </h4>
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{studyGuide.whyWeNeedIt}</p>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-slate-800 bg-[#080C18] p-4 space-y-2">
+                <h4 className="text-xs font-semibold text-amber-300">
+                  Where You Use This in Real Industry Software
+                </h4>
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{studyGuide.industryUsage}</p>
+                <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">{studyGuide.whenToUse}</p>
+              </div>
             </div>
 
             {showProgramQuickLinks && (
@@ -210,16 +277,65 @@ export function TopicPage() {
             )}
           </section>
 
-          <section className="space-y-3">
-            <h2 className="font-display text-xl font-semibold text-white">Detailed Theory &amp; How It Works</h2>
-            <p className="text-sm sm:text-base text-slate-300 leading-relaxed">{topic.detailedTheory}</p>
+          {/* SECTION 2: Detailed Theory, Syntax Anatomy & Step-by-Step Internal Flow */}
+          <section id="notes-theory" className="space-y-4 scroll-mt-24">
+            <h2 className="font-display text-xl sm:text-2xl font-bold text-white">
+              2. Detailed Theory, Syntax Anatomy &amp; How It Works Step-by-Step
+            </h2>
+
+            <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-5 sm:p-6 space-y-4">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
+                Core Technical Concepts
+              </h3>
+              <ul className="space-y-2.5 text-sm sm:text-base text-slate-300 list-disc pl-5">
+                {studyGuide.theoryPoints.map((pt, i) => (
+                  <li key={i} className="leading-relaxed">
+                    {pt}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-5 space-y-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-lime-400">
+                  Step-by-Step Execution Flow
+                </h3>
+                <ol className="space-y-3">
+                  {studyGuide.howItWorksSteps.map((st, i) => (
+                    <li key={i} className="rounded-lg border border-slate-800/80 bg-[#080C18] p-3.5 space-y-1">
+                      <p className="text-xs font-semibold text-white">{st.stage}</p>
+                      <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{st.detail}</p>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+
+              <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-5 space-y-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
+                  Syntax Anatomy Breakdown
+                </h3>
+                <div className="space-y-3">
+                  {studyGuide.syntaxBreakdown.map((syn, i) => (
+                    <div key={i} className="rounded-lg border border-slate-800/80 bg-[#080C18] p-3.5 space-y-1.5">
+                      <code className="block font-mono text-xs text-cyan-300 break-all">{syn.part}</code>
+                      <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{syn.explanation}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
           </section>
 
-          <section className="space-y-4">
-            <h2 className="font-display text-xl font-semibold text-white">
-              Interactive Code Window &amp; IntelliJ Runner
-            </h2>
-            <CodeBlock code={topic.syntax} language={topic.codeLanguage} title="Syntax Pattern" />
+          {/* SECTION 3: Syntax & Live Runner */}
+          <section id="notes-runner" className="space-y-4 scroll-mt-24">
+            <div className="flex items-center gap-2">
+              <Terminal className="h-5 w-5 text-lime-400" />
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-white">
+                3. Interactive Code Window &amp; IntelliJ Runner
+              </h2>
+            </div>
+            <CodeBlock code={topic.syntax} language={topic.codeLanguage} title="Standard Syntax Pattern" />
             <CodePlaygroundWindow
               key={topic.id}
               initialCode={topic.codeExample}
@@ -230,23 +346,58 @@ export function TopicPage() {
             />
           </section>
 
-          <section className="space-y-3">
-            <h2 className="font-display text-xl font-semibold text-white">Line-by-Line Program Walkthrough</h2>
+          {/* SECTION 4: Complete Line-by-Line Walkthrough & Dry-Run Trace */}
+          <section id="notes-walkthrough" className="space-y-4 scroll-mt-24">
+            <div className="flex items-center gap-2">
+              <Code2 className="h-5 w-5 text-cyan-400" />
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-white">
+                4. Complete Line-by-Line Program Walkthrough ({studyGuide.completeLineByLine.length} Steps)
+              </h2>
+            </div>
+
             <div className="divide-y divide-slate-800 rounded-xl border border-slate-800 bg-[#0B1120]">
-              {topic.lineByLine.map((item, i) => (
-                <div key={i} className="p-4 space-y-1">
-                  <code className="text-xs font-mono text-cyan-300">{item.line}</code>
-                  <p className="text-sm text-slate-300">{item.meaning}</p>
+              {studyGuide.completeLineByLine.map((item) => (
+                <div key={item.lineNumber} className="p-4 sm:p-5 space-y-1.5">
+                  <div className="flex items-start gap-3">
+                    <span className="font-mono text-xs font-semibold text-slate-500 tabular-nums pt-0.5 shrink-0">
+                      {String(item.lineNumber).padStart(2, '0')}
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <code className="block font-mono text-xs sm:text-sm text-cyan-300 break-words">
+                        {item.line}
+                      </code>
+                      <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{item.meaning}</p>
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>
+
+            <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/15 p-5 space-y-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
+                Why This Output Appears (Dry-Run Trace)
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed whitespace-pre-line">
+                {studyGuide.outputTrace}
+              </p>
+            </div>
+
+            {topicLoopTraces.length > 0 && (
+              <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-5">
+                <IterationTracePanel
+                  traces={topicLoopTraces}
+                  title="How Every Iteration Runs in This Chapter Example"
+                  defaultOpenCount={3}
+                />
+              </div>
+            )}
           </section>
 
-          {/* Programming Assignments & Exercises */}
-          <section className="space-y-4">
+          {/* SECTION 5: Programming Assignments, Common Mistakes & Exercises */}
+          <section id="notes-assignments" className="space-y-4 scroll-mt-24">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-semibold text-white">
-                Programming Assignments &amp; Practice Tasks
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-white">
+                5. Programming Assignments, Pitfalls &amp; Practice Tasks
               </h2>
               <Link to="/learn?tab=assignments" className="text-xs font-semibold text-cyan-400 hover:text-cyan-300">
                 View all {PROGRAMMING_ASSIGNMENTS.length} assignments →
@@ -259,7 +410,7 @@ export function TopicPage() {
                 <div key={assignment.id} className="rounded-xl border border-slate-800 bg-[#0B1120] p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="font-display text-base sm:text-lg font-semibold text-white">{assignment.title}</h3>
-                    <span className="text-xs font-mono text-cyan-400">
+                    <span className="text-xs font-mono text-cyan-400 tabular-nums">
                       {assignment.difficulty} · {assignment.estimatedMinutes}m
                     </span>
                   </div>
@@ -285,21 +436,31 @@ export function TopicPage() {
                     <span>{showSol ? 'Hide Solution & Runner' : 'Try / View Solution in Runner'}</span>
                   </button>
 
-                  {showSol && (
-                    <div className="space-y-3">
-                      <CodePlaygroundWindow
-                        key={assignment.id}
-                        initialCode={assignment.solutionCode}
-                        language={assignment.codeLanguage}
-                        title={assignment.title}
-                        expectedOutput={assignment.expectedOutput}
-                        layout="stacked"
-                      />
-                      <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                        {assignment.solutionExplanation}
-                      </p>
-                    </div>
-                  )}
+                  {showSol && (() => {
+                    const solExpl = getAssignmentExplanation(assignment);
+                    return (
+                      <div className="space-y-4">
+                        <CodePlaygroundWindow
+                          key={assignment.id}
+                          initialCode={assignment.solutionCode}
+                          language={assignment.codeLanguage}
+                          title={assignment.title}
+                          expectedOutput={assignment.expectedOutput}
+                          layout="stacked"
+                        />
+                        <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                          {assignment.solutionExplanation}
+                        </p>
+                        {solExpl.liveLoops.length > 0 && (
+                          <IterationTracePanel
+                            traces={solExpl.liveLoops}
+                            title="Solution Iteration-by-Iteration Trace"
+                            defaultOpenCount={2}
+                          />
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })}
@@ -307,30 +468,37 @@ export function TopicPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-5">
                 <h3 className="font-display text-lg font-semibold text-white mb-3">Common Mistakes to Avoid</h3>
-                <ul className="space-y-2 text-sm text-slate-300 list-disc pl-4">
+                <ul className="space-y-2.5 text-sm text-slate-300 list-disc pl-4">
                   {topic.commonMistakes.map((m, i) => (
-                    <li key={i}>{m}</li>
+                    <li key={i} className="leading-relaxed">
+                      {m}
+                    </li>
                   ))}
                 </ul>
               </div>
 
               <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-5">
                 <h3 className="font-display text-lg font-semibold text-white mb-3">Chapter Mini Exercises</h3>
-                <ul className="space-y-2 text-sm text-slate-300 list-disc pl-4">
+                <ul className="space-y-2.5 text-sm text-slate-300 list-disc pl-4">
                   {topic.practiceExercises.map((ex, i) => (
-                    <li key={i}>{ex}</li>
+                    <li key={i} className="leading-relaxed">
+                      {ex}
+                    </li>
                   ))}
                 </ul>
               </div>
             </div>
           </section>
 
-          <section className="space-y-3">
-            <h2 className="font-display text-xl font-semibold text-white">Interview Questions</h2>
+          {/* SECTION 6: Interview Questions */}
+          <section id="notes-interview" className="space-y-3 scroll-mt-24">
+            <h2 className="font-display text-xl sm:text-2xl font-bold text-white">
+              6. Interview &amp; Viva Questions
+            </h2>
             <div className="space-y-3">
               {topic.interviewQuestions.map((iq, i) => (
                 <div key={i} className="rounded-xl border border-slate-800 bg-[#0B1120] p-5">
-                  <h3 className="text-sm font-semibold text-white">{iq.question}</h3>
+                  <h3 className="text-sm sm:text-base font-semibold text-white">{iq.question}</h3>
                   <p className="mt-2 text-sm text-slate-300 leading-relaxed">{iq.answer}</p>
                 </div>
               ))}

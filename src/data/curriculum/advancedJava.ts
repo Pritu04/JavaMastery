@@ -1,4 +1,5 @@
 import { TopicItem } from '../../types/domain';
+import { buildCompleteCodeLineNotes } from '../../utils/detailedNotes';
 
 interface AdvSpec {
   title: string;
@@ -985,23 +986,7 @@ function toSlug(text: string): string {
 }
 
 function buildLineNotes(spec: AdvSpec): { line: string; meaning: string }[] {
-  const syntaxLines = spec.syntax.split('\n').map((l) => l.trim()).filter(Boolean);
-  const codeLines = spec.code
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith('//') && !l.startsWith('import ') && l !== '{' && l !== '}');
-
-  const notes: { line: string; meaning: string }[] = [
-    { line: syntaxLines[0] || spec.title, meaning: spec.beginner },
-  ];
-  if (codeLines[0]) {
-    notes.push({ line: codeLines[0], meaning: `Entry declaration for ${spec.title}.` });
-  }
-  if (codeLines[2]) {
-    notes.push({ line: codeLines[2], meaning: `Core step executing ${spec.title} inside the runtime flow.` });
-  }
-  notes.push({ line: `Expected -> ${spec.output.split('\n')[0]}`, meaning: spec.realWorld });
-  return notes;
+  return buildCompleteCodeLineNotes(spec.code, 'java', spec.title);
 }
 
 export const ADVANCED_JAVA_TOPICS: TopicItem[] = ADV_SPECS.map((spec, idx) => ({

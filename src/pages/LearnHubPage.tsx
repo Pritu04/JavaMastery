@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   BookOpen,
@@ -13,8 +13,15 @@ import {
   Layers,
   ListChecks,
   Play,
+  RotateCcw,
   Search,
+  X,
 } from 'lucide-react';
+import {
+  clearSavedLearnSearch,
+  loadLearnState,
+  saveLearnState,
+} from '../utils/navigationHistory';
 import { ALL_TOPICS, COURSES } from '../data/curriculum';
 import {
   LOGIC_PROGRAMS,
@@ -29,6 +36,13 @@ import { useAuth } from '../context/AuthContext';
 import { CodeBlock } from '../components/CodeBlock';
 import { CodePlaygroundWindow } from '../components/CodePlaygroundWindow';
 import { InternshipRoadmapView } from '../components/InternshipRoadmapView';
+import { IterationTracePanel } from '../components/IterationTracePanel';
+import {
+  buildPatternIterationGuide,
+  getAssignmentExplanation,
+  getLogicProgramExplanation,
+} from '../utils/iterationExplainer';
+import { buildCompleteCodeLineNotes } from '../utils/detailedNotes';
 
 type LearnTab = 'syllabus' | 'internship' | 'assignments' | 'programs' | 'patterns';
 
@@ -101,6 +115,7 @@ function loadCompletedAssignments(): string[] {
 export function LearnHubPage() {
   const { courseSlug } = useParams<{ courseSlug?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
   const runnerSectionRef = useRef<HTMLDivElement>(null);
@@ -116,9 +131,67 @@ export function LearnHubPage() {
       ? courseSlug
       : 'all';
 
-  const [query, setQuery] = useState('');
-  const [difficulty, setDifficulty] = useState<'ALL' | 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED'>('ALL');
-  const [syllabusView, setSyllabusView] = useState<'modules' | 'grid'>('modules');
+  const query = searchParams.get('q') ?? '';
+  const rawLevel = searchParams.get('level');
+  const difficulty: 'ALL' | 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED' =
+    rawLevel === 'BEGINNER' || rawLevel === 'INTERMEDIATE' || rawLevel === 'ADVANCED' ? rawLevel : 'ALL';
+  const syllabusView: 'modules' | 'grid' = searchParams.get('view') === 'grid' ? 'grid' : 'modules';
+
+  const [dismissedRestore, setDismissedRestore] = useState(false);
+  const savedSearchCandidate = useMemo(() => {
+    if (query.trim().length > 0 || dismissedRestore) return null;
+    const saved = loadLearnState();
+    if (!saved || !saved.query.trim()) return null;
+    return saved;
+  }, [query, dismissedRestore]);
+
+  useEffect(() => {
+    const hasFilter =
+      query.trim().length > 0 ||
+      difficulty !== 'ALL' ||
+      activeTab !== 'syllabus' ||
+      activeCourse !== 'all' ||
+      syllabusView !== 'modules';
+    if (!hasFilter) return;
+
+    const fullUrl = `${location.pathname}${location.search}`;
+    saveLearnState({
+      url: fullUrl,
+      query,
+      course: activeCourse,
+      tab: activeTab,
+      difficulty,
+    });
+  }, [location.pathname, location.search, query, activeCourse, activeTab, difficulty, syllabusView]);
+
+  const updateLearnQuery = (updates: { q?: string; level?: 'ALL' | 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED'; view?: 'modules' | 'grid' }) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (updates.q !== undefined) {
+      if (updates.q.trim() === '' && updates.q === '') {
+        nextParams.delete('q');
+      } else {
+        nextParams.set('q', updates.q);
+      }
+    }
+    if (updates.level !== undefined) {
+      if (updates.level === 'ALL') nextParams.delete('level');
+      else nextParams.set('level', updates.level);
+    }
+    if (updates.view !== undefined) {
+      if (updates.view === 'modules') nextParams.delete('view');
+      else nextParams.set('view', updates.view);
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const navigateWithFilters = (targetPath: string) => {
+    const preserved = new URLSearchParams();
+    if (query.trim()) preserved.set('q', query);
+    if (difficulty !== 'ALL') preserved.set('level', difficulty);
+    if (syllabusView !== 'modules') preserved.set('view', syllabusView);
+    const qs = preserved.toString();
+    navigate(qs ? `${targetPath}?${qs}` : targetPath);
+  };
 
   // Syllabus Live Runner + IntelliJ Lab state
   const [showSyllabusRunner, setShowSyllabusRunner] = useState(true);
@@ -235,6 +308,21 @@ export function LearnHubPage() {
 
   const activePattern =
     filteredPatterns.find((p) => p.id === selectedPatternId) ?? filteredPatterns[0] ?? PATTERN_PROGRAMS[0];
+
+  const activeProgramBundle = useMemo(
+    () => getLogicProgramExplanation(activeProgram),
+    [activeProgram]
+  );
+
+  const activePatternGuide = useMemo(
+    () => buildPatternIterationGuide(activePattern, patternRows),
+    [activePattern, patternRows]
+  );
+
+  const activePatternLines = useMemo(
+    () => buildCompleteCodeLineNotes(activePattern.code, 'java', activePattern.title),
+    [activePattern]
+  );
 
   const toggleAssignmentDone = (id: string) => {
     setCompletedAssignments((prev) => {
@@ -419,7 +507,7 @@ export function LearnHubPage() {
           <div className="flex flex-wrap items-center gap-2 mb-5">
             <button
               type="button"
-              onClick={() => navigate('/learn')}
+              onClick={() => navigateWithFilters('/learn')}
               className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeCourse === 'all'
                   ? 'bg-blue-600 text-white'
@@ -432,7 +520,7 @@ export function LearnHubPage() {
               <button
                 key={c.slug}
                 type="button"
-                onClick={() => navigate(`/learn/${c.slug}`)}
+                onClick={() => navigateWithFilters(`/learn/${c.slug}`)}
                 className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeCourse === c.slug
                     ? 'bg-blue-600 text-white'
@@ -445,57 +533,100 @@ export function LearnHubPage() {
           </div>
 
           {/* Search, Difficulty Filter & View Switcher */}
-          <div className="flex flex-col lg:flex-row gap-3 mb-8">
-            <div className="relative flex-1">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search syllabus chapters, loops, Spring Boot, Joins, Hooks..."
-                className="w-full rounded-lg border border-slate-800 bg-[#0B1120] pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#0B1120] p-1 overflow-x-auto">
-                {(['ALL', 'BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const).map((level) => (
+          <div className="space-y-3 mb-8">
+            <div className="flex flex-col lg:flex-row gap-3">
+              <div className="relative flex-1">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => updateLearnQuery({ q: e.target.value })}
+                  placeholder="Search syllabus chapters, loops, Spring Boot, Joins, Hooks..."
+                  className="w-full rounded-lg border border-slate-800 bg-[#0B1120] pl-10 pr-10 py-2.5 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+                />
+                {query.length > 0 && (
                   <button
-                    key={level}
                     type="button"
-                    onClick={() => setDifficulty(level)}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      difficulty === level ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+                    aria-label="Clear search"
+                    onClick={() => {
+                      updateLearnQuery({ q: '' });
+                      clearSavedLearnSearch();
+                    }}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#0B1120] p-1 overflow-x-auto">
+                  {(['ALL', 'BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const).map((level) => (
+                    <button
+                      key={level}
+                      type="button"
+                      onClick={() => updateLearnQuery({ level })}
+                      className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        difficulty === level ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {level === 'ALL' ? 'All Levels' : level.charAt(0) + level.slice(1).toLowerCase()}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#0B1120] p-1">
+                  <button
+                    type="button"
+                    onClick={() => updateLearnQuery({ view: 'modules' })}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      syllabusView === 'modules' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    {level === 'ALL' ? 'All Levels' : level.charAt(0) + level.slice(1).toLowerCase()}
+                    <Layers className="h-3.5 w-3.5" />
+                    <span>Module Syllabus</span>
                   </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#0B1120] p-1">
-                <button
-                  type="button"
-                  onClick={() => setSyllabusView('modules')}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    syllabusView === 'modules' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <Layers className="h-3.5 w-3.5" />
-                  <span>Module Syllabus</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSyllabusView('grid')}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    syllabusView === 'grid' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <Code2 className="h-3.5 w-3.5" />
-                  <span>Chapter Cards</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => updateLearnQuery({ view: 'grid' })}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      syllabusView === 'grid' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Code2 className="h-3.5 w-3.5" />
+                    <span>Chapter Cards</span>
+                  </button>
+                </div>
               </div>
             </div>
+
+            {savedSearchCandidate && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-500/25 bg-cyan-950/20 px-3.5 py-2 text-xs">
+                <span className="text-slate-300">
+                  Previous search saved: <strong className="text-cyan-300">"{savedSearchCandidate.query}"</strong>
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => navigate(savedSearchCandidate.url)}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-cyan-500/20 border border-cyan-400/40 px-2.5 py-1 font-semibold text-cyan-200 hover:bg-cyan-500/30 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Restore Previous Search</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDismissedRestore(true);
+                      clearSavedLearnSearch();
+                    }}
+                    className="text-slate-400 hover:text-white px-1.5 py-1 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Syllabus Empty State */}
@@ -505,8 +636,8 @@ export function LearnHubPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setQuery('');
-                  setDifficulty('ALL');
+                  updateLearnQuery({ q: '', level: 'ALL' });
+                  clearSavedLearnSearch();
                 }}
                 className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white cursor-pointer"
               >
@@ -565,8 +696,11 @@ export function LearnHubPage() {
                             <h3 className="font-display text-base font-semibold text-white group-hover:text-cyan-300 transition-colors">
                               {topic.title}
                             </h3>
-                            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                              <span className="text-slate-400 font-medium">Easy Note: </span>
+                            <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                              {topic.introduction}
+                            </p>
+                            <p className="text-xs text-slate-400 leading-relaxed">
+                              <span className="text-cyan-400 font-medium">Key Idea: </span>
                               {topic.beginnerExplanation}
                             </p>
                           </Link>
@@ -594,7 +728,7 @@ export function LearnHubPage() {
                               to={`/learn/${topic.courseSlug}/${topic.slug}`}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#080C18] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-blue-500/50 hover:text-white whitespace-nowrap shrink-0"
                             >
-                              <span>Full Notes</span>
+                              <span>Detailed Notes</span>
                               <ArrowRight className="h-3.5 w-3.5" />
                             </Link>
                           </div>
@@ -629,7 +763,10 @@ export function LearnHubPage() {
                       <h2 className="font-display text-lg font-semibold text-white group-hover:text-cyan-300 transition-colors">
                         {topic.title}
                       </h2>
-                      <p className="mt-2 text-xs sm:text-sm text-slate-300 line-clamp-3 leading-relaxed">
+                      <p className="mt-2 text-xs sm:text-sm text-slate-200 leading-relaxed">
+                        {topic.introduction}
+                      </p>
+                      <p className="mt-1.5 text-xs text-slate-400 line-clamp-2 leading-relaxed">
                         {topic.beginnerExplanation}
                       </p>
                     </Link>
@@ -651,7 +788,7 @@ export function LearnHubPage() {
                           to={`/learn/${topic.courseSlug}/${topic.slug}`}
                           className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300 font-semibold"
                         >
-                          <span>Notes</span>
+                          <span>Detailed Notes</span>
                           <ArrowRight className="h-3.5 w-3.5" />
                         </Link>
                       </div>
@@ -819,19 +956,52 @@ export function LearnHubPage() {
                     />
                   )}
 
-                  {showSolution && (
-                    <div className="space-y-3">
-                      <CodeBlock
-                        code={assignment.solutionCode}
-                        language={assignment.codeLanguage}
-                        title={`${assignment.title} — Reference Solution`}
-                      />
-                      <p className="text-xs sm:text-sm text-slate-300 rounded-xl border border-slate-800 bg-[#080C18] p-4 leading-relaxed">
-                        <strong className="text-white">Why this works: </strong>
-                        {assignment.solutionExplanation}
-                      </p>
-                    </div>
-                  )}
+                  {showSolution && (() => {
+                    const solExpl = getAssignmentExplanation(assignment);
+                    return (
+                      <div className="space-y-4">
+                        <CodeBlock
+                          code={assignment.solutionCode}
+                          language={assignment.codeLanguage}
+                          title={`${assignment.title} — Reference Solution`}
+                        />
+                        <div className="rounded-xl border border-slate-800 bg-[#080C18] p-4 space-y-2">
+                          <h3 className="text-xs font-semibold text-lime-400">
+                            How This Solution Logic Works
+                          </h3>
+                          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                            {assignment.solutionExplanation}
+                          </p>
+                        </div>
+
+                        {solExpl.liveLoops.length > 0 && (
+                          <IterationTracePanel
+                            traces={solExpl.liveLoops}
+                            title="How Every Iteration Works in This Solution"
+                            defaultOpenCount={3}
+                          />
+                        )}
+
+                        <div className="rounded-xl border border-slate-800 bg-[#080C18] overflow-hidden">
+                          <div className="border-b border-slate-800 bg-[#0B1222] px-4 py-2.5 flex items-center justify-between">
+                            <h3 className="text-xs font-semibold text-cyan-400">
+                              Line-by-Line Solution Walkthrough ({solExpl.lineByLine.length} lines)
+                            </h3>
+                          </div>
+                          <div className="divide-y divide-slate-800/70">
+                            {solExpl.lineByLine.map((ln, idx) => (
+                              <div key={idx} className="p-3.5 space-y-1">
+                                <code className="block font-mono text-xs text-cyan-300 break-words">
+                                  {idx + 1}. {ln.line}
+                                </code>
+                                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{ln.meaning}</p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </article>
               );
             })}
@@ -906,26 +1076,52 @@ export function LearnHubPage() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="rounded-xl border border-slate-800 bg-[#080C18] p-4">
-                  <h3 className="text-xs font-semibold text-lime-400 mb-2">How the Logic Works</h3>
-                  <ol className="space-y-1.5 text-xs sm:text-sm text-slate-300 list-decimal pl-4">
-                    {activeProgram.howItWorks.map((step, i) => (
-                      <li key={i} className="leading-relaxed">
-                        {step}
-                      </li>
-                    ))}
-                  </ol>
+                <div className="rounded-xl border border-slate-800 bg-[#080C18] p-4 space-y-3">
+                  <div>
+                    <h3 className="text-xs font-semibold text-lime-400 mb-2">How the Logic Works</h3>
+                    <ol className="space-y-1.5 text-xs sm:text-sm text-slate-300 list-decimal pl-4">
+                      {activeProgram.howItWorks.map((step, i) => (
+                        <li key={i} className="leading-relaxed">
+                          {step}
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                  <div className="pt-3 border-t border-slate-800 space-y-1">
+                    <p className="text-xs font-semibold text-cyan-400">Time &amp; Space Complexity</p>
+                    <p className="text-xs text-slate-300">{activeProgramBundle.complexityNote}</p>
+                  </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-800 bg-[#080C18] p-4 flex flex-col justify-between">
+                <div className="rounded-xl border border-slate-800 bg-[#080C18] p-4 space-y-3">
                   <div>
-                    <h3 className="text-xs font-semibold text-cyan-400 mb-2">Step-by-Step Dry Run</h3>
+                    <h3 className="text-xs font-semibold text-cyan-400 mb-1.5">How the Loop Progresses</h3>
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      {activeProgramBundle.loopNotes}
+                    </p>
+                  </div>
+                  <div className="pt-3 border-t border-slate-800 space-y-1">
+                    <h4 className="text-xs font-semibold text-amber-300">When &amp; Why the Loop Stops</h4>
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      {activeProgramBundle.exitConditionNote}
+                    </p>
+                  </div>
+                  <div className="pt-3 border-t border-slate-800">
+                    <h4 className="text-xs font-semibold text-emerald-400 mb-1">Quick Dry-Run Trace</h4>
                     <p className="font-mono text-xs text-slate-200 leading-relaxed whitespace-pre-wrap">
                       {activeProgram.dryRun}
                     </p>
                   </div>
                 </div>
               </div>
+
+              {activeProgramBundle.liveLoops.length > 0 && (
+                <IterationTracePanel
+                  traces={activeProgramBundle.liveLoops}
+                  title="Iteration-by-Iteration Variable Trace (Every Loop Turn & Exit)"
+                  defaultOpenCount={3}
+                />
+              )}
 
               <CodePlaygroundWindow
                 key={activeProgram.id}
@@ -935,6 +1131,25 @@ export function LearnHubPage() {
                 expectedOutput={activeProgram.output}
                 layout="stacked"
               />
+
+              <div className="rounded-xl border border-slate-800 bg-[#080C18] overflow-hidden">
+                <div className="border-b border-slate-800 bg-[#0B1222] px-4 py-3 flex items-center justify-between">
+                  <h3 className="text-xs sm:text-sm font-semibold text-white">
+                    Complete Line-by-Line Program Explanation ({activeProgramBundle.lineByLine.length} lines)
+                  </h3>
+                  <span className="text-[11px] font-mono text-cyan-400">{activeProgram.title}</span>
+                </div>
+                <div className="divide-y divide-slate-800/70">
+                  {activeProgramBundle.lineByLine.map((item, idx) => (
+                    <div key={idx} className="p-3.5 sm:p-4 space-y-1">
+                      <code className="block font-mono text-xs text-cyan-300 break-words">
+                        {String(idx + 1).padStart(2, '0')}. {item.line}
+                      </code>
+                      <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{item.meaning}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </section>
           </div>
         </div>
@@ -1035,15 +1250,65 @@ export function LearnHubPage() {
                   </pre>
                 </div>
 
-                <div className="rounded-xl border border-slate-800 bg-[#080C18] p-4">
-                  <h3 className="text-xs font-semibold text-lime-400 mb-2">Nested Loop Breakdown</h3>
-                  <ol className="space-y-1.5 text-xs sm:text-sm text-slate-300 list-decimal pl-4">
-                    {activePattern.loopBreakdown.map((step, i) => (
-                      <li key={i} className="leading-relaxed">
-                        {step}
-                      </li>
-                    ))}
-                  </ol>
+                <div className="rounded-xl border border-slate-800 bg-[#080C18] p-4 space-y-3">
+                  <div>
+                    <h3 className="text-xs font-semibold text-lime-400 mb-2">Nested Loop Formula &amp; Rules</h3>
+                    <ol className="space-y-1.5 text-xs sm:text-sm text-slate-300 list-decimal pl-4">
+                      {activePattern.loopBreakdown.map((step, i) => (
+                        <li key={i} className="leading-relaxed">
+                          {step}
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                  <div className="pt-3 border-t border-slate-800 space-y-1 text-xs">
+                    <p className="text-cyan-300 font-semibold">How Outer &amp; Inner Loops Cooperate</p>
+                    <p className="text-slate-300 leading-relaxed">{activePatternGuide.formulaSummary}</p>
+                    <p className="text-slate-400 leading-relaxed">{activePatternGuide.outerLoopRule}</p>
+                    <p className="text-slate-400 leading-relaxed">{activePatternGuide.innerLoopRule}</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Dynamic Row-by-Row Iteration Table Synced to Slider */}
+              <div className="rounded-xl border border-slate-800 bg-[#080C18] overflow-hidden">
+                <div className="border-b border-slate-800 bg-[#0B1222] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs sm:text-sm font-semibold text-white">
+                    Row-by-Row Iteration Walkthrough (Synced to n = {patternRows})
+                  </h3>
+                  <span className="text-[11px] font-mono text-lime-400 tabular-nums">
+                    {activePatternGuide.rows.length} outer iterations
+                  </span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-800/80 text-[11px] text-slate-400 bg-[#070B14]">
+                        <th className="py-2 px-3 font-medium whitespace-nowrap">Pass</th>
+                        <th className="py-2 px-3 font-medium whitespace-nowrap">Outer Variable</th>
+                        <th className="py-2 px-3 font-medium">Spaces / Pre-Step</th>
+                        <th className="py-2 px-3 font-medium">Inner Loop Action</th>
+                        <th className="py-2 px-3 font-medium">Row Output</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {activePatternGuide.rows.map((row, idx) => (
+                        <tr key={idx} className="hover:bg-white/[0.02]">
+                          <td className="py-2 px-3 font-mono text-xs text-cyan-300 whitespace-nowrap tabular-nums">
+                            {row.rowLabel}
+                          </td>
+                          <td className="py-2 px-3 font-mono text-xs text-slate-200 whitespace-nowrap">
+                            {row.outerVar}
+                          </td>
+                          <td className="py-2 px-3 text-xs text-slate-300">{row.spacesNote}</td>
+                          <td className="py-2 px-3 text-xs text-slate-300">{row.innerNote}</td>
+                          <td className="py-2 px-3 font-mono text-xs text-emerald-300 whitespace-pre">
+                            {row.outputPreview}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
 
@@ -1055,6 +1320,24 @@ export function LearnHubPage() {
                 expectedOutput={activePattern.generatePreview(5)}
                 layout="stacked"
               />
+
+              <div className="rounded-xl border border-slate-800 bg-[#080C18] overflow-hidden">
+                <div className="border-b border-slate-800 bg-[#0B1222] px-4 py-3">
+                  <h3 className="text-xs sm:text-sm font-semibold text-white">
+                    Complete Line-by-Line Pattern Code Walkthrough ({activePatternLines.length} lines)
+                  </h3>
+                </div>
+                <div className="divide-y divide-slate-800/70">
+                  {activePatternLines.map((item, idx) => (
+                    <div key={idx} className="p-3.5 space-y-1">
+                      <code className="block font-mono text-xs text-cyan-300 break-words">
+                        {String(idx + 1).padStart(2, '0')}. {item.line}
+                      </code>
+                      <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{item.meaning}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </section>
           </div>
         </div>
