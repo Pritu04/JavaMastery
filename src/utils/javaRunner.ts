@@ -370,7 +370,8 @@ class JavaParser {
     return t;
   }
   match(val: string): boolean {
-    if (this.peek().value === val) {
+    const t = this.peek();
+    if (t.type !== 'string' && t.type !== 'char' && t.value === val) {
       this.next();
       return true;
     }
@@ -378,7 +379,7 @@ class JavaParser {
   }
   expect(val: string): Token {
     const t = this.peek();
-    if (t.value !== val) {
+    if (t.type === 'string' || t.type === 'char' || t.value !== val) {
       throw new JavaError(`Expected '${val}' but found '${t.value || 'end of file'}'`, t.line);
     }
     return this.next();
@@ -411,10 +412,15 @@ class JavaParser {
       const v = this.next().value;
       if (v === '<') depth++;
       else if (v === '>') depth--;
+      else if (v === '>>') depth -= 2;
+      else if (v === '>>>') depth -= 3;
       else if (v === ';' || v === '{' || v === '}') {
         this.pos = saved;
         return;
       }
+    }
+    if (depth < 0) {
+      this.pos = saved;
     }
   }
 
@@ -835,8 +841,10 @@ class JavaParser {
   parseArrayLiteral(): any {
     const line = this.expect('{').line;
     const elements: any[] = [];
-    while (this.peek().type !== 'eof' && this.peek().value !== '}') {
-      elements.push(this.peek().value === '{' ? this.parseArrayLiteral() : this.parseExpression());
+    while (this.peek().type !== 'eof' && !(this.peek().type === 'punct' && this.peek().value === '}')) {
+      elements.push(
+        this.peek().type === 'punct' && this.peek().value === '{' ? this.parseArrayLiteral() : this.parseExpression()
+      );
       this.match(',');
     }
     this.expect('}');
@@ -993,7 +1001,7 @@ class JavaParser {
   parseUnary(): any {
     const t = this.peek();
     // Cast check: (type) expr
-    if (t.value === '(') {
+    if (t.type === 'punct' && t.value === '(') {
       const saved = this.pos;
       this.next();
       if (this.peek().type === 'ident' && TYPE_NAMES.has(this.peek().value)) {
@@ -1008,7 +1016,7 @@ class JavaParser {
       }
       this.pos = saved;
     }
-    if (['!', '-', '+', '++', '--', '~'].includes(t.value)) {
+    if (t.type === 'op' && ['!', '-', '+', '++', '--', '~'].includes(t.value)) {
       this.next();
       return { kind: 'unary', line: t.line, op: t.value, expr: this.parseUnary() };
     }
@@ -1053,7 +1061,7 @@ class JavaParser {
   parseArgList(): any[] {
     this.expect('(');
     const args: any[] = [];
-    while (this.peek().type !== 'eof' && this.peek().value !== ')') {
+    while (this.peek().type !== 'eof' && !(this.peek().type === 'punct' && this.peek().value === ')')) {
       args.push(this.parseExpression());
       this.match(',');
     }
@@ -1072,7 +1080,7 @@ class JavaParser {
     }
     if (t.type === 'string' || t.type === 'char') {
       this.next();
-      return { kind: 'literal', line: t.line, value: t.value };
+      return { kind: 'literal', line: t.line, value: t.value, isChar: t.type === 'char' };
     }
     if (t.value === 'true' || t.value === 'false') {
       this.next();
@@ -1176,7 +1184,7 @@ function toJavaString(val: any): string {
   if (typeof val === 'object' && val.__type === 'Optional') {
     return val.present ? `Optional[${toJavaString(val.value)}]` : 'Optional.empty';
   }
-  if (typeof val === 'object' && val.__type === 'StringBuilder') {
+  if (typeof val === 'object' && (val.__type === 'StringBuilder' || val.__type === 'LocalDate')) {
     return val.text;
   }
   return String(val);
@@ -1488,6 +1496,9 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
       count() {
         return this.data.length;
       },
+      reduce(identity: any, fn: any) {
+        return this.data.reduce((acc: any, x: any) => fn(acc, x), identity);
+      },
       forEach(fn: any) {
         this.data.forEach((x: any) => fn(x));
       },
@@ -1535,20 +1546,29 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
 
   function evalBuiltinMemberCall(obj: any, name: string, args: any[], currentCls: ClassDef | null, line: number): any {
     if (obj === '__System_out') {
+      const appendText = (text: string) => {
+        const parts = text.split('\n');
+        if (stdout.length === 0) {
+          stdout.push(parts[0]);
+        } else {
+          stdout[stdout.length - 1] += parts[0];
+        }
+        for (let p = 1; p < parts.length; p++) {
+          stdout.push(parts[p]);
+        }
+      };
+
       if (name === 'println') {
-        stdout.push(args.length === 0 ? '' : toJavaString(args[0]));
+        const text = args.length === 0 ? '' : toJavaString(args[0]);
+        appendText(text + '\n');
         return undefined;
       }
       if (name === 'print') {
-        const text = toJavaString(args[0]);
-        if (stdout.length === 0) stdout.push(text);
-        else stdout[stdout.length - 1] += text;
+        appendText(toJavaString(args[0]));
         return undefined;
       }
       if (name === 'printf') {
-        const text = formatPrintf(String(args[0] ?? ''), args.slice(1));
-        if (stdout.length === 0) stdout.push(text);
-        else stdout[stdout.length - 1] += text;
+        appendText(formatPrintf(String(args[0] ?? ''), args.slice(1)));
         return undefined;
       }
     }
@@ -1601,6 +1621,17 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
         (args[0] as any[]).sort((a, b) => a - b);
         return undefined;
       }
+      if (name === 'equals') {
+        const a = args[0] as any[];
+        const b = args[1] as any[];
+        if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+        return a.every((v, idx) => v === b[idx]);
+      }
+      if (name === 'copyOf') {
+        const src = Array.isArray(args[0]) ? args[0] : [];
+        const len = Math.max(0, Number(args[1]) || 0);
+        return Array.from({ length: len }, (_, i) => (i < src.length ? src[i] : 0));
+      }
       if (name === 'stream') return makeStream(args[0] ?? []);
     }
     if (obj === '__Collections') {
@@ -1635,13 +1666,33 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
       if (name === 'groupingBy') return { kind: 'groupingBy', keyFn: args[0], downstream: args[1] };
     }
     if (obj === '__LocalDate') {
+      const makeLocalDateObj = (y: number, m: number, d: number): any => {
+        const dt = new Date(Date.UTC(y, m - 1, d));
+        const text = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+        return {
+          __type: 'LocalDate',
+          ms: dt.getTime(),
+          text,
+          format: () => text,
+          plusDays: (days: number) => {
+            const next = new Date(dt.getTime() + Number(days) * 86400000);
+            return makeLocalDateObj(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate());
+          },
+          minusDays: (days: number) => {
+            const next = new Date(dt.getTime() - Number(days) * 86400000);
+            return makeLocalDateObj(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate());
+          },
+          isAfter: (other: any) => dt.getTime() > (other?.ms ?? Date.parse(String(other?.text ?? other))),
+          isBefore: (other: any) => dt.getTime() < (other?.ms ?? Date.parse(String(other?.text ?? other))),
+          isEqual: (other: any) => dt.getTime() === (other?.ms ?? Date.parse(String(other?.text ?? other))),
+        };
+      };
       if (name === 'of') {
-        const d = `${args[0]}-${String(args[1]).padStart(2, '0')}-${String(args[2]).padStart(2, '0')}`;
-        return { __type: 'LocalDate', text: d, format: () => d };
+        return makeLocalDateObj(Number(args[0]), Number(args[1]), Number(args[2]));
       }
       if (name === 'now') {
-        const d = new Date().toISOString().slice(0, 10);
-        return { __type: 'LocalDate', text: d, format: () => d };
+        const now = new Date();
+        return makeLocalDateObj(now.getUTCFullYear(), now.getUTCMonth() + 1, now.getUTCDate());
       }
     }
     if (obj === '__Instant') {
@@ -1709,6 +1760,13 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
           obj.text = obj.text.split('').reverse().join('');
           return obj;
         }
+        if (name === 'deleteCharAt') {
+          const idx = Number(args[0]);
+          if (idx >= 0 && idx < obj.text.length) {
+            obj.text = obj.text.slice(0, idx) + obj.text.slice(idx + 1);
+          }
+          return obj;
+        }
         if (name === 'toString') return obj.text;
         if (name === 'length') return obj.text.length;
         if (name === 'charAt') return obj.text[args[0]];
@@ -1746,7 +1804,9 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
       if (obj.__type === 'Stream') {
         if (typeof obj[name] === 'function') return obj[name](...args);
       }
-      if (obj.__type === 'LocalDate' && name === 'format') return obj.text;
+      if (obj.__type === 'LocalDate') {
+        if (typeof obj[name] === 'function') return obj[name](...args);
+      }
       if (typeof obj.toMillis === 'function' && name === 'toMillis') return obj.toMillis();
 
       if (Array.isArray(obj)) {
@@ -1797,6 +1857,13 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
         if (name === 'get') return obj.get(args[0]) ?? null;
         if (name === 'getOrDefault') return obj.has(args[0]) ? obj.get(args[0]) : args[1];
         if (name === 'containsKey') return obj.has(args[0]);
+        if (name === 'remove') {
+          const prev = obj.get(args[0]);
+          obj.delete(args[0]);
+          return prev ?? null;
+        }
+        if (name === 'keySet') return Array.from(obj.keys());
+        if (name === 'values') return Array.from(obj.values());
         if (name === 'size') return obj.size;
         if (name === 'merge') {
           const k = args[0];
@@ -1810,7 +1877,7 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
         if (obj.__javaRecord && Object.prototype.hasOwnProperty.call(obj.fields, name)) {
           return obj.fields[name];
         }
-        if (name === 'getMessage' && obj.fields?.message !== undefined) return obj.fields.message;
+        if (name === 'getMessage') return obj.fields?.message ?? '';
         return invokeMethod(obj.__cls, obj, name, args, line);
       }
       if (obj.__staticClass) {
@@ -1838,6 +1905,15 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
       if (name === 'endsWith') return obj.endsWith(String(args[0]));
       if (name === 'isEmpty') return obj.length === 0;
       if (name === 'toCharArray') return obj.split('');
+      if (name === 'compareTo') {
+        const other = String(args[0] ?? '');
+        return obj < other ? -1 : obj > other ? 1 : 0;
+      }
+      if (name === 'compareToIgnoreCase') {
+        const a = obj.toLowerCase();
+        const b = String(args[0] ?? '').toLowerCase();
+        return a < b ? -1 : a > b ? 1 : 0;
+      }
     }
 
     if (typeof obj === 'function') {
@@ -1888,6 +1964,9 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
   function assignTarget(node: any, op: string, rval: any, env: Env, currentCls: ClassDef | null, instance: any): any {
     const computeNew = (cur: any) => {
       if (op === '=') return rval;
+      if (op === '+=' && typeof cur === 'string' && cur.length === 1 && typeof rval === 'number') {
+        return String.fromCharCode(cur.charCodeAt(0) + rval);
+      }
       if (op === '+=') return cur + rval;
       if (op === '-=') return cur - rval;
       if (op === '*=') return cur * rval;
@@ -2049,7 +2128,15 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
           }
           if (node.callee.name === 'super' && currentCls?.parentName && instance) {
             const pCls = classMap.get(currentCls.parentName);
-            if (pCls) runConstructor(pCls, instance, args);
+            if (pCls) {
+              runConstructor(pCls, instance, args);
+            } else if (
+              ['RuntimeException', 'Exception', 'Throwable', 'IllegalArgumentException', 'IllegalStateException'].includes(
+                currentCls.parentName
+              )
+            ) {
+              instance.fields.message = args[0] !== undefined ? toJavaString(args[0]) : '';
+            }
             return undefined;
           }
           if (!currentCls) throw new JavaError(`Cannot call '${node.callee.name}' outside a class`, node.line);
@@ -2098,16 +2185,31 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
         if (node.op === '||') return Boolean(evalExpr(node.left, env, currentCls, instance)) || Boolean(evalExpr(node.right, env, currentCls, instance));
         const l = evalExpr(node.left, env, currentCls, instance);
         const r = evalExpr(node.right, env, currentCls, instance);
+        const toCharNum = (v: any) => (typeof v === 'string' && v.length === 1 ? v.charCodeAt(0) : v);
         switch (node.op) {
           case '+':
+            if ((node.left?.isChar && typeof r === 'number') || (node.right?.isChar && typeof l === 'number')) {
+              return toCharNum(l) + toCharNum(r);
+            }
             return typeof l === 'string' || typeof r === 'string' ? toJavaString(l) + toJavaString(r) : l + r;
           case '-':
-            return l - r;
+            return toCharNum(l) - toCharNum(r);
           case '*':
             return l * r;
-          case '/':
+          case '/': {
             if (r === 0) throw new JavaError('ArithmeticException: / by zero', node.line);
-            return Number.isInteger(l) && Number.isInteger(r) ? Math.trunc(l / r) : l / r;
+            const hasFloat = (n: any): boolean => {
+              if (!n || typeof n !== 'object') return false;
+              if (n.isFloat) return true;
+              if (n.kind === 'cast' && (n.castType === 'double' || n.castType === 'float')) return true;
+              if (n.kind === 'binary') return hasFloat(n.left) || hasFloat(n.right);
+              if (n.kind === 'unary') return hasFloat(n.expr);
+              return false;
+            };
+            return Number.isInteger(l) && Number.isInteger(r) && !hasFloat(node.left) && !hasFloat(node.right)
+              ? Math.trunc(l / r)
+              : l / r;
+          }
           case '%':
             return l % r;
           case '==':
@@ -2546,7 +2648,7 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
 
   try {
     invokeMethod(entryClass, null, 'main', [[]], mainList[0].line);
-    const resultText = stdout.join('\n');
+    const resultText = stdout.join('\n').replace(/\n$/, '');
     return {
       ok: true,
       output: resultText || '(Program finished with 0 output)',
@@ -2559,14 +2661,14 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
       const msg = err.errorObj?.fields?.message ?? toJavaString(err.errorObj);
       return {
         ok: false,
-        output: stdout.join('\n'),
+        output: stdout.join('\n').replace(/\n$/, ''),
         error: `Uncaught ${err.errorObj?.__className ?? 'Exception'}: ${msg}`,
         elapsedMs: Math.round(performance.now() - start),
       };
     }
     return {
       ok: false,
-      output: stdout.join('\n'),
+      output: stdout.join('\n').replace(/\n$/, ''),
       error: `${err?.line ? `Line ${err.line}: ` : ''}${err?.message ?? 'Runtime error'}`,
       elapsedMs: Math.round(performance.now() - start),
     };

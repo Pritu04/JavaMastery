@@ -17,6 +17,7 @@ import {
   Play,
   RotateCcw,
   Search,
+  Workflow,
   X,
 } from 'lucide-react';
 import {
@@ -37,6 +38,7 @@ import { CourseSlug, TopicItem } from '../types/domain';
 import { useAuth } from '../context/AuthContext';
 import { CodeBlock } from '../components/CodeBlock';
 import { CodePlaygroundWindow } from '../components/CodePlaygroundWindow';
+import { CourseFlowDiagram } from '../components/CourseFlowDiagram';
 import { DeepDivePanel } from '../components/DeepDivePanel';
 import { InternshipRoadmapView } from '../components/InternshipRoadmapView';
 import { UpgradeModal } from '../components/UpgradeModal';
@@ -55,7 +57,7 @@ import {
 import { buildAssignmentDeepDive, buildProgramDeepDive } from '../utils/deepDiveBuilder';
 import { buildCompleteCodeLineNotes } from '../utils/detailedNotes';
 
-type LearnTab = 'syllabus' | 'internship' | 'assignments' | 'programs' | 'patterns';
+type LearnTab = 'syllabus' | 'flow' | 'internship' | 'assignments' | 'programs' | 'patterns';
 
 const ASSIGNMENTS_STORAGE_KEY = 'jm_completed_assignments';
 
@@ -133,7 +135,7 @@ export function LearnHubPage() {
 
   const rawTab = searchParams.get('tab');
   const activeTab: LearnTab =
-    rawTab === 'internship' || rawTab === 'assignments' || rawTab === 'programs' || rawTab === 'patterns'
+    rawTab === 'flow' || rawTab === 'internship' || rawTab === 'assignments' || rawTab === 'programs' || rawTab === 'patterns'
       ? rawTab
       : 'syllabus';
 
@@ -215,6 +217,9 @@ export function LearnHubPage() {
 
   // Programming Assignments state
   const [assignmentCourse, setAssignmentCourse] = useState<CourseSlug | 'all'>('all');
+  const [assignmentDifficulty, setAssignmentDifficulty] = useState<'ALL' | 'EASY' | 'MEDIUM' | 'HARD'>('ALL');
+  const [assignmentQuery, setAssignmentQuery] = useState('');
+  const [assignmentPage, setAssignmentPage] = useState(1);
   const [expandedSolutions, setExpandedSolutions] = useState<Record<string, boolean>>({});
   const [openPracticeIds, setOpenPracticeIds] = useState<Record<string, boolean>>({ 'assign-java-1': true });
   const [assignmentCustomCode, setAssignmentCustomCode] = useState<Record<string, string>>({});
@@ -222,10 +227,12 @@ export function LearnHubPage() {
 
   // Classic Logic Programs state
   const [programCategory, setProgramCategory] = useState<'ALL' | LogicProgramItem['category']>('ALL');
+  const [programQuery, setProgramQuery] = useState('');
   const [selectedProgramId, setSelectedProgramId] = useState<string>(LOGIC_PROGRAMS[0].id);
 
   // Pattern Programming Lab state
   const [patternCategory, setPatternCategory] = useState<'ALL' | PatternProgramItem['category']>('ALL');
+  const [patternQuery, setPatternQuery] = useState('');
   const [selectedPatternId, setSelectedPatternId] = useState<string>(PATTERN_PROGRAMS[0].id);
   const [patternRows, setPatternRows] = useState<number>(5);
 
@@ -340,18 +347,49 @@ export function LearnHubPage() {
 
   const filteredAssignments = useMemo(() => {
     const effectiveFilter = activeCourse !== 'all' && assignmentCourse === 'all' ? activeCourse : assignmentCourse;
-    if (effectiveFilter === 'all') return PROGRAMMING_ASSIGNMENTS;
-    return PROGRAMMING_ASSIGNMENTS.filter((a) => a.courseSlug === effectiveFilter);
-  }, [activeCourse, assignmentCourse]);
+    const q = assignmentQuery.trim().toLowerCase();
+    return PROGRAMMING_ASSIGNMENTS.filter((a) => {
+      if (effectiveFilter !== 'all' && a.courseSlug !== effectiveFilter) return false;
+      if (assignmentDifficulty !== 'ALL' && a.difficulty !== assignmentDifficulty) return false;
+      if (!q) return true;
+      return (
+        a.title.toLowerCase().includes(q) ||
+        a.problemStatement.toLowerCase().includes(q) ||
+        a.solutionExplanation.toLowerCase().includes(q)
+      );
+    });
+  }, [activeCourse, assignmentCourse, assignmentDifficulty, assignmentQuery]);
+
+  const ASSIGNMENTS_PER_PAGE = 10;
+  const totalAssignmentPages = Math.max(1, Math.ceil(filteredAssignments.length / ASSIGNMENTS_PER_PAGE));
+  const safeAssignmentPage = Math.min(assignmentPage, totalAssignmentPages);
+  const paginatedAssignments = useMemo(() => {
+    const start = (safeAssignmentPage - 1) * ASSIGNMENTS_PER_PAGE;
+    return filteredAssignments.slice(start, start + ASSIGNMENTS_PER_PAGE);
+  }, [filteredAssignments, safeAssignmentPage]);
+
+  const assignmentIndexMap = useMemo(() => {
+    const map = new Map<string, number>();
+    PROGRAMMING_ASSIGNMENTS.forEach((a, idx) => map.set(a.id, idx + 1));
+    return map;
+  }, []);
+
+  useEffect(() => {
+    setAssignmentPage(1);
+  }, [activeCourse, assignmentCourse, assignmentDifficulty, assignmentQuery]);
 
   const FREE_ASSIGNMENT_IDS = useMemo(() => new Set(PROGRAMMING_ASSIGNMENTS.slice(0, 2).map((a) => a.id)), []);
   const FREE_PROGRAM_IDS = useMemo(() => new Set(LOGIC_PROGRAMS.slice(0, 2).map((p) => p.id)), []);
   const FREE_PATTERN_IDS = useMemo(() => new Set(PATTERN_PROGRAMS.slice(0, 2).map((p) => p.id)), []);
 
   const filteredPrograms = useMemo(() => {
-    if (programCategory === 'ALL') return LOGIC_PROGRAMS;
-    return LOGIC_PROGRAMS.filter((p) => p.category === programCategory);
-  }, [programCategory]);
+    const q = programQuery.trim().toLowerCase();
+    return LOGIC_PROGRAMS.filter((p) => {
+      if (programCategory !== 'ALL' && p.category !== programCategory) return false;
+      if (!q) return true;
+      return p.title.toLowerCase().includes(q) || p.simpleSummary.toLowerCase().includes(q);
+    });
+  }, [programCategory, programQuery]);
 
   const rawActiveProgram =
     filteredPrograms.find((p) => p.id === selectedProgramId) ?? filteredPrograms[0] ?? LOGIC_PROGRAMS[0];
@@ -359,9 +397,13 @@ export function LearnHubPage() {
     proAccess || FREE_PROGRAM_IDS.has(rawActiveProgram.id) ? rawActiveProgram : LOGIC_PROGRAMS[0];
 
   const filteredPatterns = useMemo(() => {
-    if (patternCategory === 'ALL') return PATTERN_PROGRAMS;
-    return PATTERN_PROGRAMS.filter((p) => p.category === patternCategory);
-  }, [patternCategory]);
+    const q = patternQuery.trim().toLowerCase();
+    return PATTERN_PROGRAMS.filter((p) => {
+      if (patternCategory !== 'ALL' && p.category !== patternCategory) return false;
+      if (!q) return true;
+      return p.title.toLowerCase().includes(q) || p.simpleRule.toLowerCase().includes(q);
+    });
+  }, [patternCategory, patternQuery]);
 
   const rawActivePattern =
     filteredPatterns.find((p) => p.id === selectedPatternId) ?? filteredPatterns[0] ?? PATTERN_PROGRAMS[0];
@@ -415,7 +457,9 @@ export function LearnHubPage() {
           {LOGIC_PROGRAMS.length + PATTERN_PROGRAMS.length} Coding Programs
         </p>
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight">
-          {activeTab === 'internship'
+          {activeTab === 'flow'
+            ? 'Course Flowchart: Start to Placement'
+            : activeTab === 'internship'
             ? '12-Week Industry Java Full Stack Internship'
             : activeTab === 'assignments'
             ? 'Hands-On Programming Assignments'
@@ -428,7 +472,9 @@ export function LearnHubPage() {
             : 'Syllabus, Easy Notes & Live Java Runner'}
         </h1>
         <p className="mt-2 text-sm sm:text-base text-slate-300 max-w-3xl">
-          {activeTab === 'internship'
+          {activeTab === 'flow'
+            ? 'Interactive ANSI Flowchart mapping every step from Core Java Start through SQL, Spring Boot, React, Projects, the Quiz Gate, and Placement PDFs.'
+            : activeTab === 'internship'
             ? 'Beginner-to-job-ready 10-phase roadmap covering Java, OOP, Collections, SQL, JDBC, Web, Spring Boot, JPA, DevOps tools, and Capstone delivery.'
             : activeTab === 'assignments'
             ? 'Write, run, and test real coding exercises across Core Java, Spring Boot, MySQL, and React JS—or export straight to IntelliJ IDEA.'
@@ -449,8 +495,8 @@ export function LearnHubPage() {
           onClick={() => switchTab('syllabus')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'syllabus'
-              ? 'bg-lime-400 text-slate-950'
-              : 'border border-slate-800 bg-[#0B1120] text-slate-200 hover:border-slate-600'
+              ? 'bg-sky-400 text-slate-950'
+              : 'border border-slate-800 bg-[#0F1624] text-slate-200 hover:border-slate-600'
           }`}
         >
           <BookOpen className="h-4 w-4" />
@@ -459,11 +505,24 @@ export function LearnHubPage() {
 
         <button
           type="button"
+          onClick={() => switchTab('flow')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            activeTab === 'flow'
+              ? 'bg-sky-400 text-slate-950'
+              : 'border border-slate-800 bg-[#0F1624] text-slate-200 hover:border-slate-600'
+          }`}
+        >
+          <Workflow className="h-4 w-4" />
+          <span>Course Flowchart</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => switchTab('internship')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'internship'
-              ? 'bg-lime-400 text-slate-950'
-              : 'border border-slate-800 bg-[#0B1120] text-slate-200 hover:border-slate-600'
+              ? 'bg-sky-400 text-slate-950'
+              : 'border border-slate-800 bg-[#0F1624] text-slate-200 hover:border-slate-600'
           }`}
         >
           <Layers className="h-4 w-4" />
@@ -475,8 +534,8 @@ export function LearnHubPage() {
           onClick={() => switchTab('assignments')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'assignments'
-              ? 'bg-lime-400 text-slate-950'
-              : 'border border-slate-800 bg-[#0B1120] text-slate-200 hover:border-slate-600'
+              ? 'bg-sky-400 text-slate-950'
+              : 'border border-slate-800 bg-[#0F1624] text-slate-200 hover:border-slate-600'
           }`}
         >
           <ListChecks className="h-4 w-4" />
@@ -488,8 +547,8 @@ export function LearnHubPage() {
           onClick={() => switchTab('programs')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'programs'
-              ? 'bg-lime-400 text-slate-950'
-              : 'border border-slate-800 bg-[#0B1120] text-slate-200 hover:border-slate-600'
+              ? 'bg-sky-400 text-slate-950'
+              : 'border border-slate-800 bg-[#0F1624] text-slate-200 hover:border-slate-600'
           }`}
         >
           <FileCode2 className="h-4 w-4" />
@@ -501,8 +560,8 @@ export function LearnHubPage() {
           onClick={() => switchTab('patterns')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'patterns'
-              ? 'bg-lime-400 text-slate-950'
-              : 'border border-slate-800 bg-[#0B1120] text-slate-200 hover:border-slate-600'
+              ? 'bg-sky-400 text-slate-950'
+              : 'border border-slate-800 bg-[#0F1624] text-slate-200 hover:border-slate-600'
           }`}
         >
           <Grid3X3 className="h-4 w-4" />
@@ -512,12 +571,12 @@ export function LearnHubPage() {
 
       {/* Free Preview Status Strip */}
       {!proAccess && (
-        <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-lime-400/30 bg-[#0B1120] px-4 py-3">
+        <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-sky-400/30 bg-[#0F1624] px-4 py-3">
           <div className="flex items-start sm:items-center gap-2.5 text-xs text-slate-200">
-            <Crown className="h-4 w-4 text-lime-400 shrink-0 mt-0.5 sm:mt-0" />
+            <Crown className="h-4 w-4 text-sky-400 shrink-0 mt-0.5 sm:mt-0" />
             <span>
-              <strong className="text-lime-300">Free Preview Mode:</strong> Explore Core Java Ch. 1–3 &amp; Track Ch. 1 free (
-              <span className="font-mono text-cyan-300 tabular-nums">
+              <strong className="text-sky-300">Free Preview Mode:</strong> Explore Core Java Ch. 1–3 &amp; Track Ch. 1 free (
+              <span className="font-mono text-sky-300 tabular-nums">
                 {remainingFreeLessons} of {FREE_LESSON_LIMIT}
               </span>{' '}
               free chapters remaining).
@@ -531,7 +590,7 @@ export function LearnHubPage() {
                 targetUrl: `${location.pathname}${location.search}`,
               })
             }
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-lime-400 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-lime-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-400 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <span>Continue with Pro</span>
             <ArrowRight className="h-3.5 w-3.5" />
@@ -539,6 +598,7 @@ export function LearnHubPage() {
         </div>
       )}
 
+      {activeTab === 'flow' && <CourseFlowDiagram embedded />}
       {activeTab === 'internship' && <InternshipRoadmapView />}
 
       {/* TAB 1: SYLLABUS & NOTES + LIVE RUNNER & INTELLIJ WORKSPACE */}
@@ -975,45 +1035,147 @@ export function LearnHubPage() {
       {/* TAB 2: PROGRAMMING ASSIGNMENTS */}
       {activeTab === 'assignments' && (
         <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-slate-800 bg-[#0B1120] p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setAssignmentCourse('all')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  assignmentCourse === 'all'
-                    ? 'bg-blue-600 text-white'
-                    : 'border border-slate-800 bg-[#07090E] text-slate-300 hover:border-slate-600'
-                }`}
-              >
-                All Courses ({PROGRAMMING_ASSIGNMENTS.length})
-              </button>
-              {COURSES.map((c) => {
-                const count = PROGRAMMING_ASSIGNMENTS.filter((a) => a.courseSlug === c.slug).length;
-                return (
-                  <button
-                    key={c.slug}
-                    type="button"
-                    onClick={() => setAssignmentCourse(c.slug)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      assignmentCourse === c.slug
-                        ? 'bg-blue-600 text-white'
-                        : 'border border-slate-800 bg-[#07090E] text-slate-300 hover:border-slate-600'
-                    }`}
-                  >
-                    {c.title} ({count})
-                  </button>
-                );
-              })}
+          <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-4 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAssignmentCourse('all')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    assignmentCourse === 'all'
+                      ? 'bg-blue-600 text-white'
+                      : 'border border-slate-800 bg-[#07090E] text-slate-300 hover:border-slate-600'
+                  }`}
+                >
+                  All Courses ({PROGRAMMING_ASSIGNMENTS.length})
+                </button>
+                {COURSES.map((c) => {
+                  const count = PROGRAMMING_ASSIGNMENTS.filter((a) => a.courseSlug === c.slug).length;
+                  return (
+                    <button
+                      key={c.slug}
+                      type="button"
+                      onClick={() => setAssignmentCourse(c.slug)}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        assignmentCourse === c.slug
+                          ? 'bg-blue-600 text-white'
+                          : 'border border-slate-800 bg-[#07090E] text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      {c.title} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="text-xs font-mono text-emerald-400 tabular-nums shrink-0">
+                Completed: {completedAssignmentSet.size} / {PROGRAMMING_ASSIGNMENTS.length} Assignments
+              </div>
             </div>
 
-            <div className="text-xs font-mono text-emerald-400 tabular-nums shrink-0">
-              Completed: {completedAssignmentSet.size} / {PROGRAMMING_ASSIGNMENTS.length} Assignments
+            <div className="flex flex-col md:flex-row gap-3 pt-2 border-t border-slate-800/80">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  aria-label="Search programming assignments"
+                  value={assignmentQuery}
+                  onChange={(e) => setAssignmentQuery(e.target.value)}
+                  placeholder="Search assignments (Two-Sum, Matrix, OOP, SQL, Spring, React)..."
+                  className="w-full rounded-lg border border-slate-800 bg-[#07090E] pl-9 pr-9 py-2 text-xs sm:text-sm text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+                />
+                {assignmentQuery.length > 0 && (
+                  <button
+                    type="button"
+                    aria-label="Clear assignment search"
+                    onClick={() => setAssignmentQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#07090E] p-1 shrink-0 overflow-x-auto">
+                {(['ALL', 'EASY', 'MEDIUM', 'HARD'] as const).map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => setAssignmentDifficulty(lvl)}
+                    className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      assignmentDifficulty === lvl ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {lvl === 'ALL' ? 'All Difficulty' : lvl.charAt(0) + lvl.slice(1).toLowerCase()}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
+          {filteredAssignments.length === 0 ? (
+            <div className="rounded-2xl border border-slate-800 bg-[#0B1120] p-8 text-center">
+              <p className="text-sm font-medium text-white">No assignments match your current filter.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setAssignmentCourse('all');
+                  setAssignmentDifficulty('ALL');
+                  setAssignmentQuery('');
+                }}
+                className="mt-3 rounded-lg bg-sky-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-300 cursor-pointer"
+              >
+                Reset Assignment Filters
+              </button>
+            </div>
+          ) : null}
+
+          {filteredAssignments.length > 0 && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-800/80 bg-[#0B1120] px-4 py-3 text-xs text-slate-300">
+              <span className="font-mono tabular-nums">
+                Showing {(safeAssignmentPage - 1) * ASSIGNMENTS_PER_PAGE + 1}–
+                {Math.min(safeAssignmentPage * ASSIGNMENTS_PER_PAGE, filteredAssignments.length)} of{' '}
+                {filteredAssignments.length} Assignments
+              </span>
+              {totalAssignmentPages > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safeAssignmentPage <= 1}
+                    onClick={() => setAssignmentPage((p) => Math.max(1, p - 1))}
+                    className="rounded-md border border-slate-800 bg-[#07090E] px-2.5 py-1 text-xs font-semibold text-slate-300 hover:border-slate-600 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Prev
+                  </button>
+                  {Array.from({ length: totalAssignmentPages }, (_, idx) => idx + 1).map((pageNum) => (
+                    <button
+                      key={pageNum}
+                      type="button"
+                      onClick={() => setAssignmentPage(pageNum)}
+                      className={`rounded-md px-2.5 py-1 text-xs font-mono font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                        pageNum === safeAssignmentPage
+                          ? 'bg-sky-400 text-slate-950'
+                          : 'border border-slate-800 bg-[#07090E] text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      {pageNum}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={safeAssignmentPage >= totalAssignmentPages}
+                    onClick={() => setAssignmentPage((p) => Math.min(totalAssignmentPages, p + 1))}
+                    className="rounded-md border border-slate-800 bg-[#07090E] px-2.5 py-1 text-xs font-semibold text-slate-300 hover:border-slate-600 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Next
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="space-y-5">
-            {filteredAssignments.map((assignment) => {
+            {paginatedAssignments.map((assignment) => {
               const done = completedAssignmentSet.has(assignment.id);
               const assignmentLocked = !proAccess && !FREE_ASSIGNMENT_IDS.has(assignment.id);
               const showSolution = !assignmentLocked && !!expandedSolutions[assignment.id];
@@ -1021,6 +1183,7 @@ export function LearnHubPage() {
               const courseLabel =
                 COURSES.find((c) => c.slug === assignment.courseSlug)?.title ?? assignment.courseSlug;
               const runnerInitial = assignmentCustomCode[assignment.id] ?? buildAssignmentStarter(assignment);
+              const assignmentNum = assignmentIndexMap.get(assignment.id) ?? 1;
 
               return (
                 <article
@@ -1030,6 +1193,10 @@ export function LearnHubPage() {
                   <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                     <div>
                       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 mb-2">
+                        <span className="font-mono text-slate-300 tabular-nums">
+                          #{String(assignmentNum).padStart(2, '0')}
+                        </span>
+                        <span aria-hidden="true">·</span>
                         <span className="text-cyan-400 font-semibold">{courseLabel}</span>
                         <span aria-hidden="true">·</span>
                         <span>{assignment.difficulty}</span>
@@ -1233,6 +1400,55 @@ export function LearnHubPage() {
               );
             })}
           </div>
+
+          {totalAssignmentPages > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800/80 bg-[#0B1120] px-4 py-3 text-xs text-slate-300">
+              <span className="font-mono tabular-nums">
+                Page {safeAssignmentPage} of {totalAssignmentPages} · {filteredAssignments.length} Assignments
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={safeAssignmentPage <= 1}
+                  onClick={() => {
+                    setAssignmentPage((p) => Math.max(1, p - 1));
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="rounded-md border border-slate-800 bg-[#07090E] px-2.5 py-1 text-xs font-semibold text-slate-300 hover:border-slate-600 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Prev
+                </button>
+                {Array.from({ length: totalAssignmentPages }, (_, idx) => idx + 1).map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    onClick={() => {
+                      setAssignmentPage(pageNum);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className={`rounded-md px-2.5 py-1 text-xs font-mono font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
+                      pageNum === safeAssignmentPage
+                        ? 'bg-sky-400 text-slate-950'
+                        : 'border border-slate-800 bg-[#07090E] text-slate-300 hover:border-slate-600'
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={safeAssignmentPage >= totalAssignmentPages}
+                  onClick={() => {
+                    setAssignmentPage((p) => Math.min(totalAssignmentPages, p + 1));
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="rounded-md border border-slate-800 bg-[#07090E] px-2.5 py-1 text-xs font-semibold text-slate-300 hover:border-slate-600 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1240,69 +1456,100 @@ export function LearnHubPage() {
       {activeTab === 'programs' && (
         <div className="space-y-6">
           <div className="flex flex-wrap items-center gap-2">
-            {(['ALL', 'Number Logic', 'Series & Math', 'Array & Search', 'String Logic'] as const).map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => {
-                  setProgramCategory(cat);
-                  const first = cat === 'ALL' ? LOGIC_PROGRAMS[0] : LOGIC_PROGRAMS.find((p) => p.category === cat);
-                  if (first) setSelectedProgramId(first.id);
-                }}
-                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  programCategory === cat
-                    ? 'bg-blue-600 text-white'
-                    : 'border border-slate-800 bg-[#0B1120] text-slate-300 hover:border-slate-600'
-                }`}
-              >
-                {cat === 'ALL' ? `All Programs (${LOGIC_PROGRAMS.length})` : cat}
-              </button>
-            ))}
+            {(['ALL', 'Number Logic', 'Series & Math', 'Array & Search', 'String Logic'] as const).map((cat) => {
+              const count = cat === 'ALL' ? LOGIC_PROGRAMS.length : LOGIC_PROGRAMS.filter((p) => p.category === cat).length;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    setProgramCategory(cat);
+                    const first = cat === 'ALL' ? LOGIC_PROGRAMS[0] : LOGIC_PROGRAMS.find((p) => p.category === cat);
+                    if (first) setSelectedProgramId(first.id);
+                  }}
+                  className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    programCategory === cat
+                      ? 'bg-blue-600 text-white'
+                      : 'border border-slate-800 bg-[#0B1120] text-slate-300 hover:border-slate-600'
+                  }`}
+                >
+                  {cat === 'ALL' ? `All Programs (${count})` : `${cat} (${count})`}
+                </button>
+              );
+            })}
           </div>
 
-          <div className="flex flex-col lg:flex-row gap-6">
+          <div className="flex flex-col lg:flex-row gap-6 items-start">
             {/* Program Selector Rail */}
-            <aside className="lg:w-80 shrink-0">
-              <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-3 space-y-1">
-                {filteredPrograms.map((prog, index) => {
-                  const selected = prog.id === activeProgram.id;
-                  const progLocked = !proAccess && !FREE_PROGRAM_IDS.has(prog.id);
-                  return (
+            <aside className="w-full lg:w-80 shrink-0">
+              <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-3 space-y-2">
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    aria-label="Filter logic programs"
+                    value={programQuery}
+                    onChange={(e) => setProgramQuery(e.target.value)}
+                    placeholder="Filter logic programs..."
+                    className="w-full rounded-lg border border-slate-800 bg-[#07090E] pl-8 pr-8 py-1.5 text-xs text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+                  />
+                  {programQuery.length > 0 && (
                     <button
-                      key={prog.id}
                       type="button"
-                      onClick={() => {
-                        if (progLocked) {
-                          openUpgradePrompt({
-                            reason: 'pro-chapter',
-                            title: `Unlock Logic Program: ${prog.title}`,
-                            subtitle:
-                              'The first 2 logic programs are included in the Free Preview. Upgrade to JavaMastery Pro to unlock all algorithms, dry-run traces, and live runner templates.',
-                            targetUrl: '/learn?tab=programs',
-                          });
-                          return;
-                        }
-                        setSelectedProgramId(prog.id);
-                      }}
-                      className={`w-full text-left rounded-lg px-3 py-2.5 transition-colors cursor-pointer ${
-                        selected
-                          ? 'bg-blue-600/20 border border-blue-500/40 text-white'
-                          : 'text-slate-300 hover:bg-slate-800/60 border border-transparent'
-                      }`}
+                      aria-label="Clear logic program filter"
+                      onClick={() => setProgramQuery('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
                     >
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
-                        <span>
-                          {String(index + 1).padStart(2, '0')} · {prog.category}
-                        </span>
-                        <span className="inline-flex items-center gap-1 font-mono text-cyan-400">
-                          {progLocked && <Lock className="h-3 w-3 text-amber-400" />}
-                          {prog.difficulty}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-sm font-semibold truncate">{prog.title}</p>
+                      <X className="h-3.5 w-3.5" />
                     </button>
-                  );
-                })}
+                  )}
+                </div>
+
+                <div className="space-y-1 lg:max-h-[680px] lg:overflow-y-auto pr-1">
+                  {filteredPrograms.length === 0 ? (
+                    <p className="px-2 py-4 text-xs text-slate-400 text-center">No matching logic programs.</p>
+                  ) : (
+                    filteredPrograms.map((prog, index) => {
+                      const selected = prog.id === activeProgram.id;
+                      const progLocked = !proAccess && !FREE_PROGRAM_IDS.has(prog.id);
+                      return (
+                        <button
+                          key={prog.id}
+                          type="button"
+                          onClick={() => {
+                            if (progLocked) {
+                              openUpgradePrompt({
+                                reason: 'pro-chapter',
+                                title: `Unlock Logic Program: ${prog.title}`,
+                                subtitle:
+                                  'The first 2 logic programs are included in the Free Preview. Upgrade to JavaMastery Pro to unlock all algorithms, dry-run traces, and live runner templates.',
+                                targetUrl: '/learn?tab=programs',
+                              });
+                              return;
+                            }
+                            setSelectedProgramId(prog.id);
+                          }}
+                          className={`w-full text-left rounded-lg px-3 py-2.5 transition-colors cursor-pointer ${
+                            selected
+                              ? 'bg-blue-600/20 border border-blue-500/40 text-white'
+                              : 'text-slate-300 hover:bg-slate-800/60 border border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                            <span>
+                              {String(index + 1).padStart(2, '0')} · {prog.category}
+                            </span>
+                            <span className="inline-flex items-center gap-1 font-mono text-cyan-400">
+                              {progLocked && <Lock className="h-3 w-3 text-amber-400" />}
+                              {prog.difficulty}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-sm font-semibold truncate">{prog.title}</p>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
               </div>
             </aside>
 
@@ -1399,69 +1646,100 @@ export function LearnHubPage() {
       {activeTab === 'patterns' && (
         <div className="space-y-6">
           <div className="flex flex-wrap items-center gap-2">
-            {(['ALL', 'Star Patterns', 'Number Patterns', 'Alphabet & Symmetrical'] as const).map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => {
-                  setPatternCategory(cat);
-                  const first = cat === 'ALL' ? PATTERN_PROGRAMS[0] : PATTERN_PROGRAMS.find((p) => p.category === cat);
-                  if (first) setSelectedPatternId(first.id);
-                }}
-                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  patternCategory === cat
-                    ? 'bg-blue-600 text-white'
-                    : 'border border-slate-800 bg-[#0B1120] text-slate-300 hover:border-slate-600'
-                }`}
-              >
-                {cat === 'ALL' ? `All Patterns (${PATTERN_PROGRAMS.length})` : cat}
-              </button>
-            ))}
+            {(['ALL', 'Star Patterns', 'Number Patterns', 'Alphabet & Symmetrical'] as const).map((cat) => {
+              const count = cat === 'ALL' ? PATTERN_PROGRAMS.length : PATTERN_PROGRAMS.filter((p) => p.category === cat).length;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    setPatternCategory(cat);
+                    const first = cat === 'ALL' ? PATTERN_PROGRAMS[0] : PATTERN_PROGRAMS.find((p) => p.category === cat);
+                    if (first) setSelectedPatternId(first.id);
+                  }}
+                  className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    patternCategory === cat
+                      ? 'bg-blue-600 text-white'
+                      : 'border border-slate-800 bg-[#0B1120] text-slate-300 hover:border-slate-600'
+                  }`}
+                >
+                  {cat === 'ALL' ? `All Patterns (${count})` : `${cat} (${count})`}
+                </button>
+              );
+            })}
           </div>
 
-          <div className="flex flex-col lg:flex-row gap-6">
+          <div className="flex flex-col lg:flex-row gap-6 items-start">
             {/* Pattern List */}
-            <aside className="lg:w-80 shrink-0">
-              <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-3 space-y-1">
-                {filteredPatterns.map((pat, index) => {
-                  const selected = pat.id === activePattern.id;
-                  const patLocked = !proAccess && !FREE_PATTERN_IDS.has(pat.id);
-                  return (
+            <aside className="w-full lg:w-80 shrink-0">
+              <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-3 space-y-2">
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    aria-label="Filter pattern programs"
+                    value={patternQuery}
+                    onChange={(e) => setPatternQuery(e.target.value)}
+                    placeholder="Filter pattern programs..."
+                    className="w-full rounded-lg border border-slate-800 bg-[#07090E] pl-8 pr-8 py-1.5 text-xs text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+                  />
+                  {patternQuery.length > 0 && (
                     <button
-                      key={pat.id}
                       type="button"
-                      onClick={() => {
-                        if (patLocked) {
-                          openUpgradePrompt({
-                            reason: 'pro-chapter',
-                            title: `Unlock Pattern Lab: ${pat.title}`,
-                            subtitle:
-                              'The first 2 pattern labs are included in the Free Preview. Upgrade to JavaMastery Pro to unlock all nested-loop patterns and iteration tables.',
-                            targetUrl: '/learn?tab=patterns',
-                          });
-                          return;
-                        }
-                        setSelectedPatternId(pat.id);
-                      }}
-                      className={`w-full text-left rounded-lg px-3 py-2.5 transition-colors cursor-pointer ${
-                        selected
-                          ? 'bg-blue-600/20 border border-blue-500/40 text-white'
-                          : 'text-slate-300 hover:bg-slate-800/60 border border-transparent'
-                      }`}
+                      aria-label="Clear pattern program filter"
+                      onClick={() => setPatternQuery('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
                     >
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
-                        <span>
-                          {String(index + 1).padStart(2, '0')} · {pat.category}
-                        </span>
-                        <span className="inline-flex items-center gap-1 font-mono text-cyan-400">
-                          {patLocked && <Lock className="h-3 w-3 text-amber-400" />}
-                          {pat.difficulty}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-sm font-semibold truncate">{pat.title}</p>
+                      <X className="h-3.5 w-3.5" />
                     </button>
-                  );
-                })}
+                  )}
+                </div>
+
+                <div className="space-y-1 lg:max-h-[680px] lg:overflow-y-auto pr-1">
+                  {filteredPatterns.length === 0 ? (
+                    <p className="px-2 py-4 text-xs text-slate-400 text-center">No matching patterns.</p>
+                  ) : (
+                    filteredPatterns.map((pat, index) => {
+                      const selected = pat.id === activePattern.id;
+                      const patLocked = !proAccess && !FREE_PATTERN_IDS.has(pat.id);
+                      return (
+                        <button
+                          key={pat.id}
+                          type="button"
+                          onClick={() => {
+                            if (patLocked) {
+                              openUpgradePrompt({
+                                reason: 'pro-chapter',
+                                title: `Unlock Pattern Lab: ${pat.title}`,
+                                subtitle:
+                                  'The first 2 pattern labs are included in the Free Preview. Upgrade to JavaMastery Pro to unlock all nested-loop patterns and iteration tables.',
+                                targetUrl: '/learn?tab=patterns',
+                              });
+                              return;
+                            }
+                            setSelectedPatternId(pat.id);
+                          }}
+                          className={`w-full text-left rounded-lg px-3 py-2.5 transition-colors cursor-pointer ${
+                            selected
+                              ? 'bg-blue-600/20 border border-blue-500/40 text-white'
+                              : 'text-slate-300 hover:bg-slate-800/60 border border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                            <span>
+                              {String(index + 1).padStart(2, '0')} · {pat.category}
+                            </span>
+                            <span className="inline-flex items-center gap-1 font-mono text-cyan-400">
+                              {patLocked && <Lock className="h-3 w-3 text-amber-400" />}
+                              {pat.difficulty}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-sm font-semibold truncate">{pat.title}</p>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
               </div>
             </aside>
 

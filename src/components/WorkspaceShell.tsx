@@ -23,6 +23,7 @@ import {
   Trophy,
   User,
   Users,
+  Workflow,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -55,6 +56,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
 
   const primaryModules: DrawerNavItem[] = [
     { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { to: '/learn?tab=flow', label: 'Course Flowchart', icon: Workflow },
     { to: '/learn', label: 'Course Modules', icon: BookOpen, matchPrefix: '/learn' },
     { to: '/projects', label: 'DevSpace Projects', icon: Code2, matchPrefix: '/projects' },
     { to: '/arena', label: 'Coding Arena', icon: Swords, matchPrefix: '/arena' },
@@ -74,11 +76,15 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   ];
 
   const isNavActive = (item: DrawerNavItem) => {
+    const isFlowTab = location.pathname === '/learn' && location.search.includes('tab=flow');
+    if (item.to === '/learn?tab=flow') {
+      return isFlowTab;
+    }
     if (item.to === '/learn') {
-      return location.pathname === '/learn' || location.pathname.startsWith('/quiz/');
+      return (location.pathname.startsWith('/learn') && !isFlowTab) || location.pathname.startsWith('/quiz/');
     }
     if (item.matchPrefix) {
-      return location.pathname === item.to || location.pathname.startsWith(item.matchPrefix);
+      return location.pathname === item.matchPrefix || location.pathname.startsWith(item.matchPrefix);
     }
     return location.pathname === item.to;
   };

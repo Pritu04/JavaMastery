@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { ArrowDown, ArrowRight, Award, Check, Code2, Users } from 'lucide-react';
 import { ALL_TOPICS } from '../data/curriculum';
 import { DEVSPACE_PROJECTS } from '../data/projects/devspaceProjects';
+import { CourseFlowDiagram } from '../components/CourseFlowDiagram';
 import { RoleAuthPortal } from '../components/RoleAuthPortal';
 import { useAuth } from '../context/AuthContext';
 
@@ -107,27 +108,26 @@ export function LandingPage() {
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <a
-                  href="#plans"
+                  href="#course-flow"
                   className="inline-flex items-center gap-2 rounded-lg bg-sky-400 px-5 py-3 text-sm font-semibold text-slate-950 hover:bg-sky-300 transition-colors whitespace-nowrap shrink-0"
                 >
-                  <span>Explore Plans</span>
+                  <span>Course Flowchart</span>
                   <ArrowDown className="h-4 w-4" />
                 </a>
-                {isAuthenticated ? (
+                <a
+                  href="#plans"
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#0F1624] px-5 py-3 text-sm font-semibold text-white hover:border-sky-400/60 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <span>Explore Plans</span>
+                  <ArrowRight className="h-4 w-4 text-sky-400" />
+                </a>
+                {isAuthenticated && (
                   <Link
                     to={workspaceHome}
-                    className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#0F1624] px-5 py-3 text-sm font-semibold text-white hover:border-sky-400/60 transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#0F1624] px-4 py-3 text-sm font-semibold text-sky-300 hover:border-sky-400/60 transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>Open Dashboard Workspace</span>
-                    <ArrowRight className="h-4 w-4 text-sky-400" />
-                  </Link>
-                ) : (
-                  <Link
-                    to="/auth?mode=login"
-                    className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#0F1624] px-5 py-3 text-sm font-semibold text-white hover:border-sky-400/60 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <span>Already Registered? Sign In</span>
-                    <ArrowRight className="h-4 w-4 text-sky-400" />
+                    <span>Open Dashboard</span>
+                    <ArrowRight className="h-4 w-4" />
                   </Link>
                 )}
               </div>
@@ -168,7 +168,10 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* 2. Plans & Enrollment Section */}
+      {/* 2. Course Flowchart Diagram */}
+      <CourseFlowDiagram />
+
+      {/* 3. Plans & Enrollment Section */}
       <section id="plans" className="bg-[#0B101B]">
         <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 space-y-10">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">

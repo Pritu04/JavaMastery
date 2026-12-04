@@ -230,7 +230,7 @@ export function StudentDashboardPage() {
                   className="absolute inset-0 rounded-lg bg-sky-400"
                 />
               )}
-              <span className="relative z-10">Start-to-End Course Flow (01 → 06)</span>
+              <span className="relative z-10">Course Flowchart (01 → 06)</span>
             </button>
           </div>
 

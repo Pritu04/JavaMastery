@@ -1,20 +1,11 @@
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import {
-  ArrowRight,
-  Award,
-  CheckCircle2,
-  Code2,
-  Cpu,
-  Database,
-  Flag,
-  Layers,
-  Play,
-  Terminal,
-} from 'lucide-react';
+import { ArrowRight, CheckCircle2, Layers } from 'lucide-react';
 import { ALL_TOPICS } from '../data/curriculum';
 import { DEVSPACE_PROJECTS } from '../data/projects/devspaceProjects';
+
+type RoadmapFilter = 'all' | 'beginner' | 'placement';
 
 interface FlowStage {
   step: string;
@@ -30,8 +21,7 @@ interface FlowStage {
   summary: string;
   outcomes: string[];
   accentText: string;
-  accentBorder: string;
-  icon: 'terminal' | 'database' | 'cpu' | 'layers' | 'code' | 'award';
+  accentHex: string;
 }
 
 const FLOW_STAGES: FlowStage[] = [
@@ -47,15 +37,14 @@ const FLOW_STAGES: FlowStage[] = [
     startsFrom: 'Zero prior coding experience required',
     leadsTo: 'Stage 02 (SQL & MySQL) + Stage 03 (Spring Boot)',
     summary:
-      'Build rock-solid programming logic from JDK setup, variables, loops, and OOP principles through Collections, Generics, Exception Handling, and Java 21 Streams.',
+      'Build solid programming logic from JDK setup, loops, and OOP principles through Collections, Generics, Exception Handling, and Java 21 Streams.',
     outcomes: [
       'Master OOP (Encapsulation, Inheritance, Polymorphism, Abstraction)',
       'Solve 12 pattern labs & core logic programs interactively',
       'Pass topic quizzes and unlock your first XP badges',
     ],
     accentText: 'text-sky-400',
-    accentBorder: 'border-sky-400',
-    icon: 'terminal',
+    accentHex: '#38BDF8',
   },
   {
     step: '02',
@@ -76,8 +65,7 @@ const FLOW_STAGES: FlowStage[] = [
       'Practice query optimization asked in technical interviews',
     ],
     accentText: 'text-cyan-400',
-    accentBorder: 'border-cyan-400',
-    icon: 'database',
+    accentHex: '#22D3EE',
   },
   {
     step: '03',
@@ -98,8 +86,7 @@ const FLOW_STAGES: FlowStage[] = [
       'Containerize backend services cleanly with Maven & Docker',
     ],
     accentText: 'text-indigo-400',
-    accentBorder: 'border-indigo-400',
-    icon: 'cpu',
+    accentHex: '#818CF8',
   },
   {
     step: '04',
@@ -120,8 +107,7 @@ const FLOW_STAGES: FlowStage[] = [
       'Connect frontend forms directly to MySQL-backed APIs',
     ],
     accentText: 'text-blue-400',
-    accentBorder: 'border-blue-400',
-    icon: 'layers',
+    accentHex: '#60A5FA',
   },
   {
     step: '05',
@@ -142,8 +128,7 @@ const FLOW_STAGES: FlowStage[] = [
       'Win live timed BattleZone rounds & earn Winner Certificates',
     ],
     accentText: 'text-emerald-400',
-    accentBorder: 'border-emerald-400',
-    icon: 'code',
+    accentHex: '#34D399',
   },
   {
     step: '06',
@@ -164,12 +149,9 @@ const FLOW_STAGES: FlowStage[] = [
       'One-click A4 PDF downloads for offline interview preparation',
     ],
     accentText: 'text-amber-400',
-    accentBorder: 'border-amber-400',
-    icon: 'award',
+    accentHex: '#FBBF24',
   },
 ];
-
-type RoadmapFilter = 'all' | 'beginner' | 'placement';
 
 export function CourseFlowDiagram({ embedded = false }: { embedded?: boolean }) {
   const [activeStageId, setActiveStageId] = useState<string>('core-java');
@@ -179,28 +161,33 @@ export function CourseFlowDiagram({ embedded = false }: { embedded?: boolean }) 
   const activeStage = FLOW_STAGES.find((s) => s.id === activeStageId) ?? FLOW_STAGES[0];
   const activeIdx = FLOW_STAGES.findIndex((s) => s.id === activeStageId);
 
-  const isHighlightedByFilter = (id: string) => {
+  const isHighlighted = (id: string) => {
     if (trackFilter === 'all') return true;
     if (trackFilter === 'beginner') return ['core-java', 'sql', 'advanced-java'].includes(id);
     return ['projects-arena', 'interview-end'].includes(id);
   };
 
-  const renderIcon = (icon: FlowStage['icon'], className = 'h-4 w-4') => {
-    switch (icon) {
-      case 'terminal':
-        return <Terminal className={className} />;
-      case 'database':
-        return <Database className={className} />;
-      case 'cpu':
-        return <Cpu className={className} />;
-      case 'layers':
-        return <Layers className={className} />;
-      case 'code':
-        return <Code2 className={className} />;
-      case 'award':
-        return <Award className={className} />;
-    }
-  };
+  const getStage = (id: string) => FLOW_STAGES.find((s) => s.id === id)!;
+
+  const nodeInteractiveProps = (stageId: string) => ({
+    role: 'button' as const,
+    tabIndex: 0,
+    onClick: () => setActiveStageId(stageId),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        setActiveStageId(stageId);
+      }
+    },
+    style: { cursor: 'pointer' },
+  });
+
+  const animatedFlowProps = prefersReducedMotion
+    ? {}
+    : {
+        animate: { strokeDashoffset: [0, -32] },
+        transition: { repeat: Infinity, ease: 'linear' as const, duration: 1.8 },
+      };
 
   const content = (
     <div className="space-y-5">
@@ -208,23 +195,26 @@ export function CourseFlowDiagram({ embedded = false }: { embedded?: boolean }) 
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-semibold text-sky-400 mb-1">
-            Start-to-End Course Flow · {ALL_TOPICS.length} Chapters to Placement
+            Start-to-End Learning Flowchart · {ALL_TOPICS.length} Chapters to Placement
           </p>
           <h2 className="font-display text-xl sm:text-2xl font-bold text-white tracking-tight text-balance">
-            Know Exactly Where to Start &amp; Finish
+            Course Flowchart: Know Where to Start &amp; Finish
           </h2>
+          <p className="mt-1 text-xs sm:text-sm text-slate-400">
+            Follow the arrows from Start to Placement Ready. Click any process block, diamond gate, or PDF output to inspect details.
+          </p>
         </div>
 
         <div
           role="group"
           aria-label="Highlight learning path"
-          className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-800 bg-[#070A12] p-1 self-start"
+          className="inline-flex items-center gap-1 rounded-xl border border-slate-800 bg-[#070A12] p-1 self-start"
         >
           {(
             [
               { id: 'all', label: 'Full Path (01 → 06)' },
-              { id: 'beginner', label: 'Core Track (01 → 03)' },
-              { id: 'placement', label: 'Placement (05 → 06)' },
+              { id: 'beginner', label: 'Core (01–03)' },
+              { id: 'placement', label: 'Placement (05–06)' },
             ] as const
           ).map((f) => (
             <button
@@ -247,127 +237,244 @@ export function CourseFlowDiagram({ embedded = false }: { embedded?: boolean }) 
         </div>
       </div>
 
-      {/* Start / End Legend Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 text-xs border-y border-slate-800/80 py-3">
-        <div className="flex items-center gap-2 font-mono text-sky-400">
-          <Play className="h-3.5 w-3.5" />
-          <span>START: Stage 01 Core Java</span>
+      {/* Interactive SVG Flowchart Canvas */}
+      <div className="rounded-xl border border-slate-800 bg-[#070A12] p-3 sm:p-4">
+        <div className="overflow-x-auto pb-2">
+          <svg
+            viewBox="0 0 1000 405"
+            className="w-full min-w-[760px] h-auto select-none"
+            role="img"
+            aria-label="Course Flowchart diagram from Beginner Start to Placement Ready"
+          >
+            <defs>
+              <pattern id="bpGridFlow" width="24" height="24" patternUnits="userSpaceOnUse">
+                <circle cx="2" cy="2" r="1" fill="#1E293B" />
+              </pattern>
+              <marker id="arrowFlow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#38BDF8" />
+              </marker>
+              <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#FBBF24" />
+              </marker>
+            </defs>
+            <rect width="1000" height="405" rx="10" fill="url(#bpGridFlow)" />
+
+            {/* Connectors Row 1 */}
+            <line x1="158" y1="68" x2="202" y2="68" stroke="#38BDF8" strokeWidth="2" markerEnd="url(#arrowFlow)" />
+            <motion.line x1="392" y1="68" x2="438" y2="68" stroke="#38BDF8" strokeWidth="2" strokeDasharray="6 4" markerEnd="url(#arrowFlow)" {...animatedFlowProps} />
+            <motion.line x1="628" y1="68" x2="674" y2="68" stroke="#818CF8" strokeWidth="2" strokeDasharray="6 4" markerEnd="url(#arrowFlow)" {...animatedFlowProps} />
+
+            {/* Return connector from 03 Spring Boot -> 04 React JS */}
+            <motion.path
+              d="M 780 106 L 780 136 L 112 136 L 112 174"
+              fill="none"
+              stroke="#60A5FA"
+              strokeWidth="2"
+              strokeDasharray="6 4"
+              markerEnd="url(#arrowFlow)"
+              {...animatedFlowProps}
+            />
+            <text x="446" y="130" textAnchor="middle" fill="#94A3B8" fontSize="10" fontFamily="JetBrains Mono, monospace">
+              REST JSON + JWT Auth
+            </text>
+
+            {/* Connectors Row 2 */}
+            <motion.line x1="208" y1="212" x2="254" y2="212" stroke="#34D399" strokeWidth="2" strokeDasharray="6 4" markerEnd="url(#arrowFlow)" {...animatedFlowProps} />
+            <motion.line x1="464" y1="212" x2="512" y2="212" stroke="#34D399" strokeWidth="2" strokeDasharray="6 4" markerEnd="url(#arrowFlow)" {...animatedFlowProps} />
+
+            {/* Decision YES branch */}
+            <motion.line x1="686" y1="212" x2="740" y2="212" stroke="#FBBF24" strokeWidth="2" strokeDasharray="6 4" markerEnd="url(#arrowAmber)" {...animatedFlowProps} />
+            <text x="712" y="203" textAnchor="middle" fill="#34D399" fontSize="11" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+              YES
+            </text>
+
+            {/* Decision NO feedback loop */}
+            <path
+              d="M 600 264 L 600 308 L 360 308 L 360 256"
+              fill="none"
+              stroke="#FBBF24"
+              strokeWidth="1.8"
+              strokeDasharray="5 4"
+              markerEnd="url(#arrowAmber)"
+            />
+            <text x="480" y="324" textAnchor="middle" fill="#FBBF24" fontSize="10" fontFamily="JetBrains Mono, monospace">
+              NO → Revise Notes &amp; Retry Quiz
+            </text>
+
+            {/* Connector 06 Document -> END Terminal */}
+            <line x1="842" y1="256" x2="842" y2="322" stroke="#FBBF24" strokeWidth="2" markerEnd="url(#arrowAmber)" />
+
+            {/* START Terminal Capsule */}
+            <g {...nodeInteractiveProps('core-java')}>
+              <rect x="22" y="38" width="136" height="60" rx="30" fill="#0F1624" stroke="#38BDF8" strokeWidth="2" />
+              <text x="90" y="63" textAnchor="middle" fill="#38BDF8" fontSize="11" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                START
+              </text>
+              <text x="90" y="81" textAnchor="middle" fill="#E2E8F0" fontSize="11" fontWeight="600">
+                Beginner Entry
+              </text>
+            </g>
+
+            {/* Process 01, 02, 03 */}
+            {[
+              { id: 'core-java', x: 208, y: 32, w: 184, h: 74 },
+              { id: 'sql', x: 444, y: 32, w: 184, h: 74 },
+              { id: 'advanced-java', x: 680, y: 32, w: 200, h: 74 },
+            ].map((box) => {
+              const st = getStage(box.id);
+              const active = activeStageId === st.id;
+              const dim = !isHighlighted(st.id);
+              return (
+                <g key={st.id} opacity={dim ? 0.42 : 1} {...nodeInteractiveProps(st.id)}>
+                  <rect
+                    x={box.x}
+                    y={box.y}
+                    width={box.w}
+                    height={box.h}
+                    rx="6"
+                    fill={active ? '#152036' : '#0F1624'}
+                    stroke={active ? st.accentHex : '#334155'}
+                    strokeWidth={active ? '2.2' : '1.4'}
+                  />
+                  <text x={box.x + 14} y={box.y + 23} fill={st.accentHex} fontSize="10" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                    PROCESS {st.step}
+                  </text>
+                  <text x={box.x + 14} y={box.y + 44} fill="#FFFFFF" fontSize="13.5" fontWeight="700">
+                    {st.shortTitle}
+                  </text>
+                  <text x={box.x + 14} y={box.y + 62} fill="#94A3B8" fontSize="11" fontFamily="JetBrains Mono, monospace">
+                    {st.volume}
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* Process 04 React JS */}
+            {(() => {
+              const st = getStage('react-js');
+              const active = activeStageId === st.id;
+              return (
+                <g opacity={isHighlighted(st.id) ? 1 : 0.42} {...nodeInteractiveProps(st.id)}>
+                  <rect
+                    x="22"
+                    y="176"
+                    width="186"
+                    height="74"
+                    rx="6"
+                    fill={active ? '#152036' : '#0F1624'}
+                    stroke={active ? st.accentHex : '#334155'}
+                    strokeWidth={active ? '2.2' : '1.4'}
+                  />
+                  <text x="36" y="199" fill={st.accentHex} fontSize="10" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                    PROCESS 04
+                  </text>
+                  <text x="36" y="220" fill="#FFFFFF" fontSize="13.5" fontWeight="700">
+                    {st.shortTitle}
+                  </text>
+                  <text x="36" y="238" fill="#94A3B8" fontSize="11" fontFamily="JetBrains Mono, monospace">
+                    {st.volume}
+                  </text>
+                </g>
+              );
+            })()}
+
+            {/* Process 05 Projects + Arena */}
+            {(() => {
+              const st = getStage('projects-arena');
+              const active = activeStageId === st.id;
+              return (
+                <g opacity={isHighlighted(st.id) ? 1 : 0.42} {...nodeInteractiveProps(st.id)}>
+                  <rect
+                    x="260"
+                    y="176"
+                    width="204"
+                    height="74"
+                    rx="6"
+                    fill={active ? '#152036' : '#0F1624'}
+                    stroke={active ? st.accentHex : '#334155'}
+                    strokeWidth={active ? '2.2' : '1.4'}
+                  />
+                  <text x="274" y="199" fill={st.accentHex} fontSize="10" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                    PROCESS 05
+                  </text>
+                  <text x="274" y="220" fill="#FFFFFF" fontSize="13.5" fontWeight="700">
+                    {st.shortTitle}
+                  </text>
+                  <text x="274" y="238" fill="#94A3B8" fontSize="11" fontFamily="JetBrains Mono, monospace">
+                    {st.volume}
+                  </text>
+                </g>
+              );
+            })()}
+
+            {/* Decision Diamond */}
+            <g {...nodeInteractiveProps('projects-arena')}>
+              <polygon
+                points="600,160 686,212 600,264 514,212"
+                fill="#111A2E"
+                stroke="#FBBF24"
+                strokeWidth="2"
+              />
+              <text x="600" y="207" textAnchor="middle" fill="#FFFFFF" fontSize="11" fontWeight="700">
+                Quiz ≥ 70%
+              </text>
+              <text x="600" y="224" textAnchor="middle" fill="#FBBF24" fontSize="10.5" fontWeight="600">
+                &amp; App Built?
+              </text>
+            </g>
+
+            {/* Document Shape 06 Interview & PDFs */}
+            {(() => {
+              const st = getStage('interview-end');
+              const active = activeStageId === st.id;
+              return (
+                <g opacity={isHighlighted(st.id) ? 1 : 0.42} {...nodeInteractiveProps(st.id)}>
+                  <path
+                    d="M 744 176 H 942 V 245 Q 892 260 843 245 T 744 245 Z"
+                    fill={active ? '#152036' : '#0F1624'}
+                    stroke={active ? st.accentHex : '#334155'}
+                    strokeWidth={active ? '2.2' : '1.5'}
+                  />
+                  <text x="760" y="198" fill={st.accentHex} fontSize="10" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                    OUTPUT 06 · PDF
+                  </text>
+                  <text x="760" y="219" fill="#FFFFFF" fontSize="13.5" fontWeight="700">
+                    Tech + HR + Viva
+                  </text>
+                  <text x="760" y="236" fill="#94A3B8" fontSize="11" fontFamily="JetBrains Mono, monospace">
+                    Downloadable Pack
+                  </text>
+                </g>
+              );
+            })()}
+
+            {/* END Terminal Capsule */}
+            <g {...nodeInteractiveProps('interview-end')}>
+              <rect x="752" y="326" width="180" height="58" rx="29" fill="#0F1624" stroke="#34D399" strokeWidth="2" />
+              <text x="842" y="351" textAnchor="middle" fill="#34D399" fontSize="11" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+                END GOAL
+              </text>
+              <text x="842" y="369" textAnchor="middle" fill="#FFFFFF" fontSize="12" fontWeight="700">
+                Placement Ready
+              </text>
+            </g>
+          </svg>
         </div>
-        <div className="hidden sm:flex items-center gap-2 text-slate-400">
-          <span>Sequential Progression</span>
-          <span aria-hidden="true">·</span>
-          <span className="font-mono tabular-nums">6 Stages</span>
-        </div>
-        <div className="flex items-center gap-2 font-mono text-amber-400">
-          <Flag className="h-3.5 w-3.5" />
-          <span>END: Stage 06 Placement &amp; PDFs</span>
+
+        {/* Flowchart Symbol Legend */}
+        <div className="mt-3 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-400">
+          <span>Flowchart Symbols: Rounded Capsule = Start / End · Rectangle = Process Stage · Diamond = Readiness Gate · Wavy Box = PDF Output</span>
+          <span className="font-mono text-sky-400">Click any symbol to inspect stage</span>
         </div>
       </div>
 
-      {/* Animated SVG Flow Line (Desktop) */}
-      <div className="hidden lg:block relative h-5 -mb-1 px-8" aria-hidden="true">
-        <svg viewBox="0 0 1000 20" className="w-full h-5 overflow-visible">
-          <line
-            x1="0"
-            y1="10"
-            x2="1000"
-            y2="10"
-            stroke="#1E293B"
-            strokeWidth="2"
-            strokeDasharray="6 6"
-          />
-          <motion.line
-            x1="0"
-            y1="10"
-            x2="1000"
-            y2="10"
-            stroke="url(#jmFlowGradient)"
-            strokeWidth="2.5"
-            strokeDasharray="10 14"
-            animate={
-              prefersReducedMotion
-                ? undefined
-                : { strokeDashoffset: [0, -48] }
-            }
-            transition={{
-              repeat: Infinity,
-              ease: 'linear',
-              duration: 2.2,
-            }}
-          />
-          <defs>
-            <linearGradient id="jmFlowGradient" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#38BDF8" />
-              <stop offset="45%" stopColor="#818CF8" />
-              <stop offset="75%" stopColor="#34D399" />
-              <stop offset="100%" stopColor="#FBBF24" />
-            </linearGradient>
-          </defs>
-        </svg>
-      </div>
-
-      {/* 6 Flow Nodes */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 relative">
-        {FLOW_STAGES.map((stage, index) => {
-          const selected = stage.id === activeStageId;
-          const inTrack = isHighlightedByFilter(stage.id);
-          return (
-            <div key={stage.id} className="flex items-stretch gap-1.5">
-              <motion.button
-                type="button"
-                whileHover={prefersReducedMotion ? undefined : { y: -2 }}
-                whileTap={prefersReducedMotion ? undefined : { scale: 0.99 }}
-                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                onClick={() => setActiveStageId(stage.id)}
-                className={`w-full rounded-xl border p-3.5 text-left flex flex-col justify-between transition-colors cursor-pointer ${
-                  selected
-                    ? `${stage.accentBorder} bg-[#141E33]`
-                    : inTrack
-                      ? 'border-slate-800 bg-[#090D16] hover:border-slate-600'
-                      : 'border-slate-800/40 bg-[#070A12] opacity-50 hover:opacity-85'
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
-                    <span className={stage.accentText}>{stage.step}</span>
-                    <span className="text-slate-400 truncate">{stage.marker}</span>
-                  </div>
-                  <div className="mt-2.5 flex items-center gap-2">
-                    <span className={stage.accentText}>{renderIcon(stage.icon)}</span>
-                    <h3 className="font-display text-sm font-bold text-white leading-snug">
-                      {stage.shortTitle}
-                    </h3>
-                  </div>
-                </div>
-
-                <div className="mt-3 pt-2 border-t border-slate-800/80 flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-400">
-                  <span>{stage.volume}</span>
-                  <span className={selected ? stage.accentText : 'text-slate-500'}>
-                    {selected ? 'Active' : 'View'}
-                  </span>
-                </div>
-              </motion.button>
-
-              {index < FLOW_STAGES.length - 1 && (
-                <div
-                  aria-hidden="true"
-                  className="hidden lg:flex items-center justify-center shrink-0 -mx-1 text-slate-600"
-                >
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Interactive Selected Stage Detail */}
+      {/* Selected Stage Inspector Deck */}
       <AnimatePresence mode="wait">
         <motion.div
           key={activeStage.id}
-          initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 6 }}
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: -4 }}
+          exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
           transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
           className="rounded-xl border border-slate-800 bg-[#090D16] p-5"
         >
@@ -391,16 +498,17 @@ export function CourseFlowDiagram({ embedded = false }: { embedded?: boolean }) 
                 </div>
                 <div className="rounded-lg border border-slate-800 bg-[#0F1624] p-3">
                   <span className="text-slate-400 block">Flows Into</span>
-                  <span className={`${activeStage.accentText} font-medium mt-0.5 block`}>
-                    {activeStage.leadsTo}
-                  </span>
+                  <span className={`${activeStage.accentText} font-medium mt-0.5 block`}>{activeStage.leadsTo}</span>
                 </div>
               </div>
             </div>
 
             <div className="lg:col-span-5 flex flex-col justify-between space-y-4 lg:border-l lg:border-slate-800 lg:pl-6">
               <div>
-                <p className="text-xs font-semibold text-slate-300 mb-2.5">What You Complete Here</p>
+                <p className="text-xs font-semibold text-slate-300 mb-2.5 flex items-center gap-1.5">
+                  <Layers className="h-3.5 w-3.5 text-sky-400" />
+                  <span>Deliverables Unlocked Here</span>
+                </p>
                 <ul className="space-y-2 text-xs text-slate-300">
                   {activeStage.outcomes.map((item) => (
                     <li key={item} className="flex items-start gap-2">
@@ -458,7 +566,7 @@ export function CourseFlowDiagram({ embedded = false }: { embedded?: boolean }) 
   }
 
   return (
-    <section id="course-flow" className="border-t border-slate-800/80 bg-[#0B101B]">
+    <section id="course-flow" className="border-b border-slate-800/80 bg-[#0A0F1A]">
       <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
         <div className="rounded-2xl border border-slate-800 bg-[#0F1624] p-5 sm:p-7">{content}</div>
       </div>

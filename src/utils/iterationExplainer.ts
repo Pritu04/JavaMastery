@@ -239,6 +239,209 @@ export function buildPatternIterationGuide(
         rows,
       };
     }
+    case 'pat-mirror-right-triangle': {
+      for (let i = 1; i <= n; i++) {
+        rows.push({
+          rowLabel: `Iter ${i}`,
+          outerVar: `i = ${i}`,
+          spacesNote: `${n - i} space blocks ("  ")`,
+          innerNote: `j runs 1..${i} (${i} star${i > 1 ? 's' : ''})`,
+          outputPreview: previewLines[i - 1] ?? '',
+        });
+      }
+      return {
+        formulaSummary: `Two sequential inner loops run per row: first (${n} - i) double-spaces push stars flush-right, then i "* " tokens print.`,
+        outerLoopRule: `for (int i = 1; i <= ${n}; i++) controls star count per row.`,
+        innerLoopRule: `As i increases from 1 to ${n}, leading spaces shrink from ${n - 1} to 0.`,
+        rows,
+      };
+    }
+    case 'pat-hollow-pyramid': {
+      for (let i = 1; i <= n; i++) {
+        const isBase = i === n;
+        rows.push({
+          rowLabel: `Iter ${i}`,
+          outerVar: `i = ${i}`,
+          spacesNote: `${n - i} leading space${n - i === 1 ? '' : 's'}`,
+          innerNote: isBase
+            ? `Base row (i == ${n}) prints all ${2 * i - 1} stars`
+            : `Prints "*" at j = 1 and j = ${2 * i - 1}; spaces inside`,
+          outputPreview: previewLines[i - 1] ?? '',
+        });
+      }
+      return {
+        formulaSummary: `Builds a centered pyramid of width (2*i - 1) while leaving the interior hollow except on the final base row (i == ${n}).`,
+        outerLoopRule: `for (int i = 1; i <= ${n}; i++) walks top peak to solid base.`,
+        innerLoopRule: `Edge predicate: (j == 1 || j == 2*i - 1 || i == ${n}) decides "*" vs " ".`,
+        rows,
+      };
+    }
+    case 'pat-hollow-diamond': {
+      let turn = 1;
+      for (let i = 1; i <= n; i++) {
+        rows.push({
+          rowLabel: `Upper ${turn}`,
+          outerVar: `i = ${i}`,
+          spacesNote: `${n - i} leading space${n - i === 1 ? '' : 's'}`,
+          innerNote: i === 1 ? `Peak star at j = 1` : `Stars at j = 1 and j = ${2 * i - 1} (${Math.max(0, 2 * i - 3)} inner spaces)`,
+          outputPreview: previewLines[turn - 1] ?? '',
+        });
+        turn++;
+      }
+      for (let i = n - 1; i >= 1; i--) {
+        rows.push({
+          rowLabel: `Lower ${turn - n}`,
+          outerVar: `i = ${i}`,
+          spacesNote: `${n - i} leading space${n - i === 1 ? '' : 's'}`,
+          innerNote: i === 1 ? `Bottom star at j = 1` : `Stars at j = 1 and j = ${2 * i - 1}`,
+          outputPreview: previewLines[turn - 1] ?? '',
+        });
+        turn++;
+      }
+      return {
+        formulaSummary: `Expands hollow boundary walls outward (1..${n}) then converges inward (${n - 1}..1) with zero solid fill.`,
+        outerLoopRule: `Upper loop runs i = 1..${n}; lower loop runs i = ${n - 1}..1.`,
+        innerLoopRule: `Only left wall (j == 1) and right wall (j == 2*i - 1) print "*".`,
+        rows,
+      };
+    }
+    case 'pat-hourglass': {
+      let turn = 1;
+      for (let i = n; i >= 1; i--) {
+        rows.push({
+          rowLabel: `Top ${turn}`,
+          outerVar: `i = ${i}`,
+          spacesNote: `${n - i} leading space${n - i === 1 ? '' : 's'}`,
+          innerNote: `${i} spaced star${i > 1 ? 's' : ''}`,
+          outputPreview: previewLines[turn - 1] ?? '',
+        });
+        turn++;
+      }
+      for (let i = 2; i <= n; i++) {
+        rows.push({
+          rowLabel: `Bot ${turn - n}`,
+          outerVar: `i = ${i}`,
+          spacesNote: `${n - i} leading space${n - i === 1 ? '' : 's'}`,
+          innerNote: `${i} spaced star${i > 1 ? 's' : ''}`,
+          outputPreview: previewLines[turn - 1] ?? '',
+        });
+        turn++;
+      }
+      return {
+        formulaSummary: `Narrows from ${n} stars down to 1 star waist, then starts bottom half at i = 2 so the single center star is not duplicated.`,
+        outerLoopRule: `Top loop: i = ${n}..1; Bottom loop: i = 2..${n}.`,
+        innerLoopRule: `Leading (n - i) spaces keep the pinch waist aligned vertically.`,
+        rows,
+      };
+    }
+    case 'pat-rhombus': {
+      for (let i = 1; i <= n; i++) {
+        rows.push({
+          rowLabel: `Iter ${i}`,
+          outerVar: `i = ${i}`,
+          spacesNote: `${n - i} leading space${n - i === 1 ? '' : 's'}`,
+          innerNote: `Constant ${n} stars (j = 1..${n})`,
+          outputPreview: previewLines[i - 1] ?? '',
+        });
+      }
+      return {
+        formulaSummary: `Every row prints a constant ${n} stars, while shrinking leading spaces (${n - 1}..0) slant the block at 45 degrees.`,
+        outerLoopRule: `for (int i = 1; i <= ${n}; i++) controls the slant offset.`,
+        innerLoopRule: `Star loop always runs ${n} times regardless of row i.`,
+        rows,
+      };
+    }
+    case 'pat-x-cross': {
+      for (let i = 1; i <= n; i++) {
+        rows.push({
+          rowLabel: `Row ${i}`,
+          outerVar: `i = ${i}`,
+          spacesNote: `${n} columns scanned`,
+          innerNote: `Stars at j = ${i} (main diag) & j = ${n + 1 - i} (anti-diag)`,
+          outputPreview: previewLines[i - 1] ?? '',
+        });
+      }
+      return {
+        formulaSummary: `Scans a full ${n}x${n} matrix and illuminates cells matching main diagonal (i == j) or anti-diagonal (i + j == ${n + 1}).`,
+        outerLoopRule: `Rows i = 1..${n}, Columns j = 1..${n}.`,
+        innerLoopRule: `Boolean check (i == j || i + j == n + 1) forms two intersecting diagonals.`,
+        rows,
+      };
+    }
+    case 'pat-inverted-number': {
+      for (let idx = 0; idx < n; idx++) {
+        const i = n - idx;
+        rows.push({
+          rowLabel: `Iter ${idx + 1}`,
+          outerVar: `i = ${i}`,
+          spacesNote: '0 leading spaces',
+          innerNote: `j resets to 1 and prints 1..${i}`,
+          outputPreview: previewLines[idx] ?? '',
+        });
+      }
+      return {
+        formulaSummary: `Outer loop counts down i = ${n}..1, capping each inner loop j = 1..i one digit shorter than the previous row.`,
+        outerLoopRule: `for (int i = ${n}; i >= 1; i--) shrinks row width.`,
+        innerLoopRule: `for (int j = 1; j <= i; j++) prints sequential digits starting at 1.`,
+        rows,
+      };
+    }
+    case 'pat-palindrome-num-pyramid': {
+      for (let i = 1; i <= n; i++) {
+        rows.push({
+          rowLabel: `Iter ${i}`,
+          outerVar: `i = ${i}`,
+          spacesNote: `${n - i} space blocks ("  ")`,
+          innerNote: `Descends ${i}..1${i > 1 ? `, then ascends 2..${i}` : ' (peak only)'}`,
+          outputPreview: previewLines[i - 1] ?? '',
+        });
+      }
+      return {
+        formulaSummary: `Uses two number loops around 1: first counts down i -> 1, then counts up 2 -> i to create mirror symmetry.`,
+        outerLoopRule: `for (int i = 1; i <= ${n}; i++) sets peak edge number.`,
+        innerLoopRule: `Starting ascending loop at j = 2 prevents printing 1 twice in the center.`,
+        rows,
+      };
+    }
+    case 'pat-alphabet-continuous': {
+      let codePoint = 65;
+      for (let i = 1; i <= n; i++) {
+        const firstCh = String.fromCharCode(65 + ((codePoint - 65) % 26));
+        const lastCh = String.fromCharCode(65 + ((codePoint + i - 1 - 65) % 26));
+        codePoint += i;
+        rows.push({
+          rowLabel: `Iter ${i}`,
+          outerVar: `i = ${i}`,
+          spacesNote: `ch enters as '${firstCh}'`,
+          innerNote: `Prints ${i} letter${i > 1 ? 's' : ''} ('${firstCh}'..'${lastCh}') incrementing ch++`,
+          outputPreview: previewLines[i - 1] ?? '',
+        });
+      }
+      return {
+        formulaSummary: `Just like Floyd's Triangle, char ch = 'A' persists outside the loops and advances ch++ after each character.`,
+        outerLoopRule: `for (int i = 1; i <= ${n}; i++) controls letters per row.`,
+        innerLoopRule: `ch++ increments the character's Unicode code point sequentially across rows.`,
+        rows,
+      };
+    }
+    case 'pat-alphabet-pyramid': {
+      for (let i = 1; i <= n; i++) {
+        const peak = String.fromCharCode(65 + i - 1);
+        rows.push({
+          rowLabel: `Iter ${i}`,
+          outerVar: `i = ${i}`,
+          spacesNote: `${n - i} space blocks ("  ")`,
+          innerNote: `Ascends 'A'..'${peak}'${i > 1 ? `, descends '${String.fromCharCode(65 + i - 2)}'..'A'` : ''}`,
+          outputPreview: previewLines[i - 1] ?? '',
+        });
+      }
+      return {
+        formulaSummary: `Climbs from 'A' to peak ('A' + i - 1) and walks back down from ('A' + i - 2) to 'A', keeping center peak unique.`,
+        outerLoopRule: `for (int i = 1; i <= ${n}; i++) sets the peak letter.`,
+        innerLoopRule: `Two inner char loops mirror letters symmetrically around the peak.`,
+        rows,
+      };
+    }
     case 'pat-butterfly':
     default: {
       let turn = 1;
@@ -364,6 +567,90 @@ const LOGIC_META: Record<string, { loopNotes: string; exitConditionNote: string;
     exitConditionNote:
       'Bubble Sort stops after N-1 passes OR early when swapped == false. Binary Search stops as soon as arr[mid] == target OR low > high.',
     complexityNote: 'Bubble Sort: O(N²) worst / O(N) already-sorted · Binary Search: O(log N).',
+  },
+  'prog-strong-number': {
+    loopNotes:
+      'Outer loop iterates test samples; inside isStrong(num), while (num > 0) peels off each digit (num % 10) and calls factorial(digit) before dividing num /= 10.',
+    exitConditionNote:
+      'Stops digit extraction when num becomes 0, then compares accumulated factorial sum == original.',
+    complexityNote: 'Time: O(D * 9) per number where D = digit count · Space: O(1).',
+  },
+  'prog-perfect-leap': {
+    loopNotes:
+      'isPerfect(n) scans candidate divisors d from 1 up to n / 2, summing proper divisors. isLeapYear(year) evaluates boolean modulo rules in constant time.',
+    exitConditionNote:
+      'Divisor loop finishes once d > n / 2 (no proper divisor exceeds half of n).',
+    complexityNote: 'Perfect Check: O(N) time, O(1) space · Leap Year Check: O(1) time.',
+  },
+  'prog-dec-to-bin': {
+    loopNotes:
+      'toBinary divides n by 2 repeatedly while appending remainders (n % 2), then reverses StringBuilder. toDecimal walks binary chars right-to-left doubling powerOfTwo each bit.',
+    exitConditionNote:
+      'toBinary stops when n == 0; toDecimal stops when index i reaches -1.',
+    complexityNote: 'Time: O(log2 N) bits · Space: O(log2 N) for binary string.',
+  },
+  'prog-sum-primes-power': {
+    loopNotes:
+      'power() multiplies res *= base exp times; countDigits() divides by 10 until 0; sumPrimesUpTo() checks divisors up to √n for each number 2..limit.',
+    exitConditionNote:
+      'Prime inner check breaks early on first divisor (n % d == 0) to skip unnecessary checks.',
+    complexityNote: 'Power: O(exp) · Digits: O(log10 N) · Sum of Primes: O(N √N).',
+  },
+  'prog-niven-neon': {
+    loopNotes:
+      'Reuses digitSum(x) across both checks—extracting digits with % 10 and shrinking x /= 10—for both n and n * n.',
+    exitConditionNote:
+      'Digit loop exits when x reaches 0.',
+    complexityNote: 'Time: O(log10 N) digits per check · Space: O(1).',
+  },
+  'prog-missing-number': {
+    loopNotes:
+      'findMissing() uses one enhanced for-each pass to sum array items and subtract from n*(n+1)/2. majorityElement() adjusts candidate and vote count in one pass.',
+    exitConditionNote:
+      'Both loops exit automatically after visiting every array element exactly once.',
+    complexityNote: 'Time: O(N) single pass · Space: O(1) extra variables.',
+  },
+  'prog-remove-dups-rotate': {
+    loopNotes:
+      'removeDuplicates() advances fast read pointer while slow write pointer only increments on new unique values. rotateRight() reverses 3 slices with two pointers.',
+    exitConditionNote:
+      'Dedup stops at end of array; reverse() stops when left >= right pointers meet.',
+    complexityNote: 'Time: O(N) in-place · Space: O(1) extra memory.',
+  },
+  'prog-two-sum-pairs': {
+    loopNotes:
+      'twoSum() scans nums once, checking HashMap for complement (target - nums[i]) before inserting current value. moveZerosToEnd() compacts non-zeros then pads trailing zeros.',
+    exitConditionNote:
+      'twoSum() returns immediately on first matching pair; moveZeros completes once write reaches arr.length.',
+    complexityNote: 'Two-Sum: O(N) time & O(N) HashMap space · Move Zeros: O(N) time & O(1) space.',
+  },
+  'prog-merge-sorted': {
+    loopNotes:
+      'insertionSort() shifts sorted prefix elements right until key fits. mergeSorted() compares front indices i and j across both sorted arrays.',
+    exitConditionNote:
+      'mergeSorted() main loop stops when either array finishes, then tail loops copy remaining sorted items.',
+    complexityNote: 'Insertion Sort: O(N²) worst / O(N) nearly sorted · Merge: O(M + N).',
+  },
+  'prog-anagram-check': {
+    loopNotes:
+      'Single pass increments freq[a.charAt(i) - \'a\'] and decrements freq[b.charAt(i) - \'a\'] simultaneously, then verifies all 26 frequency buckets equal zero.',
+    exitConditionNote:
+      'Mismatching lengths exit immediately before looping; bucket check exits false on first non-zero bucket.',
+    complexityNote: 'Time: O(N) · Space: O(1) fixed 26-int alphabet array.',
+  },
+  'prog-char-frequency': {
+    loopNotes:
+      'Iterates characters once: updates LinkedHashMap counts via getOrDefault() and uses LinkedHashSet.add(ch) to guard duplicate appends.',
+    exitConditionNote:
+      'Stops after index i reaches input.length().',
+    complexityNote: 'Time: O(N) · Space: O(U) where U is unique character count.',
+  },
+  'prog-word-reverse-longest': {
+    loopNotes:
+      'Splits on whitespace regex, traverses words array backward from words.length - 1 down to 0, and scans words forward to track longest length.',
+    exitConditionNote:
+      'Reverse loop stops at i < 0; longest-word loop visits all split words once.',
+    complexityNote: 'Time: O(N) string length · Space: O(N) for split array & StringBuilder.',
   },
 };
 
