@@ -7,10 +7,12 @@ import {
   CheckCircle2,
   Code2,
   Copy,
+  Crown,
   Database,
   FolderTree,
   Laptop,
   Layers,
+  Lock,
   Play,
   Server,
   Terminal,
@@ -19,9 +21,11 @@ import {
 import { DEVSPACE_PROJECTS } from '../data/projects/devspaceProjects';
 import { CodeBlock } from '../components/CodeBlock';
 import { DeepDivePanel } from '../components/DeepDivePanel';
+import { UpgradeModal } from '../components/UpgradeModal';
 import { buildProjectStepDeepDive } from '../utils/deepDiveBuilder';
 import { useAuth } from '../context/AuthContext';
 import { api, extractApiError } from '../services/api';
+import { hasProAccess, isFreePreviewProjectStep } from '../utils/accessControl';
 
 function CopyCmdButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -62,6 +66,19 @@ export function DevSpacePage() {
   const [leftTab, setLeftTab] = useState<'steps' | 'architecture'>('steps');
   const [savingStep, setSavingStep] = useState(false);
 
+  const proAccess = hasProAccess(user);
+  const projectLocked = !proAccess && selectedProject.number > 1;
+  const [upgradeModal, setUpgradeModal] = useState<{
+    open: boolean;
+    title?: string;
+    subtitle?: string;
+    targetUrl?: string;
+  }>(() => ({
+    open: projectLocked,
+    title: projectLocked ? `Unlock Project 0${selectedProject.number}: ${selectedProject.title}` : undefined,
+    targetUrl: `/projects/${selectedProject.slug}`,
+  }));
+
   const step =
     selectedProject.steps.find((s) => s.stepNumber === activeStepNum) ?? selectedProject.steps[0];
   const activeFile = step.files[activeFileIdx] ?? step.files[0];
@@ -72,7 +89,23 @@ export function DevSpacePage() {
       .map((k) => Number(k.split(':')[1]))
   );
 
+  const openProjectUpgradePrompt = (title: string, subtitle: string, targetSlug = selectedProject.slug) => {
+    setUpgradeModal({
+      open: true,
+      title,
+      subtitle,
+      targetUrl: `/projects/${targetSlug}`,
+    });
+  };
+
   const jumpToStep = (stepNumber: number) => {
+    if (!proAccess && !isFreePreviewProjectStep(selectedProject.number, stepNumber)) {
+      openProjectUpgradePrompt(
+        `Continue Building ${selectedProject.title} with Pro`,
+        'Project 01 Steps 1–2 are included in the Free Preview. Upgrade to the Pro Full-Stack Pass to unlock all 33 build steps across all 6 full-stack projects.'
+      );
+      return;
+    }
     setActiveStepNum(stepNumber);
     setActiveFileIdx(0);
     setViewMode('steps');
@@ -120,27 +153,60 @@ export function DevSpacePage() {
         <div className="flex flex-wrap gap-2">
           {DEVSPACE_PROJECTS.map((proj) => {
             const active = proj.id === selectedProject.id;
+            const lockedProj = !proAccess && proj.number > 1;
             return (
               <button
                 key={proj.id}
                 type="button"
                 onClick={() => {
+                  if (lockedProj) {
+                    openProjectUpgradePrompt(
+                      `Unlock Project 0${proj.number}: ${proj.title}`,
+                      'Project 01 (Steps 1–2) is free to preview. Upgrade to JavaMastery Pro to build all 6 Spring Boot + MySQL + React projects.',
+                      proj.slug
+                    );
+                    return;
+                  }
                   navigate(`/projects/${proj.slug}`);
                   setActiveStepNum(1);
                   setActiveFileIdx(0);
                 }}
-                className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'bg-lime-400 text-[#07090E]'
                     : 'border border-slate-800 bg-[#0D111A] text-slate-300 hover:border-slate-600 hover:text-white'
                 }`}
               >
-                0{proj.number}. {proj.title}
+                {lockedProj && <Lock className="h-3 w-3 text-amber-400" />}
+                <span>0{proj.number}. {proj.title}</span>
               </button>
             );
           })}
         </div>
       </div>
+
+      {!proAccess && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-lime-400/30 bg-[#0D111A] px-4 py-3 text-xs">
+          <div className="flex items-center gap-2 text-slate-200">
+            <Crown className="h-4 w-4 text-lime-400 shrink-0" />
+            <span>
+              <strong className="text-lime-300">Free DevSpace Preview:</strong> Project 01 Steps 1 &amp; 2 + IDE Setup Guide are free to explore. Upgrade to unlock all 33 steps &amp; 6 projects.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              openProjectUpgradePrompt(
+                'Unlock All 6 DevSpace Projects',
+                'Get full access to every Spring Boot, MySQL, and React code file, step-by-step instructions, and Deep Dive architecture breakdowns.'
+              )
+            }
+            className="rounded-lg bg-lime-400 px-3.5 py-1.5 font-semibold text-[#07090E] hover:bg-lime-300 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Continue with Pro
+          </button>
+        </div>
+      )}
 
       {/* Metadata Bar + Primary Workspace Mode Switch */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-[#0D111A] px-5 py-3.5">
@@ -187,7 +253,47 @@ export function DevSpacePage() {
         </div>
       </div>
 
-      {viewMode === 'setup' ? (
+      {projectLocked ? (
+        <div className="rounded-2xl border border-lime-400/35 bg-[#0D111A] p-8 sm:p-10 text-center space-y-5">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-lime-400/40 bg-lime-400/10 text-lime-300">
+            <Lock className="h-6 w-6" />
+          </div>
+          <div className="space-y-2 max-w-lg mx-auto">
+            <h2 className="font-display text-2xl font-bold text-white">
+              Pro Project Locked: {selectedProject.title}
+            </h2>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              Project 01 (Steps 1–2) is available in the Free Preview. Upgrade to JavaMastery Pro to unlock all 33 guided build steps, production source files, and MySQL schemas for this project.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() =>
+                openProjectUpgradePrompt(
+                  `Unlock Project 0${selectedProject.number}: ${selectedProject.title}`,
+                  'Upgrade to the Pro Full-Stack Pass to build all 6 Spring Boot + MySQL + React projects step by step.'
+                )
+              }
+              className="inline-flex items-center gap-2 rounded-xl bg-lime-400 px-6 py-3 text-sm font-semibold text-[#07090E] hover:bg-lime-300 cursor-pointer"
+            >
+              <Crown className="h-4 w-4" />
+              <span>Continue with Paid Pro</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                navigate(`/projects/${DEVSPACE_PROJECTS[0].slug}`);
+                setActiveStepNum(1);
+                setActiveFileIdx(0);
+              }}
+              className="rounded-xl border border-slate-700 bg-[#07090E] px-5 py-3 text-sm font-medium text-slate-200 hover:border-slate-500 cursor-pointer"
+            >
+              Preview Project 01 Free
+            </button>
+          </div>
+        </div>
+      ) : viewMode === 'setup' ? (
         /* SETUP, IDE, TECH STACK & FRONTEND-BACKEND CONNECTION MASTER GUIDE */
         <div className="space-y-6">
           {/* 1. IDEs & Where to Write Code */}
@@ -378,14 +484,12 @@ export function DevSpacePage() {
                 {selectedProject.steps.map((s) => {
                   const active = s.stepNumber === step.stepNumber;
                   const done = completedStepsForProject.has(s.stepNumber);
+                  const stepLocked = !proAccess && !isFreePreviewProjectStep(selectedProject.number, s.stepNumber);
                   return (
                     <button
                       key={s.stepNumber}
                       type="button"
-                      onClick={() => {
-                        setActiveStepNum(s.stepNumber);
-                        setActiveFileIdx(0);
-                      }}
+                      onClick={() => jumpToStep(s.stepNumber)}
                       className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
                         active
                           ? 'bg-lime-400/15 text-white font-semibold border border-lime-400/40'
@@ -395,7 +499,11 @@ export function DevSpacePage() {
                       <span className="truncate tabular-nums">
                         {String(s.stepNumber).padStart(2, '0')}. {s.title}
                       </span>
-                      {done && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />}
+                      {done ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                      ) : stepLocked ? (
+                        <Lock className="h-3 w-3 text-amber-400 shrink-0" />
+                      ) : null}
                     </button>
                   );
                 })}
@@ -544,13 +652,13 @@ export function DevSpacePage() {
                 <button
                   type="button"
                   disabled={step.stepNumber >= selectedProject.steps.length}
-                  onClick={() => {
-                    setActiveStepNum((n) => Math.min(selectedProject.steps.length, n + 1));
-                    setActiveFileIdx(0);
-                  }}
-                  className="rounded-xl bg-slate-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                  onClick={() => jumpToStep(Math.min(selectedProject.steps.length, step.stepNumber + 1))}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
                 >
-                  Next Step →
+                  {!proAccess && !isFreePreviewProjectStep(selectedProject.number, step.stepNumber + 1) && (
+                    <Lock className="h-3.5 w-3.5 text-amber-400" />
+                  )}
+                  <span>Next Step →</span>
                 </button>
               </div>
             </div>
@@ -627,6 +735,21 @@ export function DevSpacePage() {
           </aside>
         </div>
       )}
+
+      <UpgradeModal
+        open={upgradeModal.open}
+        onClose={() => setUpgradeModal((prev) => ({ ...prev, open: false }))}
+        title={upgradeModal.title}
+        subtitle={upgradeModal.subtitle}
+        reason="pro-project"
+        targetUrl={upgradeModal.targetUrl}
+        onUpgraded={() => {
+          setUpgradeModal((prev) => ({ ...prev, open: false }));
+          if (upgradeModal.targetUrl) {
+            navigate(upgradeModal.targetUrl);
+          }
+        }}
+      />
     </div>
   );
 }

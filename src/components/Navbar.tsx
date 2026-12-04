@@ -175,7 +175,7 @@ export function Navbar() {
             </div>
           ) : (
             <Link
-              to="/auth"
+              to="/auth?mode=register&next=%2Flearn"
               className="hidden lg:inline-flex items-center justify-center rounded-lg bg-lime-400 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-lime-300 transition-colors whitespace-nowrap shrink-0"
             >
               Get Started
@@ -244,7 +244,7 @@ export function Navbar() {
               </div>
             ) : (
               <Link
-                to="/auth"
+                to="/auth?mode=register&next=%2Flearn"
                 onClick={() => setMobileOpen(false)}
                 className="block w-full rounded-lg bg-lime-400 px-4 py-2.5 text-center text-sm font-semibold text-slate-950"
               >

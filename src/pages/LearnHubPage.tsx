@@ -7,11 +7,13 @@ import {
   ChevronDown,
   ChevronUp,
   Code2,
+  Crown,
   FileCode2,
   Grid3X3,
   Laptop,
   Layers,
   ListChecks,
+  Lock,
   Play,
   RotateCcw,
   Search,
@@ -37,6 +39,14 @@ import { CodeBlock } from '../components/CodeBlock';
 import { CodePlaygroundWindow } from '../components/CodePlaygroundWindow';
 import { DeepDivePanel } from '../components/DeepDivePanel';
 import { InternshipRoadmapView } from '../components/InternshipRoadmapView';
+import { UpgradeModal } from '../components/UpgradeModal';
+import {
+  canAccessTopic,
+  FREE_LESSON_LIMIT,
+  getRemainingFreeLessonCount,
+  hasProAccess,
+  isFreePreviewTopic,
+} from '../utils/accessControl';
 import {
   buildPatternIterationGuide,
   getAssignmentExplanation,
@@ -222,6 +232,41 @@ export function LearnHubPage() {
   const completedSet = useMemo(() => new Set(user?.completedTopicIds ?? []), [user]);
   const completedAssignmentSet = useMemo(() => new Set(completedAssignments), [completedAssignments]);
 
+  const proAccess = hasProAccess(user);
+  const remainingFreeLessons = getRemainingFreeLessonCount();
+
+  const [upgradeModal, setUpgradeModal] = useState<{
+    open: boolean;
+    title?: string;
+    subtitle?: string;
+    reason?: 'pro-chapter' | 'free-limit-reached' | 'pro-project' | 'pro-quiz';
+    targetUrl?: string;
+  }>({ open: false });
+
+  const openUpgradePrompt = (opts: {
+    title?: string;
+    subtitle?: string;
+    reason?: 'pro-chapter' | 'free-limit-reached' | 'pro-project' | 'pro-quiz';
+    targetUrl?: string;
+  }) => {
+    setUpgradeModal({ open: true, ...opts });
+  };
+
+  const handleLockedTopicClick = (topic: TopicItem, reason: 'pro-chapter' | 'free-limit-reached') => {
+    openUpgradePrompt({
+      reason,
+      targetUrl: `/learn/${topic.courseSlug}/${topic.slug}`,
+      title:
+        reason === 'free-limit-reached'
+          ? 'Free Preview Finished — Continue with Pro'
+          : `Unlock "${topic.title}" with Pro`,
+      subtitle:
+        reason === 'free-limit-reached'
+          ? `You have viewed all ${FREE_LESSON_LIMIT} free preview lessons. Upgrade to JavaMastery Pro to unlock every chapter, code runner, and guided project.`
+          : `"${topic.title}" (Chapter ${topic.chapterNumber}) is part of the Pro Full-Stack Pass. Start with our free preview chapters or upgrade anytime to unlock all ${ALL_TOPICS.length} chapters.`,
+    });
+  };
+
   const switchTab = (next: LearnTab) => {
     const nextParams = new URLSearchParams(searchParams);
     if (next === 'syllabus') {
@@ -233,6 +278,11 @@ export function LearnHubPage() {
   };
 
   const loadTopicIntoRunner = (topic: TopicItem, openIntelliJ = false) => {
+    const access = canAccessTopic(topic, user);
+    if (!access.allowed) {
+      handleLockedTopicClick(topic, access.reason);
+      return;
+    }
     setActivePresetId(topic.id);
     setRunnerTitle(topic.title);
     setRunnerLanguage(topic.codeLanguage === 'sql' ? 'sql' : topic.codeLanguage === 'tsx' ? 'tsx' : 'java');
@@ -294,21 +344,29 @@ export function LearnHubPage() {
     return PROGRAMMING_ASSIGNMENTS.filter((a) => a.courseSlug === effectiveFilter);
   }, [activeCourse, assignmentCourse]);
 
+  const FREE_ASSIGNMENT_IDS = useMemo(() => new Set(PROGRAMMING_ASSIGNMENTS.slice(0, 2).map((a) => a.id)), []);
+  const FREE_PROGRAM_IDS = useMemo(() => new Set(LOGIC_PROGRAMS.slice(0, 2).map((p) => p.id)), []);
+  const FREE_PATTERN_IDS = useMemo(() => new Set(PATTERN_PROGRAMS.slice(0, 2).map((p) => p.id)), []);
+
   const filteredPrograms = useMemo(() => {
     if (programCategory === 'ALL') return LOGIC_PROGRAMS;
     return LOGIC_PROGRAMS.filter((p) => p.category === programCategory);
   }, [programCategory]);
 
-  const activeProgram =
+  const rawActiveProgram =
     filteredPrograms.find((p) => p.id === selectedProgramId) ?? filteredPrograms[0] ?? LOGIC_PROGRAMS[0];
+  const activeProgram =
+    proAccess || FREE_PROGRAM_IDS.has(rawActiveProgram.id) ? rawActiveProgram : LOGIC_PROGRAMS[0];
 
   const filteredPatterns = useMemo(() => {
     if (patternCategory === 'ALL') return PATTERN_PROGRAMS;
     return PATTERN_PROGRAMS.filter((p) => p.category === patternCategory);
   }, [patternCategory]);
 
-  const activePattern =
+  const rawActivePattern =
     filteredPatterns.find((p) => p.id === selectedPatternId) ?? filteredPatterns[0] ?? PATTERN_PROGRAMS[0];
+  const activePattern =
+    proAccess || FREE_PATTERN_IDS.has(rawActivePattern.id) ? rawActivePattern : PATTERN_PROGRAMS[0];
 
   const activeProgramBundle = useMemo(
     () => getLogicProgramExplanation(activeProgram),
@@ -451,6 +509,35 @@ export function LearnHubPage() {
           <span>Pattern Programming ({PATTERN_PROGRAMS.length})</span>
         </button>
       </div>
+
+      {/* Free Preview Status Strip */}
+      {!proAccess && (
+        <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-lime-400/30 bg-[#0B1120] px-4 py-3">
+          <div className="flex items-start sm:items-center gap-2.5 text-xs text-slate-200">
+            <Crown className="h-4 w-4 text-lime-400 shrink-0 mt-0.5 sm:mt-0" />
+            <span>
+              <strong className="text-lime-300">Free Preview Mode:</strong> Explore Core Java Ch. 1–3 &amp; Track Ch. 1 free (
+              <span className="font-mono text-cyan-300 tabular-nums">
+                {remainingFreeLessons} of {FREE_LESSON_LIMIT}
+              </span>{' '}
+              free chapters remaining).
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              openUpgradePrompt({
+                reason: remainingFreeLessons === 0 ? 'free-limit-reached' : 'pro-chapter',
+                targetUrl: `${location.pathname}${location.search}`,
+              })
+            }
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-lime-400 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-lime-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <span>Continue with Pro</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {activeTab === 'internship' && <InternshipRoadmapView />}
 
@@ -673,6 +760,8 @@ export function LearnHubPage() {
                   <div className="divide-y divide-slate-800/70">
                     {group.topics.map((topic) => {
                       const done = completedSet.has(topic.id);
+                      const access = canAccessTopic(topic, user);
+                      const freeChapter = isFreePreviewTopic(topic);
                       return (
                         <div
                           key={topic.id}
@@ -680,6 +769,12 @@ export function LearnHubPage() {
                         >
                           <Link
                             to={`/learn/${topic.courseSlug}/${topic.slug}`}
+                            onClick={(e) => {
+                              if (!access.allowed) {
+                                e.preventDefault();
+                                handleLockedTopicClick(topic, access.reason);
+                              }
+                            }}
                             className="group min-w-0 flex-1 space-y-1"
                           >
                             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
@@ -692,6 +787,19 @@ export function LearnHubPage() {
                               <span className="tabular-nums">{topic.estimatedMinutes} min</span>
                               <span aria-hidden="true">·</span>
                               <span className="font-mono text-emerald-400 tabular-nums">+{topic.xpReward} XP</span>
+                              {!proAccess && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  {access.allowed ? (
+                                    <span className="font-medium text-lime-300">Free Preview</span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 font-medium text-amber-300">
+                                      <Lock className="h-3 w-3" />
+                                      {freeChapter ? 'Free Limit Reached · Pro' : 'Pro'}
+                                    </span>
+                                  )}
+                                </>
+                              )}
                               {done && (
                                 <>
                                   <span aria-hidden="true">·</span>
@@ -720,7 +828,11 @@ export function LearnHubPage() {
                               onClick={() => loadTopicIntoRunner(topic, false)}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-lime-400/40 bg-lime-400/10 px-3 py-1.5 text-xs font-semibold text-lime-300 hover:bg-lime-400/20 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                             >
-                              <Play className="h-3 w-3 fill-current" />
+                              {access.allowed ? (
+                                <Play className="h-3 w-3 fill-current" />
+                              ) : (
+                                <Lock className="h-3 w-3" />
+                              )}
                               <span>Run Code</span>
                             </button>
 
@@ -735,10 +847,29 @@ export function LearnHubPage() {
 
                             <Link
                               to={`/learn/${topic.courseSlug}/${topic.slug}`}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#080C18] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-blue-500/50 hover:text-white whitespace-nowrap shrink-0"
+                              onClick={(e) => {
+                                if (!access.allowed) {
+                                  e.preventDefault();
+                                  handleLockedTopicClick(topic, access.reason);
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 ${
+                                access.allowed
+                                  ? 'border-slate-800 bg-[#080C18] text-slate-200 hover:border-blue-500/50 hover:text-white'
+                                  : 'border-amber-400/30 bg-amber-500/10 text-amber-200 hover:border-amber-400'
+                              }`}
                             >
-                              <span>Detailed Notes</span>
-                              <ArrowRight className="h-3.5 w-3.5" />
+                              {access.allowed ? (
+                                <>
+                                  <span>Detailed Notes</span>
+                                  <ArrowRight className="h-3.5 w-3.5" />
+                                </>
+                              ) : (
+                                <>
+                                  <Lock className="h-3.5 w-3.5" />
+                                  <span>Unlock Pro</span>
+                                </>
+                              )}
                             </Link>
                           </div>
                         </div>
@@ -752,22 +883,39 @@ export function LearnHubPage() {
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
               {filteredTopics.map((topic) => {
                 const done = completedSet.has(topic.id);
+                const access = canAccessTopic(topic, user);
                 return (
                   <div
                     key={topic.id}
                     className="rounded-xl border border-slate-800/90 bg-[#0B1120] p-5 hover:border-blue-500/50 transition-colors flex flex-col justify-between"
                   >
-                    <Link to={`/learn/${topic.courseSlug}/${topic.slug}`} className="group block">
+                    <Link
+                      to={`/learn/${topic.courseSlug}/${topic.slug}`}
+                      onClick={(e) => {
+                        if (!access.allowed) {
+                          e.preventDefault();
+                          handleLockedTopicClick(topic, access.reason);
+                        }
+                      }}
+                      className="group block"
+                    >
                       <div className="flex items-center justify-between gap-2 text-xs text-slate-400 mb-2">
                         <span className="truncate">
                           Ch. {topic.chapterNumber} · {topic.moduleTitle}
                         </span>
-                        {done && (
+                        {done ? (
                           <span className="inline-flex items-center gap-1 text-emerald-400 font-medium shrink-0">
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             Done
                           </span>
-                        )}
+                        ) : !proAccess && !access.allowed ? (
+                          <span className="inline-flex items-center gap-1 text-amber-300 font-medium shrink-0">
+                            <Lock className="h-3 w-3" />
+                            Pro
+                          </span>
+                        ) : !proAccess ? (
+                          <span className="text-lime-300 font-medium shrink-0">Free</span>
+                        ) : null}
                       </div>
                       <h2 className="font-display text-lg font-semibold text-white group-hover:text-cyan-300 transition-colors">
                         {topic.title}
@@ -790,14 +938,28 @@ export function LearnHubPage() {
                           onClick={() => loadTopicIntoRunner(topic, false)}
                           className="inline-flex items-center gap-1 text-lime-300 hover:text-lime-200 font-semibold cursor-pointer"
                         >
-                          <Play className="h-3 w-3 fill-current" />
+                          {access.allowed ? (
+                            <Play className="h-3 w-3 fill-current" />
+                          ) : (
+                            <Lock className="h-3 w-3" />
+                          )}
                           <span>Run</span>
                         </button>
                         <Link
                           to={`/learn/${topic.courseSlug}/${topic.slug}`}
-                          className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300 font-semibold"
+                          onClick={(e) => {
+                            if (!access.allowed) {
+                              e.preventDefault();
+                              handleLockedTopicClick(topic, access.reason);
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1 font-semibold ${
+                            access.allowed
+                              ? 'text-cyan-400 hover:text-cyan-300'
+                              : 'text-amber-300 hover:text-amber-200'
+                          }`}
                         >
-                          <span>Detailed Notes</span>
+                          <span>{access.allowed ? 'Detailed Notes' : 'Unlock Pro'}</span>
                           <ArrowRight className="h-3.5 w-3.5" />
                         </Link>
                       </div>
@@ -853,8 +1015,9 @@ export function LearnHubPage() {
           <div className="space-y-5">
             {filteredAssignments.map((assignment) => {
               const done = completedAssignmentSet.has(assignment.id);
-              const showSolution = !!expandedSolutions[assignment.id];
-              const showPractice = !!openPracticeIds[assignment.id];
+              const assignmentLocked = !proAccess && !FREE_ASSIGNMENT_IDS.has(assignment.id);
+              const showSolution = !assignmentLocked && !!expandedSolutions[assignment.id];
+              const showPractice = !assignmentLocked && !!openPracticeIds[assignment.id];
               const courseLabel =
                 COURSES.find((c) => c.slug === assignment.courseSlug)?.title ?? assignment.courseSlug;
               const runnerInitial = assignmentCustomCode[assignment.id] ?? buildAssignmentStarter(assignment);
@@ -872,6 +1035,19 @@ export function LearnHubPage() {
                         <span>{assignment.difficulty}</span>
                         <span aria-hidden="true">·</span>
                         <span className="tabular-nums">{assignment.estimatedMinutes} min practice</span>
+                        {!proAccess && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            {assignmentLocked ? (
+                              <span className="inline-flex items-center gap-1 font-medium text-amber-300">
+                                <Lock className="h-3 w-3" />
+                                Pro Assignment
+                              </span>
+                            ) : (
+                              <span className="font-medium text-lime-300">Free Preview</span>
+                            )}
+                          </>
+                        )}
                       </div>
                       <h2 className="font-display text-xl font-bold text-white">{assignment.title}</h2>
                       <p className="mt-2 text-sm text-slate-300 leading-relaxed">{assignment.problemStatement}</p>
@@ -922,20 +1098,62 @@ export function LearnHubPage() {
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => setOpenPracticeIds((prev) => ({ ...prev, [assignment.id]: !prev[assignment.id] }))}
+                      onClick={() => {
+                        if (assignmentLocked) {
+                          openUpgradePrompt({
+                            reason: 'pro-chapter',
+                            title: `Unlock Assignment: ${assignment.title}`,
+                            subtitle:
+                              'The first 2 programming assignments are included in the Free Preview. Upgrade to JavaMastery Pro for all interactive coding assignments, verified solutions, and Deep Dive traces.',
+                            targetUrl: '/learn?tab=assignments',
+                          });
+                          return;
+                        }
+                        setOpenPracticeIds((prev) => ({ ...prev, [assignment.id]: !prev[assignment.id] }));
+                      }}
                       className="inline-flex items-center gap-2 rounded-lg bg-lime-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-lime-300 transition-colors cursor-pointer"
                     >
-                      <Play className="h-3.5 w-3.5 fill-current" />
-                      <span>{showPractice ? 'Hide Code Runner Window' : 'Write & Run in Code Window'}</span>
+                      {assignmentLocked ? <Lock className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 fill-current" />}
+                      <span>
+                        {assignmentLocked
+                          ? 'Unlock Runner with Pro'
+                          : showPractice
+                            ? 'Hide Code Runner Window'
+                            : 'Write & Run in Code Window'}
+                      </span>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => toggleSolution(assignment.id)}
+                      onClick={() => {
+                        if (assignmentLocked) {
+                          openUpgradePrompt({
+                            reason: 'pro-chapter',
+                            title: `Unlock Solution: ${assignment.title}`,
+                            subtitle:
+                              'The first 2 programming assignments are included in the Free Preview. Upgrade to JavaMastery Pro to unlock all verified solutions and line-by-line explanations.',
+                            targetUrl: '/learn?tab=assignments',
+                          });
+                          return;
+                        }
+                        toggleSolution(assignment.id);
+                      }}
                       className="inline-flex items-center gap-2 rounded-lg bg-blue-600/20 border border-blue-500/30 px-4 py-2 text-xs font-semibold text-cyan-300 hover:bg-blue-600/30 transition-colors cursor-pointer"
                     >
-                      {showSolution ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                      <span>{showSolution ? 'Hide Verified Solution' : 'View Verified Solution & Explanation'}</span>
+                      {assignmentLocked ? (
+                        <Lock className="h-3.5 w-3.5" />
+                      ) : showSolution ? (
+                        <ChevronUp className="h-4 w-4" />
+                      ) : (
+                        <ChevronDown className="h-4 w-4" />
+                      )}
+                      <span>
+                        {assignmentLocked
+                          ? 'Unlock Solution with Pro'
+                          : showSolution
+                            ? 'Hide Verified Solution'
+                            : 'View Verified Solution & Explanation'}
+                      </span>
                     </button>
 
                     {showPractice && (
@@ -1048,11 +1266,24 @@ export function LearnHubPage() {
               <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-3 space-y-1">
                 {filteredPrograms.map((prog, index) => {
                   const selected = prog.id === activeProgram.id;
+                  const progLocked = !proAccess && !FREE_PROGRAM_IDS.has(prog.id);
                   return (
                     <button
                       key={prog.id}
                       type="button"
-                      onClick={() => setSelectedProgramId(prog.id)}
+                      onClick={() => {
+                        if (progLocked) {
+                          openUpgradePrompt({
+                            reason: 'pro-chapter',
+                            title: `Unlock Logic Program: ${prog.title}`,
+                            subtitle:
+                              'The first 2 logic programs are included in the Free Preview. Upgrade to JavaMastery Pro to unlock all algorithms, dry-run traces, and live runner templates.',
+                            targetUrl: '/learn?tab=programs',
+                          });
+                          return;
+                        }
+                        setSelectedProgramId(prog.id);
+                      }}
                       className={`w-full text-left rounded-lg px-3 py-2.5 transition-colors cursor-pointer ${
                         selected
                           ? 'bg-blue-600/20 border border-blue-500/40 text-white'
@@ -1063,7 +1294,10 @@ export function LearnHubPage() {
                         <span>
                           {String(index + 1).padStart(2, '0')} · {prog.category}
                         </span>
-                        <span className="font-mono text-cyan-400">{prog.difficulty}</span>
+                        <span className="inline-flex items-center gap-1 font-mono text-cyan-400">
+                          {progLocked && <Lock className="h-3 w-3 text-amber-400" />}
+                          {prog.difficulty}
+                        </span>
                       </div>
                       <p className="mt-0.5 text-sm font-semibold truncate">{prog.title}</p>
                     </button>
@@ -1191,11 +1425,24 @@ export function LearnHubPage() {
               <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-3 space-y-1">
                 {filteredPatterns.map((pat, index) => {
                   const selected = pat.id === activePattern.id;
+                  const patLocked = !proAccess && !FREE_PATTERN_IDS.has(pat.id);
                   return (
                     <button
                       key={pat.id}
                       type="button"
-                      onClick={() => setSelectedPatternId(pat.id)}
+                      onClick={() => {
+                        if (patLocked) {
+                          openUpgradePrompt({
+                            reason: 'pro-chapter',
+                            title: `Unlock Pattern Lab: ${pat.title}`,
+                            subtitle:
+                              'The first 2 pattern labs are included in the Free Preview. Upgrade to JavaMastery Pro to unlock all nested-loop patterns and iteration tables.',
+                            targetUrl: '/learn?tab=patterns',
+                          });
+                          return;
+                        }
+                        setSelectedPatternId(pat.id);
+                      }}
                       className={`w-full text-left rounded-lg px-3 py-2.5 transition-colors cursor-pointer ${
                         selected
                           ? 'bg-blue-600/20 border border-blue-500/40 text-white'
@@ -1206,7 +1453,10 @@ export function LearnHubPage() {
                         <span>
                           {String(index + 1).padStart(2, '0')} · {pat.category}
                         </span>
-                        <span className="font-mono text-cyan-400">{pat.difficulty}</span>
+                        <span className="inline-flex items-center gap-1 font-mono text-cyan-400">
+                          {patLocked && <Lock className="h-3 w-3 text-amber-400" />}
+                          {pat.difficulty}
+                        </span>
                       </div>
                       <p className="mt-0.5 text-sm font-semibold truncate">{pat.title}</p>
                     </button>
@@ -1348,6 +1598,14 @@ export function LearnHubPage() {
           </div>
         </div>
       )}
+      <UpgradeModal
+        open={upgradeModal.open}
+        onClose={() => setUpgradeModal((prev) => ({ ...prev, open: false }))}
+        title={upgradeModal.title}
+        subtitle={upgradeModal.subtitle}
+        reason={upgradeModal.reason}
+        targetUrl={upgradeModal.targetUrl}
+      />
     </div>
   );
 }

@@ -67,12 +67,12 @@ export function LandingPage() {
       price: '$0',
       period: 'Free forever',
       highlight: false,
-      ctaLabel: 'Start Free Account',
-      ctaTo: '/auth',
+      ctaLabel: 'Start Free Preview',
+      ctaTo: '/learn',
       features: [
-        'First 12 chapters across Java, SQL & React',
+        'First 3 Core Java chapters + Ch. 1 of SQL, Spring & React free',
         'Join any live teacher Quiz Arena link for free',
-        'Preview Step 1–5 of all 6 DevSpace Projects',
+        'Preview Step 1–2 of Student Management DevSpace Project',
         'XP profile, streak tracking & global leaderboard',
       ],
     },
@@ -84,7 +84,7 @@ export function LandingPage() {
       period: billingMode === 'monthly' ? 'per month · cancel anytime' : 'one-time lifetime access',
       highlight: true,
       ctaLabel: 'Get Pro Full-Stack Pass',
-      ctaTo: '/auth',
+      ctaTo: `/auth?mode=register&plan=pro&billing=${billingMode}&next=%2Flearn`,
       features: [
         `All ${ALL_TOPICS.length} Java, Spring Boot, SQL & React chapters + Interview Q&A`,
         `All ${DEVSPACE_PROJECTS.length} step-by-step portfolio projects (33 guided steps each)`,
@@ -137,7 +137,7 @@ export function LandingPage() {
 
               <div className="mt-8 flex flex-wrap items-center gap-3.5">
                 <Link
-                  to="/auth"
+                  to="/learn"
                   className="inline-flex items-center gap-2 rounded-lg bg-lime-400 px-6 py-3 text-sm font-semibold text-slate-950 hover:bg-lime-300 transition-colors whitespace-nowrap shrink-0"
                 >
                   <span>Start Learning Free</span>
@@ -230,7 +230,7 @@ export function LandingPage() {
                       to="/learn/core-java"
                       className="font-semibold text-white hover:text-lime-400 whitespace-nowrap shrink-0"
                     >
-                      Open Course →
+                      Start Free Course →
                     </Link>
                   </div>
                 )}
@@ -463,7 +463,7 @@ export function LandingPage() {
                     className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-[#07090E] px-5 py-2.5 text-sm font-semibold text-white hover:border-lime-400/60 transition-colors whitespace-nowrap"
                   >
                     <Code2 className="h-4 w-4 text-lime-400" />
-                    <span>View Step-by-Step Projects</span>
+                    <span>Preview Step-by-Step Projects</span>
                   </Link>
                 </div>
               </div>
@@ -633,10 +633,10 @@ export function LandingPage() {
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-4">
             <Link
-              to="/auth"
+              to="/learn"
               className="rounded-lg bg-lime-400 px-6 py-3 text-sm font-semibold text-slate-950 hover:bg-lime-300 transition-colors whitespace-nowrap"
             >
-              Create Free Account
+              Start Learning Free
             </Link>
             <Link
               to="/projects"

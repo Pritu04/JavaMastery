@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -9,10 +9,12 @@ import {
   ChevronUp,
   ClipboardCheck,
   Code2,
+  Crown,
   FileCode2,
   Grid3X3,
   Layers,
   Lightbulb,
+  Lock,
   Terminal,
 } from 'lucide-react';
 import { getCourseTopics, getTopicBySlugs, COURSES } from '../data/curriculum';
@@ -20,11 +22,19 @@ import { PROGRAMMING_ASSIGNMENTS } from '../data/curriculum/practicePrograms';
 import { CodeBlock } from '../components/CodeBlock';
 import { CodePlaygroundWindow } from '../components/CodePlaygroundWindow';
 import { DeepDivePanel } from '../components/DeepDivePanel';
+import { UpgradeModal } from '../components/UpgradeModal';
 import { useAuth } from '../context/AuthContext';
 import { api, extractApiError } from '../services/api';
 import { buildDetailedStudyGuide } from '../utils/detailedNotes';
 import { buildAssignmentDeepDive, buildTopicDeepDive } from '../utils/deepDiveBuilder';
 import { loadLearnState } from '../utils/navigationHistory';
+import {
+  canAccessTopic,
+  FREE_LESSON_LIMIT,
+  getViewedFreeLessonIds,
+  hasProAccess,
+  recordFreeLessonView,
+} from '../utils/accessControl';
 
 const LOOP_LOGIC_TOPIC_IDS = new Set([
   'core-java-7',
@@ -56,7 +66,49 @@ export function TopicPage() {
     return PROGRAMMING_ASSIGNMENTS.filter((a) => a.courseSlug === topic.courseSlug).slice(0, 1);
   }, [topic]);
 
-  if (!topic || !course || !studyGuide) {
+  const proAccess = hasProAccess(user);
+  const access = useMemo(() => (topic ? canAccessTopic(topic, user) : null), [topic, user]);
+  const [viewedCount, setViewedCount] = useState<number>(() => getViewedFreeLessonIds().length);
+  const [upgradeModal, setUpgradeModal] = useState<{
+    open: boolean;
+    reason: 'pro-chapter' | 'free-limit-reached';
+    title?: string;
+    subtitle?: string;
+    targetUrl: string;
+  }>({
+    open: false,
+    reason: 'pro-chapter',
+    targetUrl: '/learn',
+  });
+
+  useEffect(() => {
+    if (!topic || !access) return;
+    if (proAccess) {
+      setUpgradeModal((prev) => ({ ...prev, open: false }));
+      return;
+    }
+    if (access.allowed) {
+      const updated = recordFreeLessonView(topic.id);
+      setViewedCount(updated.length);
+      setUpgradeModal((prev) => ({ ...prev, open: false }));
+    } else {
+      setUpgradeModal({
+        open: true,
+        reason: access.reason,
+        targetUrl: `/learn/${topic.courseSlug}/${topic.slug}`,
+        title:
+          access.reason === 'free-limit-reached'
+            ? 'Free Preview Completed — Continue with Pro'
+            : `Unlock "${topic.title}" with Pro`,
+        subtitle:
+          access.reason === 'free-limit-reached'
+            ? `You have completed your ${FREE_LESSON_LIMIT} free preview lessons. Upgrade to JavaMastery Pro to continue learning without limits.`
+            : `"${topic.title}" (Chapter ${topic.chapterNumber}) is included in the JavaMastery Pro Full-Stack Pass.`,
+      });
+    }
+  }, [topic?.id, proAccess]);
+
+  if (!topic || !course || !studyGuide || !access) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-16 text-center">
         <h1 className="font-display text-2xl font-bold text-white">Topic not found</h1>
@@ -120,10 +172,25 @@ export function TopicPage() {
               {courseTopics.map((item) => {
                 const active = item.id === topic.id;
                 const done = user?.completedTopicIds.includes(item.id);
+                const itemAccess = canAccessTopic(item, user);
                 return (
                   <Link
                     key={item.id}
                     to={`/learn/${course.slug}/${item.slug}`}
+                    onClick={(e) => {
+                      if (!itemAccess.allowed) {
+                        e.preventDefault();
+                        setUpgradeModal({
+                          open: true,
+                          reason: itemAccess.reason,
+                          targetUrl: `/learn/${course.slug}/${item.slug}`,
+                          title:
+                            itemAccess.reason === 'free-limit-reached'
+                              ? 'Free Preview Completed — Continue with Pro'
+                              : `Unlock "${item.title}" with Pro`,
+                        });
+                      }
+                    }}
                     className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs transition-colors ${
                       active
                         ? 'bg-blue-600/20 text-white font-semibold border border-blue-500/30'
@@ -133,7 +200,11 @@ export function TopicPage() {
                     <span className="truncate">
                       {item.chapterNumber}. {item.title}
                     </span>
-                    {done && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />}
+                    {done ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                    ) : !itemAccess.allowed ? (
+                      <Lock className="h-3 w-3 text-amber-400 shrink-0" />
+                    ) : null}
                   </Link>
                 );
               })}
@@ -143,6 +214,35 @@ export function TopicPage() {
 
         {/* Main Tutorial Content */}
         <article className="flex-1 min-w-0 space-y-8">
+          {!proAccess && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-lime-400/30 bg-[#0B1120] px-4 py-3 text-xs">
+              <div className="flex items-center gap-2 text-slate-200">
+                <Crown className="h-4 w-4 text-lime-400 shrink-0" />
+                <span>
+                  <strong className="text-lime-300">Free Preview</strong> ·{' '}
+                  <span className="font-mono text-cyan-300 tabular-nums">
+                    {Math.min(viewedCount, FREE_LESSON_LIMIT)}/{FREE_LESSON_LIMIT}
+                  </span>{' '}
+                  free chapters explored
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setUpgradeModal({
+                    open: true,
+                    reason: access.allowed ? 'pro-chapter' : access.reason,
+                    targetUrl: `/learn/${course.slug}/${topic.slug}`,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg bg-lime-400 px-3 py-1.5 font-semibold text-slate-950 hover:bg-lime-300 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span>Continue with Pro</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
           <header className="border-b border-slate-800 pb-6 space-y-4">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
               <span>{course.title}</span>
@@ -164,50 +264,96 @@ export function TopicPage() {
               <h1 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight">
                 {topic.title}
               </h1>
-              <div className="flex flex-wrap items-center gap-3 shrink-0">
-                <button
-                  type="button"
-                  disabled={completing}
-                  onClick={handleMarkCompleted}
-                  className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    isCompleted
-                      ? 'border border-emerald-500/40 bg-emerald-950/60 text-emerald-300'
-                      : 'border border-slate-700 bg-slate-900 text-white hover:border-cyan-400'
-                  }`}
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>{isCompleted ? 'Completed' : 'Mark as Completed'}</span>
-                </button>
-                <Link
-                  to={`/quiz/${topic.id}`}
-                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0"
-                >
-                  <ClipboardCheck className="h-4 w-4" />
-                  <span>Attempt Quiz</span>
-                </Link>
-              </div>
+              {access.allowed && (
+                <div className="flex flex-wrap items-center gap-3 shrink-0">
+                  <button
+                    type="button"
+                    disabled={completing}
+                    onClick={handleMarkCompleted}
+                    className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      isCompleted
+                        ? 'border border-emerald-500/40 bg-emerald-950/60 text-emerald-300'
+                        : 'border border-slate-700 bg-slate-900 text-white hover:border-cyan-400'
+                    }`}
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>{isCompleted ? 'Completed' : 'Mark as Completed'}</span>
+                  </button>
+                  <Link
+                    to={`/quiz/${topic.id}`}
+                    className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <ClipboardCheck className="h-4 w-4" />
+                    <span>Attempt Quiz</span>
+                  </Link>
+                </div>
+              )}
             </div>
 
-            {/* Quick Section Jump Bar */}
-            <nav aria-label="Study note sections" className="flex flex-wrap items-center gap-2 pt-1">
-              {[
-                { href: '#notes-overview', label: '1. Simple Guide & Analogy' },
-                { href: '#notes-theory', label: '2. Theory & How It Works' },
-                { href: '#notes-runner', label: '3. Live Runner & Syntax' },
-                { href: '#notes-walkthrough', label: '4. Deep Dive & Code Trace' },
-                { href: '#notes-assignments', label: '5. Assignments & Pitfalls' },
-                { href: '#notes-interview', label: '6. Interview Q&A' },
-              ].map((sec) => (
-                <a
-                  key={sec.href}
-                  href={sec.href}
-                  className="rounded-lg border border-slate-800 bg-[#0B1120] px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-cyan-400/50 hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0"
-                >
-                  {sec.label}
-                </a>
-              ))}
-            </nav>
+            {access.allowed && (
+              <nav aria-label="Study note sections" className="flex flex-wrap items-center gap-2 pt-1">
+                {[
+                  { href: '#notes-overview', label: '1. Simple Guide & Analogy' },
+                  { href: '#notes-theory', label: '2. Theory & How It Works' },
+                  { href: '#notes-runner', label: '3. Live Runner & Syntax' },
+                  { href: '#notes-walkthrough', label: '4. Deep Dive & Code Trace' },
+                  { href: '#notes-assignments', label: '5. Assignments & Pitfalls' },
+                  { href: '#notes-interview', label: '6. Interview Q&A' },
+                ].map((sec) => (
+                  <a
+                    key={sec.href}
+                    href={sec.href}
+                    className="rounded-lg border border-slate-800 bg-[#0B1120] px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-cyan-400/50 hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {sec.label}
+                  </a>
+                ))}
+              </nav>
+            )}
           </header>
+
+          {!access.allowed ? (
+            <section className="rounded-2xl border border-lime-400/35 bg-[#0B1120] p-8 sm:p-10 text-center space-y-5">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-lime-400/40 bg-lime-400/10 text-lime-300">
+                <Lock className="h-6 w-6" />
+              </div>
+              <div className="space-y-2 max-w-lg mx-auto">
+                <h2 className="font-display text-2xl font-bold text-white">
+                  {access.reason === 'free-limit-reached'
+                    ? 'Free Preview Completed — Continue with Pro'
+                    : `Pro Chapter Locked: ${topic.title}`}
+                </h2>
+                <p className="text-sm text-slate-300 leading-relaxed">
+                  {access.reason === 'free-limit-reached'
+                    ? `You have completed your ${FREE_LESSON_LIMIT} free preview lessons. Upgrade to JavaMastery Pro to unlock every chapter, interactive code runner, quiz, and project guide.`
+                    : `Chapter ${topic.chapterNumber} ("${topic.title}") is part of the Pro Full-Stack Pass. Upgrade now to continue reading and run this lesson in the interactive lab.`}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setUpgradeModal({
+                      open: true,
+                      reason: access.reason,
+                      targetUrl: `/learn/${course.slug}/${topic.slug}`,
+                    })
+                  }
+                  className="inline-flex items-center gap-2 rounded-xl bg-lime-400 px-6 py-3 text-sm font-semibold text-slate-950 hover:bg-lime-300 transition-colors cursor-pointer"
+                >
+                  <Crown className="h-4 w-4" />
+                  <span>Continue with Paid Pro</span>
+                </button>
+                <Link
+                  to="/learn"
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-[#07090E] px-5 py-3 text-sm font-medium text-slate-200 hover:border-slate-500"
+                >
+                  <span>Back to Free Syllabus</span>
+                </Link>
+              </div>
+            </section>
+          ) : (
+            <>
 
           {/* SECTION 1: Detailed Beginner-Friendly Study Notes & Analogy */}
           <section id="notes-overview" className="space-y-4 scroll-mt-24">
@@ -520,20 +666,59 @@ export function TopicPage() {
               <span>Attempt {topic.title} Quiz</span>
             </Link>
 
-            {nextTopic ? (
-              <Link
-                to={`/learn/${course.slug}/${nextTopic.slug}`}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-800 bg-[#0B1120] px-4 py-2.5 text-xs font-medium text-slate-200 hover:border-slate-600"
-              >
-                <span>Next: {nextTopic.title}</span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            ) : (
+            {nextTopic ? (() => {
+              const nextAccess = canAccessTopic(nextTopic, user);
+              return (
+                <Link
+                  to={`/learn/${course.slug}/${nextTopic.slug}`}
+                  onClick={(e) => {
+                    if (!nextAccess.allowed) {
+                      e.preventDefault();
+                      setUpgradeModal({
+                        open: true,
+                        reason: nextAccess.reason,
+                        targetUrl: `/learn/${course.slug}/${nextTopic.slug}`,
+                        title:
+                          nextAccess.reason === 'free-limit-reached'
+                            ? 'Free Preview Completed — Continue with Pro'
+                            : `Unlock "${nextTopic.title}" with Pro`,
+                      });
+                    }
+                  }}
+                  className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2.5 text-xs font-medium ${
+                    nextAccess.allowed
+                      ? 'border-slate-800 bg-[#0B1120] text-slate-200 hover:border-slate-600'
+                      : 'border-amber-400/35 bg-amber-500/10 text-amber-200 hover:border-amber-400'
+                  }`}
+                >
+                  {!nextAccess.allowed && <Lock className="h-3.5 w-3.5" />}
+                  <span>Next: {nextTopic.title}</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              );
+            })() : (
               <div />
             )}
           </footer>
+            </>
+          )}
         </article>
       </div>
+
+      <UpgradeModal
+        open={upgradeModal.open}
+        onClose={() => setUpgradeModal((prev) => ({ ...prev, open: false }))}
+        title={upgradeModal.title}
+        subtitle={upgradeModal.subtitle}
+        reason={upgradeModal.reason}
+        targetUrl={upgradeModal.targetUrl}
+        onUpgraded={() => {
+          setUpgradeModal((prev) => ({ ...prev, open: false }));
+          if (upgradeModal.targetUrl) {
+            navigate(upgradeModal.targetUrl);
+          }
+        }}
+      />
     </div>
   );
 }

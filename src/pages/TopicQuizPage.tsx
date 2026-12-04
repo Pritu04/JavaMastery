@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { CheckCircle2, Clock, RotateCcw, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, Crown, Lock, RotateCcw, XCircle } from 'lucide-react';
 import { ALL_TOPICS } from '../data/curriculum';
 import { QuizQuestion } from '../types/domain';
 import { api, ensureArray, extractApiError } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { CodeBlock } from '../components/CodeBlock';
+import { UpgradeModal } from '../components/UpgradeModal';
+import { canAccessTopic, hasProAccess } from '../utils/accessControl';
 
 interface QuizPayload {
   topicId: string;
@@ -36,9 +38,12 @@ interface QuizResultState {
 export function TopicQuizPage() {
   const { topicId = '' } = useParams();
   const navigate = useNavigate();
-  const { isAuthenticated, setUser, notify } = useAuth();
+  const { isAuthenticated, user, setUser, notify } = useAuth();
 
   const topic = ALL_TOPICS.find((t) => t.id === topicId);
+  const proAccess = hasProAccess(user);
+  const quizAccess = topic ? canAccessTopic(topic, user) : { allowed: true as const, reason: 'pro' as const };
+  const [upgradeOpen, setUpgradeOpen] = useState(!quizAccess.allowed);
 
   const [quiz, setQuiz] = useState<QuizPayload | null>(null);
   const [questionCount, setQuestionCount] = useState<number>(5);
@@ -73,8 +78,14 @@ export function TopicQuizPage() {
   };
 
   useEffect(() => {
+    if (!quizAccess.allowed) {
+      setUpgradeOpen(true);
+      setLoading(false);
+      return;
+    }
+    setUpgradeOpen(false);
     loadQuiz();
-  }, [topicId]);
+  }, [topicId, proAccess]);
 
   useEffect(() => {
     if (!quiz || result || loading) return;
@@ -118,6 +129,50 @@ export function TopicQuizPage() {
       setSubmitting(false);
     }
   };
+
+  if (!quizAccess.allowed) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-14">
+        <div className="rounded-2xl border border-lime-400/35 bg-[#0B1120] p-8 sm:p-10 text-center space-y-5">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-lime-400/40 bg-lime-400/10 text-lime-300">
+            <Lock className="h-6 w-6" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="font-display text-2xl font-bold text-white">
+              Pro Quiz Locked{topic ? `: ${topic.title}` : ''}
+            </h1>
+            <p className="text-sm text-slate-300 leading-relaxed max-w-md mx-auto">
+              This assessment belongs to a Pro curriculum chapter. Upgrade to JavaMastery Pro to unlock all topic quizzes, explanations, and XP rewards.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => setUpgradeOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-lime-400 px-6 py-3 text-sm font-semibold text-slate-950 hover:bg-lime-300 cursor-pointer"
+            >
+              <Crown className="h-4 w-4" />
+              <span>Continue with Paid Pro</span>
+            </button>
+            <Link
+              to="/learn"
+              className="rounded-xl border border-slate-700 bg-[#07090E] px-5 py-3 text-sm font-medium text-slate-200 hover:border-slate-500"
+            >
+              Back to Free Lessons
+            </Link>
+          </div>
+        </div>
+        <UpgradeModal
+          open={upgradeOpen}
+          onClose={() => setUpgradeOpen(false)}
+          reason="pro-quiz"
+          targetUrl={`/quiz/${topicId}`}
+          title={topic ? `Unlock "${topic.title}" Quiz with Pro` : 'Unlock Pro Topic Quiz'}
+          onUpgraded={loadQuiz}
+        />
+      </div>
+    );
+  }
 
   if (loading || !quiz) {
     return (

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { ALL_TOPICS, COURSES } from '../data/curriculum';
 import { DEVSPACE_PROJECTS } from '../data/projects/devspaceProjects';
 import { loadLearnState } from '../utils/navigationHistory';
@@ -234,6 +234,7 @@ export function NavigationProvider({
 }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const navigationType = useNavigationType();
   const pendingActionRef = useRef<'push' | 'back' | 'jump'>('push');
 
   const [history, setHistory] = useState<BreadcrumbEntry[]>(() => {
@@ -272,6 +273,17 @@ export function NavigationProvider({
         return prev;
       }
 
+      if (navigationType === 'REPLACE') {
+        if (prev.length >= 2 && prev[prev.length - 2].url === currentEntry.url) {
+          const next = prev.slice(0, -1);
+          writePersistedHistory(next);
+          return next;
+        }
+        const next = [...prev.slice(0, -1), currentEntry];
+        writePersistedHistory(next);
+        return next;
+      }
+
       // If browser native back/forward lands right on the previous entry, unwind cleanly
       if (prev.length >= 2 && prev[prev.length - 2].url === currentEntry.url) {
         const next = prev.slice(0, -1);
@@ -295,7 +307,7 @@ export function NavigationProvider({
       writePersistedHistory(next);
       return next;
     });
-  }, [currentEntry, disabled]);
+  }, [currentEntry, disabled, navigationType]);
 
   const previousEntry = useMemo<BreadcrumbEntry | null>(() => {
     for (let i = history.length - 1; i >= 0; i--) {

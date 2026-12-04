@@ -93,6 +93,7 @@ interface ServerUser {
   fullName: string;
   passwordHash: string;
   role: 'ROLE_STUDENT' | 'ROLE_ADMIN';
+  planTier?: 'FREE' | 'PRO';
   xpPoints: number;
   currentLevel: number;
   streakDays: number;
@@ -564,6 +565,7 @@ function serializeUser(u: ServerUser) {
     email: u.email,
     fullName: u.fullName,
     role: u.role,
+    planTier: u.planTier ?? (u.role === 'ROLE_ADMIN' ? 'PRO' : 'FREE'),
     xpPoints: u.xpPoints,
     currentLevel: lvl.level,
     levelTitle: lvl.title,
@@ -1026,6 +1028,19 @@ async function bootstrapServer() {
     user.unlockedAchievementCodes.add('FULL_STACK_HERO');
     savePersistedState();
     res.json({ xpAwarded, user: serializeUser(user) });
+  });
+
+  app.post('/api/student/upgrade-plan', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.user!;
+    const billingCycle = req.body?.billingCycle === 'lifetime' ? 'lifetime' : 'monthly';
+    user.planTier = 'PRO';
+    savePersistedState();
+    res.json({
+      upgraded: true,
+      billingCycle,
+      planTier: 'PRO',
+      user: serializeUser(user),
+    });
   });
 
   // Quizzes (Server-side grading; answers NEVER exposed before submission)

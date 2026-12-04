@@ -24,6 +24,7 @@ interface AuthContextValue {
   register: (username: string, email: string, fullName: string, password: string) => Promise<UserProfile>;
   loginDemoStudent: () => Promise<UserProfile>;
   claimOrLoginAdmin: (email: string, fullName: string, password: string) => Promise<UserProfile>;
+  upgradeToPro: (billingCycle: 'monthly' | 'lifetime') => Promise<UserProfile>;
   logout: () => void;
   refreshUser: () => Promise<void>;
   notify: (text: string, type?: 'success' | 'error' | 'info') => void;
@@ -143,6 +144,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [notify]);
 
+  const upgradeToPro = useCallback(async (billingCycle: 'monthly' | 'lifetime') => {
+    try {
+      const { data } = await api.post('/student/upgrade-plan', { billingCycle });
+      setUser(data.user);
+      notify(
+        billingCycle === 'lifetime'
+          ? 'Pro Lifetime Pass activated! All 113 chapters & 6 projects unlocked.'
+          : 'Pro Monthly Pass activated! All 113 chapters & 6 projects unlocked.',
+        'success'
+      );
+      return data.user as UserProfile;
+    } catch (err) {
+      const msg = extractApiError(err, 'Unable to activate Pro plan');
+      notify(msg, 'error');
+      throw new Error(msg);
+    }
+  }, [notify]);
+
   const logout = useCallback(() => {
     setInMemoryToken(null);
     setUser(null);
@@ -171,6 +190,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         register,
         loginDemoStudent,
         claimOrLoginAdmin,
+        upgradeToPro,
         logout,
         refreshUser,
         notify,

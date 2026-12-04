@@ -1,10 +1,22 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Shield, UserCheck } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Crown, Lock, Shield, UserCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export function AuthPage() {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [searchParams] = useSearchParams();
+  const modeParam = searchParams.get('mode');
+  const planParam = searchParams.get('plan');
+  const billingParam = searchParams.get('billing') === 'lifetime' ? 'lifetime' : 'monthly';
+  const rawNext = searchParams.get('next') ?? '';
+  const safeNext =
+    rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/auth')
+      ? rawNext
+      : null;
+
+  const [mode, setMode] = useState<'login' | 'register'>(() =>
+    modeParam === 'register' || modeParam === 'signup' ? 'register' : 'login'
+  );
   const [username, setUsername] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -12,8 +24,24 @@ export function AuthPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const { user, isAdmin, login, register, loginDemoStudent, logout } = useAuth();
+  const { user, isAdmin, login, register, loginDemoStudent, upgradeToPro, logout } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (modeParam === 'register' || modeParam === 'signup') {
+      setMode('register');
+    } else if (modeParam === 'login') {
+      setMode('login');
+    }
+  }, [modeParam]);
+
+  const finishAuthNavigation = async (role: 'ROLE_STUDENT' | 'ROLE_ADMIN') => {
+    if (planParam === 'pro' && role !== 'ROLE_ADMIN') {
+      await upgradeToPro(billingParam);
+    }
+    const dest = safeNext || (role === 'ROLE_ADMIN' ? '/admin' : '/learn');
+    navigate(dest, { replace: true });
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -22,10 +50,10 @@ export function AuthPage() {
     try {
       if (mode === 'login') {
         const u = await login(email, password);
-        navigate(u.role === 'ROLE_ADMIN' ? '/admin' : '/dashboard');
+        await finishAuthNavigation(u.role);
       } else {
-        await register(username, email, fullName, password);
-        navigate('/dashboard');
+        const u = await register(username, email, fullName, password);
+        await finishAuthNavigation(u.role);
       }
     } catch (err) {
       setError((err as Error).message);
@@ -38,8 +66,8 @@ export function AuthPage() {
     setError('');
     setSubmitting(true);
     try {
-      await loginDemoStudent();
-      navigate('/dashboard');
+      const u = await loginDemoStudent();
+      await finishAuthNavigation(u.role);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -55,9 +83,29 @@ export function AuthPage() {
             {mode === 'login' ? 'Sign in to JavaMastery' : 'Create Student Account'}
           </h1>
           <p className="mt-1.5 text-sm text-slate-400">
-            Track XP, submit timed quizzes, join BattleZone rooms, and save DevSpace progress.
+            {planParam === 'pro'
+              ? `Create your account or sign in to activate Pro Full-Stack Pass (${billingParam === 'lifetime' ? '$129 lifetime' : '$19/mo'}).`
+              : safeNext
+                ? 'Sign up free or sign in to save XP and continue learning.'
+                : 'Track XP, access all tutorials & projects, submit timed quizzes, and save DevSpace progress.'}
           </p>
         </div>
+
+        {planParam === 'pro' ? (
+          <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-lime-400/40 bg-lime-400/10 px-3.5 py-2.5 text-xs text-lime-200">
+            <Crown className="h-4 w-4 text-lime-400 shrink-0 mt-0.5" />
+            <span>
+              <strong>Pro Full-Stack Pass Selected</strong> — signing up or signing in activates full access to all 113 chapters and 6 DevSpace projects.
+            </span>
+          </div>
+        ) : safeNext && !user ? (
+          <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-cyan-400/30 bg-cyan-950/30 px-3.5 py-2.5 text-xs text-cyan-200">
+            <Lock className="h-4 w-4 text-cyan-400 shrink-0 mt-0.5" />
+            <span>
+              Sign up or sign in to unlock your lesson progress and continue learning.
+            </span>
+          </div>
+        ) : null}
 
         {user && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-500/30 bg-cyan-950/25 px-3.5 py-2.5 text-xs text-cyan-200">
@@ -66,10 +114,10 @@ export function AuthPage() {
             </span>
             <div className="flex items-center gap-2">
               <Link
-                to={isAdmin ? '/admin' : '/dashboard'}
+                to={safeNext || (isAdmin ? '/admin' : '/learn')}
                 className="font-semibold text-cyan-300 hover:underline"
               >
-                Open {isAdmin ? 'Admin' : 'Dashboard'}
+                {safeNext ? 'Continue to Lesson' : isAdmin ? 'Open Admin' : 'Open Courses'}
               </Link>
               <button
                 type="button"

@@ -136,6 +136,7 @@ export interface UserProfile {
   email: string;
   fullName: string;
   role: 'ROLE_STUDENT' | 'ROLE_ADMIN';
+  planTier?: 'FREE' | 'PRO';
   xpPoints: number;
   currentLevel: number;
   levelTitle: string;
