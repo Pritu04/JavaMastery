@@ -1,0 +1,752 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  ArrowRightLeft,
+  Crown,
+  KeyRound,
+  LogOut,
+  Search,
+  Shield,
+  ShieldAlert,
+  Trash2,
+  UserPlus,
+} from 'lucide-react';
+import { RoleAuditLog, UserProfile, UserRole } from '../types/domain';
+import { api, ensureArray, extractApiError } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { formatRoleLabel, isStandardUserRole } from '../utils/accessControl';
+
+interface SuperAdminStats {
+  totalAccounts: number;
+  superAdmins: number;
+  admins: number;
+  users: number;
+  proAccounts: number;
+  suspendedAccounts: number;
+  totalCompetitions: number;
+  totalQuizAttempts: number;
+}
+
+export function SuperAdminDashboardPage() {
+  const { user, authLoading, isSuperAdmin, isAdmin, claimOrLoginSuperAdmin, loginDemoStudent, logout, notify } =
+    useAuth();
+  const navigate = useNavigate();
+
+  // Bootstrap status
+  const [bootstrap, setBootstrap] = useState<{ envPasscodeConfigured: boolean; superAdminClaimed: boolean } | null>(null);
+  const [saEmail, setSaEmail] = useState('superadmin@javamastery.dev');
+  const [saName, setSaName] = useState('Super Administrator');
+  const [saPassword, setSaPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+
+  // Governance data
+  const [stats, setStats] = useState<SuperAdminStats | null>(null);
+  const [accounts, setAccounts] = useState<UserProfile[]>([]);
+  const [auditLogs, setAuditLogs] = useState<RoleAuditLog[]>([]);
+  const [loadingData, setLoadingData] = useState(false);
+
+  // Directory filters & inline delete confirmation
+  const [searchQuery, setSearchQuery] = useState('');
+  const [roleFilter, setRoleFilter] = useState<'ALL' | 'ROLE_SUPER_ADMIN' | 'ROLE_ADMIN' | 'ROLE_USER'>('ALL');
+  const [busyUserId, setBusyUserId] = useState<number | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+
+  // Create Account Form
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [newFullName, setNewFullName] = useState('');
+  const [newUsername, setNewUsername] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [newRole, setNewRole] = useState<'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN'>('ROLE_ADMIN');
+  const [newPlanTier, setNewPlanTier] = useState<'FREE' | 'PRO'>('PRO');
+  const [creatingAccount, setCreatingAccount] = useState(false);
+
+  const loadGovernanceData = async () => {
+    setLoadingData(true);
+    try {
+      const { data } = await api.get('/super-admin/overview');
+      setStats(data?.stats ?? null);
+      setAccounts(ensureArray<UserProfile>(data?.users));
+      setAuditLogs(ensureArray<RoleAuditLog>(data?.auditLogs));
+    } catch (err) {
+      notify(extractApiError(err, 'Failed to load Super Admin governance data'), 'error');
+    } finally {
+      setLoadingData(false);
+    }
+  };
+
+  useEffect(() => {
+    api
+      .get('/super-admin/bootstrap-status')
+      .then(({ data }) => setBootstrap(data))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!authLoading && isSuperAdmin && user?.id) {
+      loadGovernanceData();
+    }
+  }, [authLoading, isSuperAdmin, user?.id]);
+
+  const handleClaimOrLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthSubmitting(true);
+    try {
+      await claimOrLoginSuperAdmin(saEmail, saName, saPassword);
+      setSaPassword('');
+    } catch (err) {
+      setAuthError((err as Error).message);
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const handleCreateAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreatingAccount(true);
+    try {
+      const { data } = await api.post('/super-admin/users', {
+        fullName: newFullName,
+        username: newUsername,
+        email: newEmail,
+        password: newPassword,
+        role: newRole,
+        planTier: newPlanTier,
+      });
+      notify(`Created ${formatRoleLabel(data.user.role)} account @${data.user.username}`, 'success');
+      setNewFullName('');
+      setNewUsername('');
+      setNewEmail('');
+      setNewPassword('');
+      setShowCreateForm(false);
+      await loadGovernanceData();
+    } catch (err) {
+      notify(extractApiError(err, 'Could not create account'), 'error');
+    } finally {
+      setCreatingAccount(false);
+    }
+  };
+
+  const handleRoleChange = async (targetUser: UserProfile, nextRole: 'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN') => {
+    if (targetUser.role === nextRole) return;
+    setBusyUserId(targetUser.id);
+    try {
+      await api.patch(`/super-admin/users/${targetUser.id}/role`, { role: nextRole });
+      notify(`Updated @${targetUser.username} to ${formatRoleLabel(nextRole)}`, 'success');
+      await loadGovernanceData();
+    } catch (err) {
+      notify(extractApiError(err, 'Failed to update user role'), 'error');
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleTogglePlan = async (targetUser: UserProfile) => {
+    const nextPlan = targetUser.planTier === 'PRO' ? 'FREE' : 'PRO';
+    setBusyUserId(targetUser.id);
+    try {
+      await api.patch(`/super-admin/users/${targetUser.id}/plan`, { planTier: nextPlan });
+      notify(`Set @${targetUser.username} plan to ${nextPlan}`, 'success');
+      await loadGovernanceData();
+    } catch (err) {
+      notify(extractApiError(err, 'Failed to update plan tier'), 'error');
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleToggleStatus = async (targetUser: UserProfile) => {
+    const nextStatus = targetUser.status === 'SUSPENDED' ? 'ACTIVE' : 'SUSPENDED';
+    setBusyUserId(targetUser.id);
+    try {
+      await api.patch(`/super-admin/users/${targetUser.id}/status`, { status: nextStatus });
+      notify(
+        nextStatus === 'SUSPENDED' ? `Suspended @${targetUser.username}` : `Reactivated @${targetUser.username}`,
+        'success'
+      );
+      await loadGovernanceData();
+    } catch (err) {
+      notify(extractApiError(err, 'Failed to update account status'), 'error');
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleDeleteUser = async (targetUser: UserProfile) => {
+    setBusyUserId(targetUser.id);
+    try {
+      await api.delete(`/super-admin/users/${targetUser.id}`);
+      notify(`Deleted account @${targetUser.username}`, 'success');
+      setConfirmDeleteId(null);
+      await loadGovernanceData();
+    } catch (err) {
+      notify(extractApiError(err, 'Failed to delete account'), 'error');
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const filteredAccounts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return accounts.filter((acc) => {
+      if (roleFilter === 'ROLE_USER' && !isStandardUserRole(acc.role)) return false;
+      if (roleFilter === 'ROLE_ADMIN' && acc.role !== 'ROLE_ADMIN') return false;
+      if (roleFilter === 'ROLE_SUPER_ADMIN' && acc.role !== 'ROLE_SUPER_ADMIN') return false;
+      if (!q) return true;
+      return (
+        acc.fullName.toLowerCase().includes(q) ||
+        acc.username.toLowerCase().includes(q) ||
+        acc.email.toLowerCase().includes(q)
+      );
+    });
+  }, [accounts, searchQuery, roleFilter]);
+
+  if (authLoading) {
+    return (
+      <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12">
+        <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#0B1120] p-8 text-center text-sm text-slate-400">
+          Verifying session...
+        </div>
+      </div>
+    );
+  }
+
+  if (!isSuperAdmin) {
+    const needsFirstClaim = bootstrap && !bootstrap.envPasscodeConfigured && !bootstrap.superAdminClaimed;
+    return (
+      <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12">
+        <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#0B1120] p-6 sm:p-8 space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-amber-400 text-xs font-semibold">
+              <Crown className="h-4 w-4" />
+              <span>SUPER ADMIN GOVERNANCE</span>
+            </div>
+            {user && (
+              <Link
+                to={isAdmin ? '/admin' : '/dashboard'}
+                className="text-xs text-slate-400 hover:text-white whitespace-nowrap shrink-0"
+              >
+                {isAdmin ? 'Back to Admin →' : 'Back to Dashboard →'}
+              </Link>
+            )}
+          </div>
+
+          <h1 className="font-display text-2xl font-bold text-white">
+            {needsFirstClaim ? 'Claim Initial Super Admin' : 'Super Admin Sign-In'}
+          </h1>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            {needsFirstClaim
+              ? 'No Super Admin password has been claimed yet. Choose an 8+ character password to initialize full role, user, and platform governance.'
+              : 'Authenticate with the Super Admin passcode or claimed password to manage Admins, Users, Pro tiers, and audit logs.'}
+          </p>
+
+          {user && user.role !== 'ROLE_SUPER_ADMIN' && (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-950/25 px-3.5 py-2.5 text-xs text-amber-200">
+              Signed in as {formatRoleLabel(user.role)} <span className="font-semibold">@{user.username}</span>. Unlocking below elevates this session to Super Admin.
+            </div>
+          )}
+
+          {authError && (
+            <div role="alert" className="rounded-lg border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-200">
+              {authError}
+            </div>
+          )}
+
+          <form onSubmit={handleClaimOrLogin} className="space-y-4">
+            {needsFirstClaim && (
+              <>
+                <div>
+                  <label htmlFor="sa-claim-email" className="block text-xs text-slate-300 mb-1">
+                    Super Admin Email
+                  </label>
+                  <input
+                    id="sa-claim-email"
+                    name="saEmail"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={saEmail}
+                    onChange={(e) => setSaEmail(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-sm text-white"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="sa-claim-name" className="block text-xs text-slate-300 mb-1">
+                    Display Name
+                  </label>
+                  <input
+                    id="sa-claim-name"
+                    name="saName"
+                    type="text"
+                    autoComplete="name"
+                    required
+                    value={saName}
+                    onChange={(e) => setSaName(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-sm text-white"
+                  />
+                </div>
+              </>
+            )}
+            <div>
+              <label htmlFor="sa-claim-password" className="block text-xs text-slate-300 mb-1">
+                {bootstrap?.envPasscodeConfigured ? 'Server SUPER_ADMIN_PASSCODE' : 'Super Admin Password (8+ chars)'}
+              </label>
+              <input
+                id="sa-claim-password"
+                name="saPassword"
+                type="password"
+                autoComplete="current-password"
+                required
+                minLength={8}
+                value={saPassword}
+                onChange={(e) => setSaPassword(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={authSubmitting}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-amber-500 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
+            >
+              <KeyRound className="h-4 w-4" />
+              <span>
+                {authSubmitting
+                  ? 'Verifying...'
+                  : needsFirstClaim
+                    ? 'Claim & Enter Super Admin Console'
+                    : 'Unlock Super Admin Console'}
+              </span>
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  const handleSwitchToUser = async () => {
+    try {
+      await loginDemoStudent();
+      navigate('/dashboard');
+    } catch {
+      // handled by notify
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 space-y-8">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <p className="text-xs font-medium text-amber-400 mb-1">
+            Super Admin Governance · @{user?.username}
+          </p>
+          <h1 className="font-display text-3xl font-bold text-white">Role &amp; Account Control Center</h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            to="/admin"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-cyan-300 hover:border-cyan-400 hover:text-white transition-colors whitespace-nowrap shrink-0"
+          >
+            <Shield className="h-3.5 w-3.5" />
+            <span>Admin Console</span>
+          </Link>
+          <button
+            type="button"
+            onClick={handleSwitchToUser}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-lime-400 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <ArrowRightLeft className="h-3.5 w-3.5 text-lime-400" />
+            <span>Switch to User View</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              logout();
+              navigate('/auth');
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0B1120] px-3.5 py-2 text-xs font-semibold text-slate-400 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Role & Platform Summary Metrics */}
+      {stats && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 font-mono tabular-nums">
+          {[
+            { label: 'Total Accounts', val: stats.totalAccounts, tone: 'text-white' },
+            { label: 'Super Admins', val: stats.superAdmins, tone: 'text-amber-400' },
+            { label: 'Admins', val: stats.admins, tone: 'text-cyan-400' },
+            { label: 'Users', val: stats.users, tone: 'text-lime-400' },
+            { label: 'Pro Accounts', val: stats.proAccounts, tone: 'text-emerald-400' },
+            { label: 'Suspended', val: stats.suspendedAccounts, tone: 'text-rose-400' },
+          ].map((m) => (
+            <div key={m.label} className="rounded-xl border border-slate-800 bg-[#0B1120] p-4">
+              <span className="text-xs font-sans text-slate-400 block">{m.label}</span>
+              <span className={`text-2xl font-bold mt-1 block ${m.tone}`}>{m.val}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* User & Role Directory */}
+      <section className="rounded-2xl border border-slate-800 bg-[#0B1120] p-6 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-white">Accounts &amp; Role Assignments</h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Promote Users to Admin or Super Admin, grant Pro access, or suspend compromised accounts.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setShowCreateForm((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-lime-400 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-lime-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              <span>{showCreateForm ? 'Close Form' : 'Create Account'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Create Account Inline Panel */}
+        {showCreateForm && (
+          <form
+            onSubmit={handleCreateAccount}
+            className="rounded-xl border border-slate-800 bg-[#060913] p-5 space-y-4"
+          >
+            <h3 className="text-sm font-semibold text-white">Provision New Account</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label htmlFor="sa-new-fullname" className="block text-slate-400 mb-1">
+                  Full Name
+                </label>
+                <input
+                  id="sa-new-fullname"
+                  type="text"
+                  required
+                  value={newFullName}
+                  onChange={(e) => setNewFullName(e.target.value)}
+                  placeholder="e.g., Priya Verma"
+                  className="w-full rounded-lg border border-slate-700 bg-[#0B1120] px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label htmlFor="sa-new-username" className="block text-slate-400 mb-1">
+                  Username
+                </label>
+                <input
+                  id="sa-new-username"
+                  type="text"
+                  required
+                  minLength={3}
+                  value={newUsername}
+                  onChange={(e) => setNewUsername(e.target.value)}
+                  placeholder="e.g., priya_admin"
+                  className="w-full rounded-lg border border-slate-700 bg-[#0B1120] px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label htmlFor="sa-new-email" className="block text-slate-400 mb-1">
+                  Email Address
+                </label>
+                <input
+                  id="sa-new-email"
+                  type="email"
+                  required
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  placeholder="priya@javamastery.dev"
+                  className="w-full rounded-lg border border-slate-700 bg-[#0B1120] px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label htmlFor="sa-new-password" className="block text-slate-400 mb-1">
+                  Password ({newRole === 'ROLE_USER' ? '6+' : '8+'} chars)
+                </label>
+                <input
+                  id="sa-new-password"
+                  type="password"
+                  required
+                  minLength={newRole === 'ROLE_USER' ? 6 : 8}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Minimum password length"
+                  className="w-full rounded-lg border border-slate-700 bg-[#0B1120] px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label htmlFor="sa-new-role" className="block text-slate-400 mb-1">
+                  Assigned Role
+                </label>
+                <select
+                  id="sa-new-role"
+                  value={newRole}
+                  onChange={(e) => {
+                    const r = e.target.value as 'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN';
+                    setNewRole(r);
+                    if (r !== 'ROLE_USER') setNewPlanTier('PRO');
+                  }}
+                  className="w-full rounded-lg border border-slate-700 bg-[#0B1120] px-3 py-2 text-white"
+                >
+                  <option value="ROLE_USER">User</option>
+                  <option value="ROLE_ADMIN">Admin</option>
+                  <option value="ROLE_SUPER_ADMIN">Super Admin</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="sa-new-plan" className="block text-slate-400 mb-1">
+                  Plan Tier
+                </label>
+                <select
+                  id="sa-new-plan"
+                  value={newPlanTier}
+                  onChange={(e) => setNewPlanTier(e.target.value as 'FREE' | 'PRO')}
+                  className="w-full rounded-lg border border-slate-700 bg-[#0B1120] px-3 py-2 text-white"
+                >
+                  <option value="FREE">FREE</option>
+                  <option value="PRO">PRO</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCreateForm(false)}
+                className="rounded-lg border border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-300 hover:text-white cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={creatingAccount}
+                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50 cursor-pointer"
+              >
+                {creatingAccount ? 'Creating...' : 'Create Account'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Search & Role Filter */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-sm">
+            <Search className="h-3.5 w-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              aria-label="Search accounts"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by name, @username, or email..."
+              className="w-full rounded-lg border border-slate-700 bg-[#060913] pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            {(
+              [
+                { id: 'ALL', label: 'All' },
+                { id: 'ROLE_SUPER_ADMIN', label: 'Super Admin' },
+                { id: 'ROLE_ADMIN', label: 'Admin' },
+                { id: 'ROLE_USER', label: 'User' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setRoleFilter(tab.id)}
+                className={`rounded-lg px-3 py-1.5 font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  roleFilter === tab.id
+                    ? 'bg-slate-800 text-white border border-slate-600'
+                    : 'text-slate-400 border border-transparent hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Accounts Table */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-800 text-slate-400">
+              <tr>
+                <th className="py-2.5 pr-4">Account</th>
+                <th className="py-2.5 pr-4">Role</th>
+                <th className="py-2.5 pr-4">Plan</th>
+                <th className="py-2.5 pr-4">Status</th>
+                <th className="py-2.5 pr-4 text-right">XP</th>
+                <th className="py-2.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/70">
+              {loadingData && accounts.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-slate-400">
+                    Loading platform accounts...
+                  </td>
+                </tr>
+              ) : filteredAccounts.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-slate-400">
+                    No matching accounts found.
+                  </td>
+                </tr>
+              ) : (
+                filteredAccounts.map((acc) => {
+                  const isSelf = acc.id === user?.id;
+                  const normalizedSelectRole: UserRole =
+                    acc.role === 'ROLE_STUDENT' ? 'ROLE_USER' : acc.role;
+                  const isBusy = busyUserId === acc.id;
+                  const isSuspended = acc.status === 'SUSPENDED';
+
+                  return (
+                    <tr key={acc.id} className="hover:bg-slate-900/40">
+                      <td className="py-3 pr-4">
+                        <div className="font-semibold text-white">
+                          {acc.fullName}{' '}
+                          <span className="font-normal text-slate-400">@{acc.username}</span>
+                          {isSelf && <span className="ml-2 text-amber-400 font-medium">(You)</span>}
+                        </div>
+                        <div className="text-slate-400 mt-0.5">{acc.email}</div>
+                      </td>
+                      <td className="py-3 pr-4">
+                        <select
+                          aria-label={`Role for ${acc.username}`}
+                          disabled={isSelf || isBusy}
+                          value={normalizedSelectRole}
+                          onChange={(e) =>
+                            handleRoleChange(
+                              acc,
+                              e.target.value as 'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN'
+                            )
+                          }
+                          className="rounded-md border border-slate-700 bg-[#060913] px-2.5 py-1.5 text-xs font-medium text-white disabled:opacity-60"
+                        >
+                          <option value="ROLE_USER">User</option>
+                          <option value="ROLE_ADMIN">Admin</option>
+                          <option value="ROLE_SUPER_ADMIN">Super Admin</option>
+                        </select>
+                      </td>
+                      <td className="py-3 pr-4">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleTogglePlan(acc)}
+                          className={`rounded-md border px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                            acc.planTier === 'PRO'
+                              ? 'border-emerald-500/40 bg-emerald-950/40 text-emerald-300 hover:border-emerald-400'
+                              : 'border-slate-700 bg-[#060913] text-slate-300 hover:border-cyan-400'
+                          }`}
+                        >
+                          {acc.planTier ?? 'FREE'}
+                        </button>
+                      </td>
+                      <td className="py-3 pr-4">
+                        <button
+                          type="button"
+                          disabled={isSelf || isBusy}
+                          onClick={() => handleToggleStatus(acc)}
+                          className={`rounded-md border px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer ${
+                            isSuspended
+                              ? 'border-rose-500/40 bg-rose-950/40 text-rose-300 hover:border-rose-400'
+                              : 'border-slate-700 bg-[#060913] text-slate-200 hover:border-amber-400'
+                          }`}
+                        >
+                          {isSuspended ? 'SUSPENDED' : 'ACTIVE'}
+                        </button>
+                      </td>
+                      <td className="py-3 pr-4 text-right font-mono tabular-nums text-white">
+                        {acc.xpPoints}
+                      </td>
+                      <td className="py-3 text-right">
+                        {isSelf ? (
+                          <span className="text-slate-500">Protected</span>
+                        ) : confirmDeleteId === acc.id ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleDeleteUser(acc)}
+                              className="rounded bg-rose-600 px-2 py-1 font-semibold text-white hover:bg-rose-500 whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setConfirmDeleteId(acc.id)}
+                            aria-label={`Delete ${acc.username}`}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-800 px-2 py-1 text-slate-400 hover:border-rose-500/50 hover:text-rose-300 whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Delete</span>
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Privilege Audit Log */}
+      <section className="rounded-2xl border border-slate-800 bg-[#0B1120] p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <ShieldAlert className="h-4 w-4 text-amber-400" />
+          <h2 className="font-display text-lg font-semibold text-white">Privilege &amp; Role Audit Log</h2>
+        </div>
+
+        {auditLogs.length === 0 ? (
+          <p className="text-xs text-slate-400">
+            No role or account changes recorded yet. Changes to roles, plans, or account status appear here automatically.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-800 text-slate-400">
+                <tr>
+                  <th className="py-2 pr-4">Time</th>
+                  <th className="py-2 pr-4">Action</th>
+                  <th className="py-2 pr-4">Actor</th>
+                  <th className="py-2">Detail</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                {auditLogs.map((log) => (
+                  <tr key={log.id}>
+                    <td className="py-2.5 pr-4 font-mono tabular-nums text-slate-400 whitespace-nowrap">
+                      {new Date(log.createdAt).toLocaleString()}
+                    </td>
+                    <td className="py-2.5 pr-4 font-mono text-amber-300 whitespace-nowrap">{log.action}</td>
+                    <td className="py-2.5 pr-4 text-slate-300 whitespace-nowrap">{log.actorEmail}</td>
+                    <td className="py-2.5 text-white">{log.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

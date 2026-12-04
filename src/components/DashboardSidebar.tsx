@@ -1,10 +1,11 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Award, BookOpen, Code2, LayoutDashboard, Swords, Trophy, User, Users, Shield } from 'lucide-react';
+import { Award, BookOpen, Code2, Crown, LayoutDashboard, Shield, Swords, Trophy, User, Users } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { formatRoleLabel } from '../utils/accessControl';
 
 export function DashboardSidebar() {
   const location = useLocation();
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isSuperAdmin } = useAuth();
 
   const items = [
     { to: '/dashboard', label: 'Overview', icon: LayoutDashboard },
@@ -20,6 +21,9 @@ export function DashboardSidebar() {
   if (isAdmin) {
     items.push({ to: '/admin', label: 'Admin Console', icon: Shield });
   }
+  if (isSuperAdmin) {
+    items.push({ to: '/super-admin', label: 'Super Admin', icon: Crown });
+  }
 
   return (
     <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-slate-800/80 bg-[#080C18] p-4 lg:p-6">
@@ -27,10 +31,10 @@ export function DashboardSidebar() {
         <div className="mb-6 pb-5 border-b border-slate-800/80">
           <p className="font-display text-base font-semibold text-white truncate">{user.fullName}</p>
           <p className="text-xs text-slate-400 mt-0.5">
-            @{user.username} · Level {user.currentLevel}
+            @{user.username} · {formatRoleLabel(user.role)}
           </p>
           <p className="text-xs font-mono text-cyan-400 mt-2 tabular-nums">
-            {user.xpPoints} XP · {user.streakDays}d Streak
+            Level {user.currentLevel} · {user.xpPoints} XP · {user.streakDays}d Streak
           </p>
         </div>
       )}

@@ -1,11 +1,29 @@
-import { TopicItem, UserProfile } from '../types/domain';
+import { TopicItem, UserProfile, UserRole } from '../types/domain';
 
 export const FREE_LESSON_LIMIT = 3;
 const VIEWED_FREE_LESSONS_KEY = 'jm_free_lessons_viewed_v1';
 
+export function isSuperAdminRole(role: UserRole | string | null | undefined): boolean {
+  return role === 'ROLE_SUPER_ADMIN';
+}
+
+export function isAdminOrHigher(role: UserRole | string | null | undefined): boolean {
+  return role === 'ROLE_ADMIN' || role === 'ROLE_SUPER_ADMIN';
+}
+
+export function isStandardUserRole(role: UserRole | string | null | undefined): boolean {
+  return role === 'ROLE_USER' || role === 'ROLE_STUDENT';
+}
+
+export function formatRoleLabel(role: UserRole | string | null | undefined): 'Super Admin' | 'Admin' | 'User' {
+  if (role === 'ROLE_SUPER_ADMIN') return 'Super Admin';
+  if (role === 'ROLE_ADMIN') return 'Admin';
+  return 'User';
+}
+
 export function hasProAccess(user: UserProfile | null | undefined): boolean {
   if (!user) return false;
-  return user.role === 'ROLE_ADMIN' || user.planTier === 'PRO';
+  return isAdminOrHigher(user.role) || user.planTier === 'PRO';
 }
 
 export function isFreePreviewTopic(topic: TopicItem): boolean {

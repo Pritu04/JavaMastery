@@ -125,6 +125,7 @@ function describeRoute(fullUrl: string): string {
   if (path.match(/^\/learn\/[^/]+\/[^/]+$/)) return 'Previous Lesson';
   if (path.startsWith('/quiz/')) return 'Quiz';
   if (path.startsWith('/projects')) return 'DevSpace Projects';
+  if (path === '/interview') return 'Interview Prep';
   if (path.startsWith('/arena')) return 'Coding Arena';
   if (path === '/leaderboard') return 'Leaderboard';
   if (path === '/community') return 'Community';
@@ -132,6 +133,7 @@ function describeRoute(fullUrl: string): string {
   if (path === '/achievements') return 'Achievements';
   if (path === '/profile') return 'Profile';
   if (path === '/admin') return 'Admin Console';
+  if (path === '/super-admin') return 'Super Admin Governance';
   return 'Previous Page';
 }
 

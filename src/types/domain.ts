@@ -29,6 +29,40 @@ export interface InterviewQuestion {
   answer: string;
 }
 
+export type PlacementRound = 'TECHNICAL' | 'HR';
+
+export type PlacementTrack =
+  | 'Core Java'
+  | 'Spring Boot & Adv. Java'
+  | 'SQL & MySQL'
+  | 'React JS'
+  | 'HR & Behavioral'
+  | 'Situational & Career';
+
+export interface PlacementInterviewQuestion {
+  id: string;
+  round: PlacementRound;
+  track: PlacementTrack;
+  frequency: 'High Frequency' | 'Must-Know' | 'Tricky Follow-up';
+  question: string;
+  answer: string;
+  keyPoints: string[];
+  codeSnippet?: string;
+  codeLanguage?: 'java' | 'sql' | 'tsx';
+  interviewerIntent: string;
+  avoidMistake: string;
+}
+
+export interface ProjectInterviewQuestion {
+  id: string;
+  category: 'Architecture & Flow' | 'Database & SQL' | 'Security & Auth' | 'Live Change Probe' | 'Debugging & Edge Cases';
+  question: string;
+  answer: string;
+  filesToMention: string[];
+  whatProvesYouBuiltIt: string;
+  followUpTrap: string;
+}
+
 export interface TopicItem {
   id: string;
   courseSlug: CourseSlug;
@@ -128,6 +162,29 @@ export interface DevSpaceProject {
   folderTree: string[];
   erEntities: { name: string; columns: string[]; relations: string }[];
   steps: ProjectStep[];
+  interviewQuestions: ProjectInterviewQuestion[];
+}
+
+export type UserRole = 'ROLE_USER' | 'ROLE_STUDENT' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN';
+export type AccountStatus = 'ACTIVE' | 'SUSPENDED';
+
+export interface RoleAuditLog {
+  id: number;
+  actorUserId: number;
+  actorEmail: string;
+  actorRole: UserRole;
+  action:
+    | 'ROLE_UPDATED'
+    | 'PLAN_UPDATED'
+    | 'STATUS_UPDATED'
+    | 'USER_CREATED'
+    | 'USER_DELETED'
+    | 'SUPER_ADMIN_CLAIMED'
+    | 'ADMIN_CLAIMED';
+  targetUserId?: number;
+  targetEmail?: string;
+  detail: string;
+  createdAt: string;
 }
 
 export interface UserProfile {
@@ -135,7 +192,8 @@ export interface UserProfile {
   username: string;
   email: string;
   fullName: string;
-  role: 'ROLE_STUDENT' | 'ROLE_ADMIN';
+  role: UserRole;
+  status?: AccountStatus;
   planTier?: 'FREE' | 'PRO';
   xpPoints: number;
   currentLevel: number;
@@ -148,6 +206,7 @@ export interface UserProfile {
   averageQuizScore: number;
   competitionsPlayed: number;
   competitionsWon: number;
+  createdAt?: string;
 }
 
 export interface AchievementDef {

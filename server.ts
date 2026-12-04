@@ -86,13 +86,37 @@ function verifyJwt(token: string): Record<string, unknown> | null {
 }
 
 // --- Server State Store (Mirrors MySQL Schema Contracts) ---
+type ServerRole = 'ROLE_USER' | 'ROLE_STUDENT' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN';
+type AccountStatus = 'ACTIVE' | 'SUSPENDED';
+
+function normalizeRole(role: unknown): 'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN' {
+  if (role === 'ROLE_SUPER_ADMIN') return 'ROLE_SUPER_ADMIN';
+  if (role === 'ROLE_ADMIN') return 'ROLE_ADMIN';
+  return 'ROLE_USER';
+}
+
+function isAdminRole(role: unknown): boolean {
+  return role === 'ROLE_ADMIN' || role === 'ROLE_SUPER_ADMIN';
+}
+
+function isSuperAdminRole(role: unknown): boolean {
+  return role === 'ROLE_SUPER_ADMIN';
+}
+
+function safeEqualSecrets(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
 interface ServerUser {
   id: number;
   username: string;
   email: string;
   fullName: string;
   passwordHash: string;
-  role: 'ROLE_STUDENT' | 'ROLE_ADMIN';
+  role: 'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN';
+  status: AccountStatus;
   planTier?: 'FREE' | 'PRO';
   xpPoints: number;
   currentLevel: number;
@@ -102,6 +126,25 @@ interface ServerUser {
   unlockedAchievementCodes: Set<string>;
   xpTxKeys: Set<string>;
   activeDates: Set<string>;
+  createdAt: string;
+}
+
+interface AuditLogEntry {
+  id: number;
+  actorUserId: number;
+  actorEmail: string;
+  actorRole: 'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN';
+  action:
+    | 'ROLE_UPDATED'
+    | 'PLAN_UPDATED'
+    | 'STATUS_UPDATED'
+    | 'USER_CREATED'
+    | 'USER_DELETED'
+    | 'SUPER_ADMIN_CLAIMED'
+    | 'ADMIN_CLAIMED';
+  targetUserId?: number;
+  targetEmail?: string;
+  detail: string;
   createdAt: string;
 }
 
@@ -228,6 +271,7 @@ let nextAttemptId = 1;
 let nextCompId = 1;
 let nextPostId = 1;
 let nextCommentId = 1;
+let nextAuditId = 1;
 
 const usersById = new Map<number, ServerUser>();
 const usersByEmail = new Map<string, ServerUser>();
@@ -235,30 +279,48 @@ const quizAttempts: QuizAttemptRecord[] = [];
 const customQuestionsByTopic = new Map<string, InternalQuizQuestion[]>();
 const competitionsById = new Map<number, ServerCompetition>();
 const communityPosts: ServerPost[] = [];
+const auditLogs: AuditLogEntry[] = [];
 const customTopicOverrides = new Map<string, { title: string; introduction: string; difficulty: 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED' }>();
 
-// Admin claim state (securecoder-persona compliant)
+// Admin & Super Admin claim state (securecoder-persona compliant)
 let adminClaimedHash: string | null = null;
 let adminClaimEmail: string | null = null;
+let superAdminClaimedHash: string | null = null;
+let superAdminClaimEmail: string | null = null;
+
+function appendAuditLog(entry: Omit<AuditLogEntry, 'id' | 'createdAt'>) {
+  auditLogs.unshift({
+    id: nextAuditId++,
+    ...entry,
+    createdAt: new Date().toISOString(),
+  });
+  if (auditLogs.length > 200) {
+    auditLogs.length = 200;
+  }
+}
 
 function createUserRecord(
   username: string,
   email: string,
   fullName: string,
   password: string,
-  role: 'ROLE_STUDENT' | 'ROLE_ADMIN',
+  role: ServerRole,
   initialXp = 0,
-  streakDays = 1
+  streakDays = 1,
+  planTier?: 'FREE' | 'PRO'
 ): ServerUser {
   const lvl = computeLevel(initialXp);
   const today = new Date().toISOString().slice(0, 10);
+  const normalized = normalizeRole(role);
   const user: ServerUser = {
     id: nextUserId++,
     username,
     email: email.toLowerCase(),
     fullName,
     passwordHash: hashPassword(password),
-    role,
+    role: normalized,
+    status: 'ACTIVE',
+    planTier: planTier ?? (isAdminRole(normalized) ? 'PRO' : 'FREE'),
     xpPoints: initialXp,
     currentLevel: lvl.level,
     streakDays,
@@ -274,8 +336,8 @@ function createUserRecord(
   return user;
 }
 
-// Seed non-privileged student demo + top learners for leaderboard & community context
-const demoStudent = createUserRecord('aarav_dev', 'aarav@javamastery.dev', 'Aarav Mehta', 'StudentDemo123!', 'ROLE_STUDENT', 720, 7);
+// Seed non-privileged standard user demo + top learners for leaderboard & community context
+const demoStudent = createUserRecord('aarav_dev', 'aarav@javamastery.dev', 'Aarav Mehta', 'StudentDemo123!', 'ROLE_USER', 720, 7);
 demoStudent.completedTopicIds.add('core-java-1');
 demoStudent.completedTopicIds.add('core-java-2');
 demoStudent.completedTopicIds.add('core-java-3');
@@ -288,16 +350,16 @@ demoStudent.unlockedAchievementCodes.add('SEVEN_DAY_STREAK');
   demoStudent.activeDates.add(d)
 );
 
-const peer1 = createUserRecord('kavya_spring', 'kavya@javamastery.dev', 'Kavya Nair', 'PeerPass123!', 'ROLE_STUDENT', 2840, 14);
+const peer1 = createUserRecord('kavya_spring', 'kavya@javamastery.dev', 'Kavya Nair', 'PeerPass123!', 'ROLE_USER', 2840, 14);
 peer1.unlockedAchievementCodes.add('FIRST_CODE');
 peer1.unlockedAchievementCodes.add('COMPETITION_CHAMPION');
 peer1.unlockedAchievementCodes.add('QUIZ_MASTER');
 
-const peer2 = createUserRecord('rohan_jvm', 'rohan@javamastery.dev', 'Rohan Kulkarni', 'PeerPass123!', 'ROLE_STUDENT', 2190, 9);
+const peer2 = createUserRecord('rohan_jvm', 'rohan@javamastery.dev', 'Rohan Kulkarni', 'PeerPass123!', 'ROLE_USER', 2190, 9);
 peer2.unlockedAchievementCodes.add('FIRST_CODE');
 peer2.unlockedAchievementCodes.add('CODE_WARRIOR');
 
-const peer3 = createUserRecord('diya_react', 'diya@javamastery.dev', 'Diya Sharma', 'PeerPass123!', 'ROLE_STUDENT', 1650, 6);
+const peer3 = createUserRecord('diya_react', 'diya@javamastery.dev', 'Diya Sharma', 'PeerPass123!', 'ROLE_USER', 1650, 6);
 
 // Seed sample competitions (2 UPCOMING open to join & start, 1 historical ENDED)
 function pickQuestionsForTopic(topicId: string, count = 5): InternalQuizQuestion[] {
@@ -429,15 +491,19 @@ communityPosts.push(
   }
 );
 
-// --- Lightweight Disk Persistence for Users, Admin Claim & Party Competitions ---
+// --- Lightweight Disk Persistence for Users, Admin/Super-Admin Claims, Audit Logs & Party Competitions ---
 function savePersistedState() {
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
     const payload = {
       nextUserId,
       nextCompId,
+      nextAuditId,
       adminClaimedHash,
       adminClaimEmail,
+      superAdminClaimedHash,
+      superAdminClaimEmail,
+      auditLogs,
       users: Array.from(usersById.values()).map((u) => ({
         ...u,
         completedTopicIds: Array.from(u.completedTopicIds),
@@ -485,12 +551,30 @@ function loadPersistedState() {
     if (typeof raw.adminClaimEmail === 'string' && raw.adminClaimEmail.includes('@')) {
       adminClaimEmail = raw.adminClaimEmail.toLowerCase();
     }
+    if (typeof raw.superAdminClaimedHash === 'string' && raw.superAdminClaimedHash.includes(':')) {
+      superAdminClaimedHash = raw.superAdminClaimedHash;
+    }
+    if (typeof raw.superAdminClaimEmail === 'string' && raw.superAdminClaimEmail.includes('@')) {
+      superAdminClaimEmail = raw.superAdminClaimEmail.toLowerCase();
+    }
+    if (Array.isArray(raw.auditLogs)) {
+      auditLogs.length = 0;
+      for (const entry of raw.auditLogs.slice(0, 200)) {
+        if (entry && typeof entry.action === 'string') {
+          auditLogs.push(entry);
+        }
+      }
+      if (typeof raw.nextAuditId === 'number') nextAuditId = raw.nextAuditId;
+    }
     if (Array.isArray(raw.users)) {
       usersById.clear();
       usersByEmail.clear();
       for (const u of raw.users) {
+        const normalized = normalizeRole(u.role);
         const rec: ServerUser = {
           ...u,
+          role: normalized,
+          status: u.status === 'SUSPENDED' ? 'SUSPENDED' : 'ACTIVE',
           completedTopicIds: new Set<string>(u.completedTopicIds ?? []),
           completedProjectSteps: new Set<string>(u.completedProjectSteps ?? []),
           unlockedAchievementCodes: new Set<string>(u.unlockedAchievementCodes ?? []),
@@ -559,13 +643,15 @@ function serializeUser(u: ServerUser) {
       }
     }
   }
+  const normalized = normalizeRole(u.role);
   return {
     id: u.id,
     username: u.username,
     email: u.email,
     fullName: u.fullName,
-    role: u.role,
-    planTier: u.planTier ?? (u.role === 'ROLE_ADMIN' ? 'PRO' : 'FREE'),
+    role: normalized,
+    status: u.status ?? 'ACTIVE',
+    planTier: u.planTier ?? (isAdminRole(normalized) ? 'PRO' : 'FREE'),
     xpPoints: u.xpPoints,
     currentLevel: lvl.level,
     levelTitle: lvl.title,
@@ -577,6 +663,7 @@ function serializeUser(u: ServerUser) {
     averageQuizScore: avgScore,
     competitionsPlayed,
     competitionsWon,
+    createdAt: u.createdAt,
   };
 }
 
@@ -850,16 +937,38 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
     res.status(401).json({ error: 'Account not found' });
     return;
   }
+  if (user.status === 'SUSPENDED') {
+    res.status(403).json({ error: 'Your account is suspended. Contact a Super Admin.' });
+    return;
+  }
   req.user = user;
   next();
 }
 
 function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
-  if (!req.user || req.user.role !== 'ROLE_ADMIN') {
+  if (!req.user || !isAdminRole(req.user.role)) {
     res.status(403).json({ error: 'Administrator privileges required' });
     return;
   }
   next();
+}
+
+function requireSuperAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
+  if (!req.user || !isSuperAdminRole(req.user.role)) {
+    res.status(403).json({ error: 'Super Admin privileges required' });
+    return;
+  }
+  next();
+}
+
+function countActiveSuperAdmins(): number {
+  let count = 0;
+  for (const u of usersById.values()) {
+    if (isSuperAdminRole(u.role) && u.status !== 'SUSPENDED') {
+      count++;
+    }
+  }
+  return count;
 }
 
 async function bootstrapServer() {
@@ -889,7 +998,7 @@ async function bootstrapServer() {
         return;
       }
     }
-    const user = createUserRecord(cleanUser, cleanEmail, String(fullName).trim(), String(password), 'ROLE_STUDENT', 0, 1);
+    const user = createUserRecord(cleanUser, cleanEmail, String(fullName).trim(), String(password), 'ROLE_USER', 0, 1);
     savePersistedState();
     const token = signJwt({ userId: user.id, role: user.role });
     res.status(201).json({ token, user: serializeUser(user) });
@@ -906,12 +1015,20 @@ async function bootstrapServer() {
       res.status(401).json({ error: 'Invalid email or password' });
       return;
     }
+    if (user.status === 'SUSPENDED') {
+      res.status(403).json({ error: 'This account is suspended. Contact a Super Admin.' });
+      return;
+    }
     const token = signJwt({ userId: user.id, role: user.role });
     res.json({ token, user: serializeUser(user) });
   });
 
   app.post('/api/auth/demo-student', (_req, res) => {
     const activeDemo = usersByEmail.get('aarav@javamastery.dev') ?? usersById.get(demoStudent.id) ?? demoStudent;
+    if (activeDemo.status === 'SUSPENDED') {
+      res.status(403).json({ error: 'Demo account is currently suspended.' });
+      return;
+    }
     const token = signJwt({ userId: activeDemo.id, role: activeDemo.role });
     res.json({ token, user: serializeUser(activeDemo) });
   });
@@ -926,7 +1043,77 @@ async function bootstrapServer() {
     res.json({
       envPasscodeConfigured: envPasscodeSet,
       adminClaimed: Boolean(adminClaimedHash),
+      superAdminClaimed: Boolean(superAdminClaimedHash),
     });
+  });
+
+  app.post('/api/admin/register', (req, res) => {
+    const envPasscode = process.env.ADMIN_PASSCODE?.trim();
+    const { username, email, fullName, password, passcode } = req.body ?? {};
+    if (!username || !email || !fullName || !password || String(password).length < 8) {
+      res.status(400).json({ error: 'Full name, username, email, and 8+ char password are required' });
+      return;
+    }
+    const cleanEmail = String(email).trim().toLowerCase();
+    const cleanUser = String(username).trim();
+    if (!cleanEmail.includes('@')) {
+      res.status(400).json({ error: 'A valid email address is required' });
+      return;
+    }
+    if (usersByEmail.has(cleanEmail)) {
+      res.status(409).json({ error: 'Email is already registered' });
+      return;
+    }
+    for (const u of usersById.values()) {
+      if (u.username.toLowerCase() === cleanUser.toLowerCase()) {
+        res.status(409).json({ error: 'Username is already taken' });
+        return;
+      }
+    }
+
+    const suppliedPasscode = String(passcode ?? '');
+    if (envPasscode) {
+      if (!suppliedPasscode || !safeEqualSecrets(suppliedPasscode, envPasscode)) {
+        res.status(401).json({ error: 'Invalid server ADMIN_PASSCODE' });
+        return;
+      }
+    } else if (adminClaimedHash || superAdminClaimedHash) {
+      const validClaim =
+        (adminClaimedHash && verifyPassword(suppliedPasscode, adminClaimedHash)) ||
+        (superAdminClaimedHash && verifyPassword(suppliedPasscode, superAdminClaimedHash));
+      if (!suppliedPasscode || !validClaim) {
+        res.status(401).json({ error: 'Valid Admin or Super Admin authorization passcode is required' });
+        return;
+      }
+    }
+
+    const adminUser = createUserRecord(
+      cleanUser,
+      cleanEmail,
+      String(fullName).trim(),
+      String(password),
+      'ROLE_ADMIN',
+      1200,
+      1,
+      'PRO'
+    );
+    const isInitialClaim = !envPasscode && !adminClaimedHash;
+    if (isInitialClaim) {
+      adminClaimedHash = adminUser.passwordHash;
+      adminClaimEmail = adminUser.email;
+    }
+    appendAuditLog({
+      actorUserId: adminUser.id,
+      actorEmail: adminUser.email,
+      actorRole: adminUser.role,
+      action: isInitialClaim ? 'ADMIN_CLAIMED' : 'USER_CREATED',
+      targetUserId: adminUser.id,
+      targetEmail: adminUser.email,
+      detail: isInitialClaim ? 'Initial Admin account registered and claimed' : `Registered Admin account (@${adminUser.username})`,
+    });
+    savePersistedState();
+    const token = signJwt({ userId: adminUser.id, role: adminUser.role });
+    res.status(201).json({ token, user: serializeUser(adminUser) });
   });
 
   app.post('/api/admin/bootstrap-claim', (req, res) => {
@@ -938,16 +1125,23 @@ async function bootstrapServer() {
     }
 
     if (envPasscode) {
-      if (String(password) !== envPasscode) {
+      if (!safeEqualSecrets(String(password), envPasscode)) {
         res.status(401).json({ error: 'Invalid server ADMIN_PASSCODE' });
         return;
       }
       const adminEmail = (email ? String(email) : 'admin@javamastery.dev').trim().toLowerCase();
       let adminUser = usersByEmail.get(adminEmail);
       if (!adminUser) {
-        adminUser = createUserRecord('jm_admin', adminEmail, fullName ? String(fullName) : 'Platform Admin', String(password), 'ROLE_ADMIN', 1200, 10);
+        adminUser = createUserRecord('jm_admin', adminEmail, fullName ? String(fullName) : 'Platform Admin', String(password), 'ROLE_ADMIN', 1200, 10, 'PRO');
       } else {
-        adminUser.role = 'ROLE_ADMIN';
+        if (adminUser.status === 'SUSPENDED') {
+          res.status(403).json({ error: 'This administrator account is suspended.' });
+          return;
+        }
+        if (!isSuperAdminRole(adminUser.role)) {
+          adminUser.role = 'ROLE_ADMIN';
+        }
+        adminUser.planTier = 'PRO';
       }
       savePersistedState();
       const token = signJwt({ userId: adminUser.id, role: adminUser.role });
@@ -956,7 +1150,6 @@ async function bootstrapServer() {
     }
 
     if (adminClaimedHash) {
-      // Already claimed — authenticate against claimed hash
       if (!verifyPassword(String(password), adminClaimedHash)) {
         res.status(401).json({ error: 'Invalid admin password' });
         return;
@@ -965,11 +1158,17 @@ async function bootstrapServer() {
       if (!existingAdmin) {
         const cleanEmail = (adminClaimEmail || (email ? String(email) : 'admin@javamastery.dev')).trim().toLowerCase();
         existingAdmin = usersByEmail.get(cleanEmail)
-          ?? createUserRecord('jm_admin', cleanEmail, fullName ? String(fullName) : 'Platform Administrator', String(password), 'ROLE_ADMIN', 1200, 10);
-        existingAdmin.role = 'ROLE_ADMIN';
+          ?? createUserRecord('jm_admin', cleanEmail, fullName ? String(fullName) : 'Platform Administrator', String(password), 'ROLE_ADMIN', 1200, 10, 'PRO');
+        if (!isSuperAdminRole(existingAdmin.role)) {
+          existingAdmin.role = 'ROLE_ADMIN';
+        }
         existingAdmin.passwordHash = adminClaimedHash;
+        existingAdmin.planTier = 'PRO';
         adminClaimEmail = cleanEmail;
         savePersistedState();
+      } else if (existingAdmin.status === 'SUSPENDED') {
+        res.status(403).json({ error: 'This administrator account is suspended.' });
+        return;
       }
       const token = signJwt({ userId: existingAdmin.id, role: existingAdmin.role });
       res.json({ token, user: serializeUser(existingAdmin) });
@@ -982,12 +1181,375 @@ async function bootstrapServer() {
     adminClaimedHash = hashPassword(String(password));
     adminClaimEmail = cleanEmail;
     const adminUser = usersByEmail.get(cleanEmail)
-      ?? createUserRecord('jm_admin', cleanEmail, cleanName, String(password), 'ROLE_ADMIN', 1200, 10);
-    adminUser.role = 'ROLE_ADMIN';
+      ?? createUserRecord('jm_admin', cleanEmail, cleanName, String(password), 'ROLE_ADMIN', 1200, 10, 'PRO');
+    if (!isSuperAdminRole(adminUser.role)) {
+      adminUser.role = 'ROLE_ADMIN';
+    }
     adminUser.passwordHash = adminClaimedHash;
+    adminUser.planTier = 'PRO';
+    appendAuditLog({
+      actorUserId: adminUser.id,
+      actorEmail: adminUser.email,
+      actorRole: adminUser.role,
+      action: 'ADMIN_CLAIMED',
+      targetUserId: adminUser.id,
+      targetEmail: adminUser.email,
+      detail: 'Initial Admin access claimed',
+    });
     savePersistedState();
     const token = signJwt({ userId: adminUser.id, role: adminUser.role });
     res.status(201).json({ token, user: serializeUser(adminUser) });
+  });
+
+  // Super Admin Bootstrap & Claim (securecoder-persona compliant)
+  app.get('/api/super-admin/bootstrap-status', (_req, res) => {
+    const envPasscodeSet = Boolean(process.env.SUPER_ADMIN_PASSCODE && process.env.SUPER_ADMIN_PASSCODE.trim().length > 0);
+    res.json({
+      envPasscodeConfigured: envPasscodeSet,
+      superAdminClaimed: Boolean(superAdminClaimedHash),
+    });
+  });
+
+  app.post('/api/super-admin/register', (req, res) => {
+    const envPasscode = process.env.SUPER_ADMIN_PASSCODE?.trim();
+    const { username, email, fullName, password, passcode } = req.body ?? {};
+    if (!username || !email || !fullName || !password || String(password).length < 8) {
+      res.status(400).json({ error: 'Full name, username, email, and 8+ char password are required' });
+      return;
+    }
+    const cleanEmail = String(email).trim().toLowerCase();
+    const cleanUser = String(username).trim();
+    if (!cleanEmail.includes('@')) {
+      res.status(400).json({ error: 'A valid email address is required' });
+      return;
+    }
+    if (usersByEmail.has(cleanEmail)) {
+      res.status(409).json({ error: 'Email is already registered' });
+      return;
+    }
+    for (const u of usersById.values()) {
+      if (u.username.toLowerCase() === cleanUser.toLowerCase()) {
+        res.status(409).json({ error: 'Username is already taken' });
+        return;
+      }
+    }
+
+    const suppliedPasscode = String(passcode ?? '');
+    if (envPasscode) {
+      if (!suppliedPasscode || !safeEqualSecrets(suppliedPasscode, envPasscode)) {
+        res.status(401).json({ error: 'Invalid server SUPER_ADMIN_PASSCODE' });
+        return;
+      }
+    } else if (superAdminClaimedHash) {
+      if (!suppliedPasscode || !verifyPassword(suppliedPasscode, superAdminClaimedHash)) {
+        res.status(401).json({ error: 'Valid Super Admin authorization passcode is required' });
+        return;
+      }
+    }
+
+    const saUser = createUserRecord(
+      cleanUser,
+      cleanEmail,
+      String(fullName).trim(),
+      String(password),
+      'ROLE_SUPER_ADMIN',
+      2500,
+      1,
+      'PRO'
+    );
+    const isInitialClaim = !envPasscode && !superAdminClaimedHash;
+    if (isInitialClaim) {
+      superAdminClaimedHash = saUser.passwordHash;
+      superAdminClaimEmail = saUser.email;
+    }
+    appendAuditLog({
+      actorUserId: saUser.id,
+      actorEmail: saUser.email,
+      actorRole: saUser.role,
+      action: isInitialClaim ? 'SUPER_ADMIN_CLAIMED' : 'USER_CREATED',
+      targetUserId: saUser.id,
+      targetEmail: saUser.email,
+      detail: isInitialClaim ? 'Initial Super Admin account registered and claimed' : `Registered Super Admin account (@${saUser.username})`,
+    });
+    savePersistedState();
+    const token = signJwt({ userId: saUser.id, role: saUser.role });
+    res.status(201).json({ token, user: serializeUser(saUser) });
+  });
+
+  app.post('/api/super-admin/bootstrap-claim', (req, res) => {
+    const envPasscode = process.env.SUPER_ADMIN_PASSCODE?.trim();
+    const { email, fullName, password } = req.body ?? {};
+    if (!password || String(password).length < 8) {
+      res.status(400).json({ error: 'Super Admin password must be at least 8 characters' });
+      return;
+    }
+
+    if (envPasscode) {
+      if (!safeEqualSecrets(String(password), envPasscode)) {
+        res.status(401).json({ error: 'Invalid server SUPER_ADMIN_PASSCODE' });
+        return;
+      }
+      const saEmail = (email ? String(email) : 'superadmin@javamastery.dev').trim().toLowerCase();
+      let saUser = usersByEmail.get(saEmail);
+      if (!saUser) {
+        saUser = createUserRecord('jm_superadmin', saEmail, fullName ? String(fullName) : 'Super Administrator', String(password), 'ROLE_SUPER_ADMIN', 2500, 30, 'PRO');
+      } else {
+        if (saUser.status === 'SUSPENDED') {
+          res.status(403).json({ error: 'This Super Admin account is suspended.' });
+          return;
+        }
+        saUser.role = 'ROLE_SUPER_ADMIN';
+        saUser.planTier = 'PRO';
+      }
+      savePersistedState();
+      const token = signJwt({ userId: saUser.id, role: saUser.role });
+      res.json({ token, user: serializeUser(saUser) });
+      return;
+    }
+
+    if (superAdminClaimedHash) {
+      if (!verifyPassword(String(password), superAdminClaimedHash)) {
+        res.status(401).json({ error: 'Invalid Super Admin password' });
+        return;
+      }
+      let existingSA = superAdminClaimEmail ? usersByEmail.get(superAdminClaimEmail) : undefined;
+      if (!existingSA) {
+        const cleanEmail = (superAdminClaimEmail || (email ? String(email) : 'superadmin@javamastery.dev')).trim().toLowerCase();
+        existingSA = usersByEmail.get(cleanEmail)
+          ?? createUserRecord('jm_superadmin', cleanEmail, fullName ? String(fullName) : 'Super Administrator', String(password), 'ROLE_SUPER_ADMIN', 2500, 30, 'PRO');
+        existingSA.role = 'ROLE_SUPER_ADMIN';
+        existingSA.passwordHash = superAdminClaimedHash;
+        existingSA.planTier = 'PRO';
+        superAdminClaimEmail = cleanEmail;
+        savePersistedState();
+      } else if (existingSA.status === 'SUSPENDED') {
+        res.status(403).json({ error: 'This Super Admin account is suspended.' });
+        return;
+      }
+      const token = signJwt({ userId: existingSA.id, role: existingSA.role });
+      res.json({ token, user: serializeUser(existingSA) });
+      return;
+    }
+
+    // First-run atomic Super Admin claim
+    const cleanEmail = (email ? String(email) : 'superadmin@javamastery.dev').trim().toLowerCase();
+    const cleanName = (fullName ? String(fullName) : 'Super Administrator').trim();
+    superAdminClaimedHash = hashPassword(String(password));
+    superAdminClaimEmail = cleanEmail;
+    const saUser = usersByEmail.get(cleanEmail)
+      ?? createUserRecord('jm_superadmin', cleanEmail, cleanName, String(password), 'ROLE_SUPER_ADMIN', 2500, 30, 'PRO');
+    saUser.role = 'ROLE_SUPER_ADMIN';
+    saUser.passwordHash = superAdminClaimedHash;
+    saUser.planTier = 'PRO';
+    appendAuditLog({
+      actorUserId: saUser.id,
+      actorEmail: saUser.email,
+      actorRole: saUser.role,
+      action: 'SUPER_ADMIN_CLAIMED',
+      targetUserId: saUser.id,
+      targetEmail: saUser.email,
+      detail: 'Initial Super Admin access claimed',
+    });
+    savePersistedState();
+    const token = signJwt({ userId: saUser.id, role: saUser.role });
+    res.status(201).json({ token, user: serializeUser(saUser) });
+  });
+
+  // Super Admin User, Role & Governance APIs (strictly ROLE_SUPER_ADMIN)
+  app.get('/api/super-admin/overview', requireAuth, requireSuperAdmin, (_req, res) => {
+    const allUsers = Array.from(usersById.values()).map(serializeUser);
+    res.json({
+      stats: {
+        totalAccounts: allUsers.length,
+        superAdmins: allUsers.filter((u) => u.role === 'ROLE_SUPER_ADMIN').length,
+        admins: allUsers.filter((u) => u.role === 'ROLE_ADMIN').length,
+        users: allUsers.filter((u) => u.role === 'ROLE_USER').length,
+        proAccounts: allUsers.filter((u) => u.planTier === 'PRO').length,
+        suspendedAccounts: allUsers.filter((u) => u.status === 'SUSPENDED').length,
+        totalCompetitions: competitionsById.size,
+        totalQuizAttempts: quizAttempts.length,
+      },
+      users: allUsers,
+      auditLogs: auditLogs.slice(0, 50),
+    });
+  });
+
+  app.post('/api/super-admin/users', requireAuth, requireSuperAdmin, (req: AuthedRequest, res) => {
+    const actor = req.user!;
+    const { fullName, username, email, password, role, planTier } = req.body ?? {};
+    if (!fullName || !username || !email || !password) {
+      res.status(400).json({ error: 'Full name, username, email, and password are required' });
+      return;
+    }
+    const allowedRoles = ['ROLE_USER', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN'] as const;
+    if (!allowedRoles.includes(role)) {
+      res.status(400).json({ error: 'Role must be ROLE_USER, ROLE_ADMIN, or ROLE_SUPER_ADMIN' });
+      return;
+    }
+    const minLen = role === 'ROLE_USER' ? 6 : 8;
+    if (String(password).length < minLen) {
+      res.status(400).json({ error: `Password must be at least ${minLen} characters for ${role}` });
+      return;
+    }
+    const cleanEmail = String(email).trim().toLowerCase();
+    const cleanUser = String(username).trim();
+    if (!cleanEmail.includes('@')) {
+      res.status(400).json({ error: 'A valid email address is required' });
+      return;
+    }
+    if (usersByEmail.has(cleanEmail)) {
+      res.status(409).json({ error: 'Email is already registered' });
+      return;
+    }
+    for (const u of usersById.values()) {
+      if (u.username.toLowerCase() === cleanUser.toLowerCase()) {
+        res.status(409).json({ error: 'Username is already taken' });
+        return;
+      }
+    }
+    const safePlan: 'FREE' | 'PRO' = planTier === 'PRO' || role !== 'ROLE_USER' ? 'PRO' : 'FREE';
+    const created = createUserRecord(cleanUser, cleanEmail, String(fullName).trim(), String(password), role, 0, 1, safePlan);
+    appendAuditLog({
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'USER_CREATED',
+      targetUserId: created.id,
+      targetEmail: created.email,
+      detail: `Created ${created.role} account (@${created.username}) with ${safePlan} plan`,
+    });
+    savePersistedState();
+    res.status(201).json({ user: serializeUser(created) });
+  });
+
+  app.patch('/api/super-admin/users/:id/role', requireAuth, requireSuperAdmin, (req: AuthedRequest, res) => {
+    const actor = req.user!;
+    const targetId = Number(req.params.id);
+    const target = usersById.get(targetId);
+    if (!target) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    const nextRole = req.body?.role;
+    const allowedRoles = ['ROLE_USER', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN'] as const;
+    if (!allowedRoles.includes(nextRole)) {
+      res.status(400).json({ error: 'Role must be ROLE_USER, ROLE_ADMIN, or ROLE_SUPER_ADMIN' });
+      return;
+    }
+    if (target.id === actor.id && nextRole !== 'ROLE_SUPER_ADMIN') {
+      res.status(400).json({ error: 'You cannot demote your own Super Admin account' });
+      return;
+    }
+    if (isSuperAdminRole(target.role) && nextRole !== 'ROLE_SUPER_ADMIN' && countActiveSuperAdmins() <= 1) {
+      res.status(409).json({ error: 'At least one active Super Admin must remain on the platform' });
+      return;
+    }
+    const prevRole = target.role;
+    target.role = nextRole;
+    if (isAdminRole(nextRole)) {
+      target.planTier = 'PRO';
+    }
+    appendAuditLog({
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'ROLE_UPDATED',
+      targetUserId: target.id,
+      targetEmail: target.email,
+      detail: `Changed role from ${prevRole} to ${nextRole} for @${target.username}`,
+    });
+    savePersistedState();
+    res.json({ user: serializeUser(target) });
+  });
+
+  app.patch('/api/super-admin/users/:id/plan', requireAuth, requireSuperAdmin, (req: AuthedRequest, res) => {
+    const actor = req.user!;
+    const target = usersById.get(Number(req.params.id));
+    if (!target) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    const nextPlan = req.body?.planTier;
+    if (nextPlan !== 'FREE' && nextPlan !== 'PRO') {
+      res.status(400).json({ error: 'planTier must be FREE or PRO' });
+      return;
+    }
+    target.planTier = nextPlan;
+    appendAuditLog({
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'PLAN_UPDATED',
+      targetUserId: target.id,
+      targetEmail: target.email,
+      detail: `Updated plan tier to ${nextPlan} for @${target.username}`,
+    });
+    savePersistedState();
+    res.json({ user: serializeUser(target) });
+  });
+
+  app.patch('/api/super-admin/users/:id/status', requireAuth, requireSuperAdmin, (req: AuthedRequest, res) => {
+    const actor = req.user!;
+    const target = usersById.get(Number(req.params.id));
+    if (!target) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    const nextStatus = req.body?.status;
+    if (nextStatus !== 'ACTIVE' && nextStatus !== 'SUSPENDED') {
+      res.status(400).json({ error: 'status must be ACTIVE or SUSPENDED' });
+      return;
+    }
+    if (target.id === actor.id && nextStatus === 'SUSPENDED') {
+      res.status(400).json({ error: 'You cannot suspend your own active session' });
+      return;
+    }
+    if (isSuperAdminRole(target.role) && nextStatus === 'SUSPENDED' && countActiveSuperAdmins() <= 1) {
+      res.status(409).json({ error: 'Cannot suspend the last active Super Admin' });
+      return;
+    }
+    target.status = nextStatus;
+    appendAuditLog({
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'STATUS_UPDATED',
+      targetUserId: target.id,
+      targetEmail: target.email,
+      detail: `${nextStatus === 'SUSPENDED' ? 'Suspended' : 'Reactivated'} account @${target.username}`,
+    });
+    savePersistedState();
+    res.json({ user: serializeUser(target) });
+  });
+
+  app.delete('/api/super-admin/users/:id', requireAuth, requireSuperAdmin, (req: AuthedRequest, res) => {
+    const actor = req.user!;
+    const target = usersById.get(Number(req.params.id));
+    if (!target) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    if (target.id === actor.id) {
+      res.status(400).json({ error: 'You cannot delete your own account' });
+      return;
+    }
+    if (isSuperAdminRole(target.role) && countActiveSuperAdmins() <= 1) {
+      res.status(409).json({ error: 'Cannot delete the last active Super Admin' });
+      return;
+    }
+    usersById.delete(target.id);
+    usersByEmail.delete(target.email);
+    appendAuditLog({
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'USER_DELETED',
+      targetUserId: target.id,
+      targetEmail: target.email,
+      detail: `Deleted ${target.role} account @${target.username}`,
+    });
+    savePersistedState();
+    res.json({ deleted: true, userId: target.id });
   });
 
   // Courses & Topics
@@ -1330,7 +1892,7 @@ async function bootstrapServer() {
           `host_${suffix}@party.javamastery.local`,
           'Teacher Host',
           crypto.randomBytes(12).toString('hex'),
-          'ROLE_STUDENT',
+          'ROLE_USER',
           0,
           1
         );
@@ -1393,7 +1955,7 @@ async function bootstrapServer() {
         `party_${suffix}@party.javamastery.local`,
         cleanNick,
         crypto.randomBytes(12).toString('hex'),
-        'ROLE_STUDENT',
+        'ROLE_USER',
         0,
         1
       );
@@ -1578,7 +2140,7 @@ async function bootstrapServer() {
         `player_${suffix}@party.javamastery.local`,
         cleanNick,
         crypto.randomBytes(12).toString('hex'),
-        'ROLE_STUDENT',
+        'ROLE_USER',
         0,
         1
       );
@@ -1682,7 +2244,7 @@ async function bootstrapServer() {
       return;
     }
     const user = req.user!;
-    if (user.id !== comp.hostUserId && user.role !== 'ROLE_ADMIN') {
+    if (user.id !== comp.hostUserId && !isAdminRole(user.role)) {
       res.status(403).json({ error: 'Only the quiz host or an admin can start this room' });
       return;
     }
@@ -1704,7 +2266,7 @@ async function bootstrapServer() {
       return;
     }
     const user = req.user!;
-    if (user.id !== comp.hostUserId && user.role !== 'ROLE_ADMIN') {
+    if (user.id !== comp.hostUserId && !isAdminRole(user.role)) {
       res.status(403).json({ error: 'Only the quiz host or an admin can end this room' });
       return;
     }
@@ -1725,7 +2287,7 @@ async function bootstrapServer() {
       return;
     }
     const user = req.user!;
-    if (user.id !== comp.hostUserId && user.role !== 'ROLE_ADMIN') {
+    if (user.id !== comp.hostUserId && !isAdminRole(user.role)) {
       res.status(403).json({ error: 'Only the quiz host or an admin can reset this room' });
       return;
     }
@@ -1773,7 +2335,7 @@ async function bootstrapServer() {
     }
 
     const caller = req.user!;
-    if (caller.id !== source.hostUserId && caller.role !== 'ROLE_ADMIN') {
+    if (caller.id !== source.hostUserId && !isAdminRole(caller.role)) {
       res.status(403).json({ error: 'Only the teacher host can generate a new quiz link after a quiz ends.' });
       return;
     }
@@ -2344,6 +2906,7 @@ async function bootstrapServer() {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
+        allowedHosts: true,
         hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
         watch: process.env.DISABLE_HMR === 'true' ? null : undefined,
       },

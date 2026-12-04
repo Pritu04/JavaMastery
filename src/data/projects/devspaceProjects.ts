@@ -1,4 +1,5 @@
 import type { DevSpaceProject, ProjectFile, ProjectStep } from '../../types/domain.ts';
+import { buildProjectInterviewQuestions } from '../interview/projectInterviewQuestions.ts';
 
 interface ProjectMeta {
   id: string;
@@ -1263,5 +1264,6 @@ export const DEVSPACE_PROJECTS: DevSpaceProject[] = PROJECT_METAS.map((meta) => 
     ],
     erEntities: meta.erEntities,
     steps: buildAllSteps(meta),
+    interviewQuestions: buildProjectInterviewQuestions(meta),
   };
 });

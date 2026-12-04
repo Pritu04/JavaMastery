@@ -3,12 +3,15 @@ import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeftRight,
   BookOpen,
+  Briefcase,
   Check,
   CheckCircle2,
   Code2,
   Copy,
   Crown,
   Database,
+  Download,
+  FileText,
   FolderTree,
   Laptop,
   Layers,
@@ -26,6 +29,8 @@ import { buildProjectStepDeepDive } from '../utils/deepDiveBuilder';
 import { useAuth } from '../context/AuthContext';
 import { api, extractApiError } from '../services/api';
 import { hasProAccess, isFreePreviewProjectStep } from '../utils/accessControl';
+import { downloadProjectInterviewPdf } from '../utils/interviewPdf';
+import type { ProjectInterviewQuestion } from '../types/domain';
 
 function CopyCmdButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -60,21 +65,22 @@ export function DevSpacePage() {
   const selectedProject =
     DEVSPACE_PROJECTS.find((p) => p.slug === projectSlug) ?? DEVSPACE_PROJECTS[0];
 
-  const [viewMode, setViewMode] = useState<'steps' | 'setup'>('steps');
+  const [viewMode, setViewMode] = useState<'steps' | 'setup' | 'interview'>('steps');
+  const [interviewCategory, setInterviewCategory] = useState<'ALL' | ProjectInterviewQuestion['category']>('ALL');
   const [activeStepNum, setActiveStepNum] = useState<number>(1);
   const [activeFileIdx, setActiveFileIdx] = useState<number>(0);
   const [leftTab, setLeftTab] = useState<'steps' | 'architecture'>('steps');
   const [savingStep, setSavingStep] = useState(false);
 
   const proAccess = hasProAccess(user);
-  const projectLocked = !proAccess && selectedProject.number > 1;
+  const projectLocked = !proAccess && selectedProject.number > 1 && viewMode !== 'interview';
   const [upgradeModal, setUpgradeModal] = useState<{
     open: boolean;
     title?: string;
     subtitle?: string;
     targetUrl?: string;
   }>(() => ({
-    open: projectLocked,
+    open: !proAccess && selectedProject.number > 1,
     title: projectLocked ? `Unlock Project 0${selectedProject.number}: ${selectedProject.title}` : undefined,
     targetUrl: `/projects/${selectedProject.slug}`,
   }));
@@ -159,10 +165,10 @@ export function DevSpacePage() {
                 key={proj.id}
                 type="button"
                 onClick={() => {
-                  if (lockedProj) {
+                  if (lockedProj && viewMode !== 'interview') {
                     openProjectUpgradePrompt(
                       `Unlock Project 0${proj.number}: ${proj.title}`,
-                      'Project 01 (Steps 1–2) is free to preview. Upgrade to JavaMastery Pro to build all 6 Spring Boot + MySQL + React projects.',
+                      'Project 01 (Steps 1–2) is free to preview. Upgrade to JavaMastery Pro to build all Spring Boot + MySQL + React projects, or switch to the Interview Q&A tab to prepare your project defense.',
                       proj.slug
                     );
                     return;
@@ -249,11 +255,143 @@ export function DevSpacePage() {
               <Wrench className="h-3.5 w-3.5" />
               <span>IDE Setup, Stack &amp; Run Guide</span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('interview');
+                setUpgradeModal((prev) => ({ ...prev, open: false }));
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                viewMode === 'interview'
+                  ? 'bg-lime-400 text-[#07090E]'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Briefcase className="h-3.5 w-3.5" />
+              <span>Interview Q&amp;A ({selectedProject.interviewQuestions.length})</span>
+            </button>
           </div>
         </div>
       </div>
 
-      {projectLocked ? (
+      {viewMode === 'interview' ? (
+        <div className="space-y-6">
+          <section className="rounded-2xl border border-slate-800 bg-[#0D111A] p-6 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1 max-w-3xl">
+                <p className="text-xs font-semibold text-lime-400">
+                  Project Defense · Prove Hands-On Engineering Ownership
+                </p>
+                <h2 className="font-display text-xl sm:text-2xl font-bold text-white">
+                  {selectedProject.title} — Interview Questions &amp; Viva Answers
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  Practice these project-specific questions covering your exact Spring Boot classes, MySQL constraints, JWT security, and live modification probes so interviewers immediately know you built this project yourself.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const filtered =
+                      interviewCategory === 'ALL'
+                        ? selectedProject.interviewQuestions
+                        : selectedProject.interviewQuestions.filter((q) => q.category === interviewCategory);
+                    downloadProjectInterviewPdf({
+                      project: selectedProject,
+                      questions: filtered,
+                      learnerName: user ? `${user.fullName} (@${user.username})` : 'JavaMastery Student',
+                    });
+                    notify(`Downloaded ${selectedProject.title} Interview PDF`, 'success');
+                  }}
+                  className="inline-flex items-center gap-2 rounded-xl bg-lime-400 px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#07090E] hover:bg-lime-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>Download Project Q&amp;A PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/interview')}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-[#07090E] px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-200 hover:border-cyan-400 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FileText className="h-4 w-4 text-cyan-400" />
+                  <span>Tech &amp; HR Interview Hub</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800">
+              {(
+                [
+                  'ALL',
+                  'Architecture & Flow',
+                  'Database & SQL',
+                  'Security & Auth',
+                  'Live Change Probe',
+                  'Debugging & Edge Cases',
+                ] as const
+              ).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setInterviewCategory(cat)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    interviewCategory === cat
+                      ? 'bg-blue-600 text-white'
+                      : 'border border-slate-800 bg-[#07090E] text-slate-300 hover:border-slate-600'
+                  }`}
+                >
+                  {cat === 'ALL' ? `All Questions (${selectedProject.interviewQuestions.length})` : cat}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <div className="space-y-4">
+            {selectedProject.interviewQuestions
+              .filter((q) => interviewCategory === 'ALL' || q.category === interviewCategory)
+              .map((iq, idx) => (
+                <article
+                  key={iq.id}
+                  className="rounded-2xl border border-slate-800 bg-[#0D111A] p-5 sm:p-6 space-y-4"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                      <span className="font-mono font-semibold text-lime-400 tabular-nums">
+                        Q{String(idx + 1).padStart(2, '0')}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-cyan-300 font-medium">{iq.category}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{selectedProject.title}</span>
+                    </div>
+                    <h3 className="font-display text-lg font-semibold text-white">{iq.question}</h3>
+                  </div>
+
+                  <p className="text-sm text-slate-200 leading-relaxed border-t border-slate-800/80 pt-4">
+                    {iq.answer}
+                  </p>
+
+                  <div className="text-xs text-slate-300">
+                    <span className="font-semibold text-white">Exact Files to Name: </span>
+                    <span className="font-mono text-cyan-300">{iq.filesToMention.join('  ·  ')}</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div className="rounded-xl border border-slate-800 bg-[#07090E] p-3.5 text-xs">
+                      <div className="font-semibold text-emerald-400 mb-1">What Proves You Built It</div>
+                      <p className="text-slate-300 leading-relaxed">{iq.whatProvesYouBuiltIt}</p>
+                    </div>
+                    <div className="rounded-xl border border-slate-800 bg-[#07090E] p-3.5 text-xs">
+                      <div className="font-semibold text-amber-300 mb-1">Follow-Up Trap to Avoid</div>
+                      <p className="text-slate-300 leading-relaxed">{iq.followUpTrap}</p>
+                    </div>
+                  </div>
+                </article>
+              ))}
+          </div>
+        </div>
+      ) : projectLocked ? (
         <div className="rounded-2xl border border-lime-400/35 bg-[#0D111A] p-8 sm:p-10 text-center space-y-5">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-lime-400/40 bg-lime-400/10 text-lime-300">
             <Lock className="h-6 w-6" />
@@ -279,6 +417,14 @@ export function DevSpacePage() {
             >
               <Crown className="h-4 w-4" />
               <span>Continue with Paid Pro</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('interview')}
+              className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-950/30 px-5 py-3 text-sm font-semibold text-cyan-200 hover:bg-cyan-950/60 cursor-pointer"
+            >
+              <Briefcase className="h-4 w-4" />
+              <span>Practice Project Interview Q&amp;A</span>
             </button>
             <button
               type="button"

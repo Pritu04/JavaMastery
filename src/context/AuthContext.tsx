@@ -8,6 +8,8 @@ import {
   setInMemoryToken,
 } from '../services/api';
 
+import { isAdminOrHigher, isStandardUserRole, isSuperAdminRole } from '../utils/accessControl';
+
 interface ToastMessage {
   id: number;
   type: 'success' | 'error' | 'info';
@@ -20,10 +22,15 @@ interface AuthContextValue {
   authLoading: boolean;
   isAuthenticated: boolean;
   isAdmin: boolean;
+  isSuperAdmin: boolean;
+  isStandardUser: boolean;
   login: (email: string, password: string) => Promise<UserProfile>;
   register: (username: string, email: string, fullName: string, password: string) => Promise<UserProfile>;
   loginDemoStudent: () => Promise<UserProfile>;
   claimOrLoginAdmin: (email: string, fullName: string, password: string) => Promise<UserProfile>;
+  claimOrLoginSuperAdmin: (email: string, fullName: string, password: string) => Promise<UserProfile>;
+  registerAdmin: (username: string, email: string, fullName: string, password: string, passcode?: string) => Promise<UserProfile>;
+  registerSuperAdmin: (username: string, email: string, fullName: string, password: string, passcode?: string) => Promise<UserProfile>;
   upgradeToPro: (billingCycle: 'monthly' | 'lifetime') => Promise<UserProfile>;
   logout: () => void;
   refreshUser: () => Promise<void>;
@@ -144,6 +151,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [notify]);
 
+  const claimOrLoginSuperAdmin = useCallback(async (email: string, fullName: string, password: string) => {
+    try {
+      const { data } = await api.post('/super-admin/bootstrap-claim', { email, fullName, password });
+      setInMemoryToken(data.token);
+      setUser(data.user);
+      notify('Super Admin session verified', 'success');
+      return data.user as UserProfile;
+    } catch (err) {
+      const msg = extractApiError(err, 'Super Admin authentication failed');
+      notify(msg, 'error');
+      throw new Error(msg);
+    }
+  }, [notify]);
+
+  const registerAdmin = useCallback(
+    async (username: string, email: string, fullName: string, password: string, passcode?: string) => {
+      try {
+        const { data } = await api.post('/admin/register', { username, email, fullName, password, passcode });
+        setInMemoryToken(data.token);
+        setUser(data.user);
+        notify(`Admin account ready for @${data.user.username}`, 'success');
+        return data.user as UserProfile;
+      } catch (err) {
+        const msg = extractApiError(err, 'Admin registration failed');
+        notify(msg, 'error');
+        throw new Error(msg);
+      }
+    },
+    [notify]
+  );
+
+  const registerSuperAdmin = useCallback(
+    async (username: string, email: string, fullName: string, password: string, passcode?: string) => {
+      try {
+        const { data } = await api.post('/super-admin/register', { username, email, fullName, password, passcode });
+        setInMemoryToken(data.token);
+        setUser(data.user);
+        notify(`Super Admin account ready for @${data.user.username}`, 'success');
+        return data.user as UserProfile;
+      } catch (err) {
+        const msg = extractApiError(err, 'Super Admin registration failed');
+        notify(msg, 'error');
+        throw new Error(msg);
+      }
+    },
+    [notify]
+  );
+
   const upgradeToPro = useCallback(async (billingCycle: 'monthly' | 'lifetime') => {
     try {
       const { data } = await api.post('/student/upgrade-plan', { billingCycle });
@@ -185,11 +240,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser,
         authLoading,
         isAuthenticated: Boolean(user),
-        isAdmin: user?.role === 'ROLE_ADMIN',
+        isAdmin: isAdminOrHigher(user?.role),
+        isSuperAdmin: isSuperAdminRole(user?.role),
+        isStandardUser: isStandardUserRole(user?.role),
         login,
         register,
         loginDemoStudent,
         claimOrLoginAdmin,
+        claimOrLoginSuperAdmin,
+        registerAdmin,
+        registerSuperAdmin,
         upgradeToPro,
         logout,
         refreshUser,

@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRightLeft, LogOut, Play, PlusCircle, Shield, StopCircle } from 'lucide-react';
+import { ArrowRightLeft, Crown, LogOut, Play, PlusCircle, Shield, StopCircle } from 'lucide-react';
 import { ALL_TOPICS } from '../data/curriculum';
 import { CompetitionSummary } from '../types/domain';
 import { api, ensureArray, extractApiError } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { formatRoleLabel } from '../utils/accessControl';
 
 export function AdminDashboardPage() {
-  const { user, authLoading, isAdmin, claimOrLoginAdmin, loginDemoStudent, logout, notify } = useAuth();
+  const { user, authLoading, isAdmin, isSuperAdmin, claimOrLoginAdmin, loginDemoStudent, logout, notify } = useAuth();
   const navigate = useNavigate();
 
   // Bootstrap status
@@ -168,9 +169,9 @@ export function AdminDashboardPage() {
               : 'Enter the administrator passcode or claimed password to manage competitions, quizzes, and students.'}
           </p>
 
-          {user && user.role !== 'ROLE_ADMIN' && (
+          {user && !isAdmin && (
             <div className="rounded-lg border border-cyan-500/30 bg-cyan-950/30 px-3.5 py-2.5 text-xs text-cyan-200">
-              Currently signed in as Student <span className="font-semibold">@{user.username}</span>. Unlocking below will cleanly switch your session to Admin.
+              Currently signed in as {formatRoleLabel(user.role)} <span className="font-semibold">@{user.username}</span>. Unlocking below will switch your session to Admin.
             </div>
           )}
 
@@ -252,17 +253,30 @@ export function AdminDashboardPage() {
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <p className="text-xs font-medium text-cyan-400 mb-1">Platform Administration</p>
+          <p className="text-xs font-medium text-cyan-400 mb-1">
+            Platform Administration · Signed in as {formatRoleLabel(user?.role)}
+          </p>
           <h1 className="font-display text-3xl font-bold text-white">JavaMastery Admin Console</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            to="/super-admin"
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              isSuperAdmin
+                ? 'border-amber-500/40 bg-amber-950/30 text-amber-300 hover:border-amber-400'
+                : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-amber-400 hover:text-amber-300'
+            }`}
+          >
+            <Crown className="h-3.5 w-3.5 text-amber-400" />
+            <span>Super Admin</span>
+          </Link>
           <button
             type="button"
             onClick={handleSwitchToStudent}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-cyan-400 hover:text-white transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-cyan-400 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ArrowRightLeft className="h-3.5 w-3.5 text-cyan-400" />
-            <span>Switch to Student View</span>
+            <span>Switch to User View</span>
           </button>
           <button
             type="button"
@@ -270,7 +284,7 @@ export function AdminDashboardPage() {
               logout();
               navigate('/auth');
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0B1120] px-3.5 py-2 text-xs font-semibold text-slate-400 hover:text-white transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-[#0B1120] px-3.5 py-2 text-xs font-semibold text-slate-400 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5" />
             <span>Sign Out</span>
@@ -487,14 +501,20 @@ export function AdminDashboardPage() {
 
       {/* User Directory */}
       <section className="rounded-2xl border border-slate-800 bg-[#0B1120] p-6">
-        <h2 className="font-display text-lg font-semibold text-white mb-4">Registered Users</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <h2 className="font-display text-lg font-semibold text-white">Registered Accounts</h2>
+          <Link to="/super-admin" className="text-xs font-medium text-amber-400 hover:text-amber-300">
+            {isSuperAdmin ? 'Manage Roles & Permissions →' : 'Super Admin Governance →'}
+          </Link>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-800 text-slate-400">
               <tr>
-                <th className="py-2 pr-4">User</th>
+                <th className="py-2 pr-4">Account</th>
                 <th className="py-2 pr-4">Email</th>
                 <th className="py-2 pr-4">Role</th>
+                <th className="py-2 pr-4">Plan</th>
                 <th className="py-2 pr-4 text-right">Level</th>
                 <th className="py-2 text-right">XP</th>
               </tr>
@@ -502,9 +522,22 @@ export function AdminDashboardPage() {
             <tbody className="divide-y divide-slate-800/70">
               {users.map((u) => (
                 <tr key={u.id}>
-                  <td className="py-2.5 pr-4 font-semibold text-white">{u.fullName} (@{u.username})</td>
+                  <td className="py-2.5 pr-4 font-semibold text-white">
+                    {u.fullName} <span className="font-normal text-slate-400">(@{u.username})</span>
+                  </td>
                   <td className="py-2.5 pr-4 text-slate-300">{u.email}</td>
-                  <td className="py-2.5 pr-4 font-mono text-cyan-400">{u.role}</td>
+                  <td
+                    className={`py-2.5 pr-4 font-semibold ${
+                      u.role === 'ROLE_SUPER_ADMIN'
+                        ? 'text-amber-400'
+                        : u.role === 'ROLE_ADMIN'
+                          ? 'text-cyan-400'
+                          : 'text-slate-300'
+                    }`}
+                  >
+                    {formatRoleLabel(u.role)}
+                  </td>
+                  <td className="py-2.5 pr-4 font-mono text-slate-300">{u.planTier ?? 'FREE'}</td>
                   <td className="py-2.5 pr-4 text-right font-mono tabular-nums text-slate-300">{u.currentLevel}</td>
                   <td className="py-2.5 text-right font-mono tabular-nums text-white">{u.xpPoints}</td>
                 </tr>

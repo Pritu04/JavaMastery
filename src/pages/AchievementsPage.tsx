@@ -1,6 +1,5 @@
 import { motion } from 'motion/react';
 import { Award, CheckCircle2, Lock } from 'lucide-react';
-import { DashboardSidebar } from '../components/DashboardSidebar';
 import { ACHIEVEMENTS, LEVEL_THRESHOLDS } from '../data/curriculum';
 import { useAuth } from '../context/AuthContext';
 
@@ -9,17 +8,14 @@ export function AchievementsPage() {
   const unlocked = new Set(user?.unlockedAchievementCodes ?? []);
 
   return (
-    <div className="flex flex-col lg:flex-row min-h-[calc(100vh-4rem)]">
-      <DashboardSidebar />
-
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 space-y-10 max-w-6xl">
-        <div>
-          <p className="text-xs font-medium text-cyan-400 mb-1.5">XP Universe · Collection</p>
-          <h1 className="font-display text-3xl font-bold text-white">Achievements &amp; Level Ranks</h1>
-          <p className="mt-1 text-sm text-slate-300">
-            Earn badges automatically through verified lesson completions, 100% quiz scores, streaks, and BattleZone podiums.
-          </p>
-        </div>
+    <div className="mx-auto max-w-6xl p-4 sm:p-6 lg:p-8 space-y-10">
+      <div>
+        <p className="text-xs font-medium text-sky-400 mb-1.5">XP Universe · Collection</p>
+        <h1 className="font-display text-3xl font-bold text-white">Achievements &amp; Level Ranks</h1>
+        <p className="mt-1 text-sm text-slate-300">
+          Earn badges automatically through verified lesson completions, 100% quiz scores, streaks, and BattleZone podiums.
+        </p>
+      </div>
 
         {/* Badge Grid */}
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -85,7 +81,6 @@ export function AchievementsPage() {
             })}
           </div>
         </section>
-      </main>
     </div>
   );
 }
