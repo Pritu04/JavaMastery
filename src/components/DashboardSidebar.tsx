@@ -26,14 +26,14 @@ export function DashboardSidebar() {
   }
 
   return (
-    <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-slate-800/80 bg-[#080C18] p-4 lg:p-6">
+    <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 bg-white dark:border-slate-800/80 dark:bg-[#080C18] p-4 lg:p-6">
       {user && (
-        <div className="mb-6 pb-5 border-b border-slate-800/80">
-          <p className="font-display text-base font-semibold text-white truncate">{user.fullName}</p>
-          <p className="text-xs text-slate-400 mt-0.5">
+        <div className="mb-6 pb-5 border-b border-slate-200 dark:border-slate-800/80">
+          <p className="font-display text-base font-semibold text-slate-900 dark:text-white truncate">{user.fullName}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             @{user.username} · {formatRoleLabel(user.role)}
           </p>
-          <p className="text-xs font-mono text-cyan-400 mt-2 tabular-nums">
+          <p className="text-xs font-mono text-cyan-700 dark:text-cyan-400 mt-2 tabular-nums">
             Level {user.currentLevel} · {user.xpPoints} XP · {user.streakDays}d Streak
           </p>
         </div>
@@ -49,8 +49,8 @@ export function DashboardSidebar() {
               to={item.to}
               className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
                 active
-                  ? 'bg-blue-600/15 text-cyan-300 border border-blue-500/30'
-                  : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-100 border border-transparent'
+                  ? 'bg-sky-50 text-sky-700 border border-sky-200 dark:bg-blue-600/15 dark:text-cyan-300 dark:border-blue-500/30'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/50 dark:hover:text-slate-100 border border-transparent'
               }`}
             >
               <Icon className="h-4 w-4 shrink-0" />

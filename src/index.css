@@ -6,12 +6,22 @@
     --font-display: 'Outfit', system-ui, sans-serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --jm-scroll-track: #f1f5f9;
+    --jm-scroll-thumb: #cbd5e1;
+    --jm-scroll-thumb-hover: #94a3b8;
   }
 
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    color-scheme: light;
+  }
+
+  html.dark {
     color-scheme: dark;
+    --jm-scroll-track: #090d16;
+    --jm-scroll-thumb: #1e293b;
+    --jm-scroll-thumb-hover: #334155;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -47,16 +57,16 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #090d16;
+  background: var(--jm-scroll-track);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: var(--jm-scroll-thumb);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: var(--jm-scroll-thumb-hover);
 }
 
 @page {

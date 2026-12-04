@@ -64,7 +64,7 @@ export function CharacterAvatar({
       viewBox="0 0 64 64"
       fill="none"
       aria-label={char.name}
-      className="shrink-0 rounded-xl border border-slate-700/80"
+      className="shrink-0 rounded-xl border border-slate-300 dark:border-slate-700/80"
     >
       <rect width="64" height="64" rx="14" fill={char.bg} />
       <circle cx="32" cy="34" r="18" fill={char.accent} fillOpacity="0.2" stroke={char.accent} strokeWidth="2.5" />

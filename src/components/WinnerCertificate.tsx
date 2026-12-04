@@ -199,14 +199,14 @@ export function WinnerCertificate({
   return (
     <div className="space-y-4">
       {canDownloadOrPrint && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-[#060913] px-4 py-3 print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50/70 px-4 py-3 dark:border-amber-500/30 dark:bg-[#060913] print:hidden">
           <div className="flex items-center gap-2.5 text-left">
-            <Award className="h-5 w-5 text-amber-400 shrink-0" />
+            <Award className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0" />
             <div>
-              <p className="text-xs font-semibold text-amber-300">
+              <p className="text-xs font-semibold text-amber-900 dark:text-amber-300">
                 Official Winner Certificate · {safeWinnerName}
               </p>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 Landscape A4 (297 × 210 mm) · 300 DPI Print-Ready Edition
               </p>
             </div>
@@ -225,7 +225,7 @@ export function WinnerCertificate({
               type="button"
               disabled={exportingPng}
               onClick={handleDownloadHighResPng}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-400/50 dark:bg-amber-500/10 dark:text-amber-200 dark:hover:bg-amber-500/20 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" />
               <span>{exportingPng ? 'Rendering 300 DPI...' : 'Download PNG (300 DPI)'}</span>
@@ -233,7 +233,7 @@ export function WinnerCertificate({
             <button
               type="button"
               onClick={handleDownloadSvg}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-200 hover:border-cyan-400 whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-cyan-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-cyan-400 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" />
               <span>SVG</span>

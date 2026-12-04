@@ -189,14 +189,14 @@ export function ArenaLobbyPage() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 space-y-10">
       {/* Arena Header Banner */}
-      <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#0D111A]">
+      <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-white/10 dark:bg-[#0D111A]">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
           <div className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-center">
-            <p className="text-xs font-medium text-lime-400 mb-2">BattleZone · Live Quiz Arena</p>
-            <h1 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight text-balance">
+            <p className="text-xs font-medium text-lime-700 dark:text-lime-400 mb-2">BattleZone · Live Quiz Arena</p>
+            <h1 className="font-display text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white tracking-tight text-balance">
               Share a quiz link, pick a funny avatar, battle live
             </h1>
-            <p className="mt-3 text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl">
+            <p className="mt-3 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
               Anyone can join directly via your invite link—choose a funny nickname and character, hear live voice announcements as players join or leave, and crown the champion aloud.
             </p>
 
@@ -204,7 +204,7 @@ export function ArenaLobbyPage() {
               <button
                 type="button"
                 onClick={() => setShowHostDrawer((v) => !v)}
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-lime-400 px-5 py-2.5 text-xs font-semibold text-slate-950 hover:bg-lime-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-lime-500 px-5 py-2.5 text-xs font-semibold text-slate-950 hover:bg-lime-400 dark:bg-lime-400 dark:hover:bg-lime-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <PlusCircle className="h-4 w-4" />
                 <span>{showHostDrawer ? 'Close Quiz Builder' : 'Host a Quiz (Teacher)'}</span>
@@ -222,12 +222,12 @@ export function ArenaLobbyPage() {
                     value={roomCode}
                     onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
                     placeholder="Room Code (e.g. JM-CORE01)"
-                    className="w-full rounded-lg border border-white/15 bg-[#07090E] pl-9 pr-3 py-2.5 font-mono text-xs text-white placeholder-slate-500 focus:border-lime-400 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 bg-slate-50 pl-9 pr-3 py-2.5 font-mono text-xs text-slate-900 placeholder-slate-400 focus:border-lime-600 focus:outline-none dark:border-white/15 dark:bg-[#07090E] dark:text-white dark:placeholder-slate-500 dark:focus:border-lime-400"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="rounded-lg border border-white/15 bg-[#07090E] px-4 py-2.5 text-xs font-semibold text-white hover:border-lime-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2.5 text-xs font-semibold text-slate-900 hover:border-lime-600 dark:border-white/15 dark:bg-[#07090E] dark:text-white dark:hover:border-lime-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Open Link
                 </button>
@@ -242,7 +242,7 @@ export function ArenaLobbyPage() {
               referrerPolicy="no-referrer"
               className="h-full w-full object-cover"
             />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#0D111A] via-[#0D111A]/40 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-r from-white via-white/40 to-transparent dark:from-[#0D111A] dark:via-[#0D111A]/40 dark:to-transparent" />
           </div>
         </div>
       </div>
@@ -251,25 +251,25 @@ export function ArenaLobbyPage() {
       {showHostDrawer && (
         <form
           onSubmit={handleCreateParty}
-          className="rounded-2xl border border-violet-500/40 bg-[#0B1120] p-6 sm:p-8 space-y-6"
+          className="rounded-2xl border border-violet-300 bg-white shadow-xs dark:shadow-none dark:border-violet-500/40 dark:bg-[#0B1120] p-6 sm:p-8 space-y-6"
         >
-          <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+          <div className="flex items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
             <div>
-              <p className="text-xs font-semibold text-violet-400 flex items-center gap-1.5">
+              <p className="text-xs font-semibold text-violet-700 dark:text-violet-400 flex items-center gap-1.5">
                 <Sparkles className="h-3.5 w-3.5" />
                 <span>INSTANT SHAREABLE QUIZ LINK</span>
               </p>
-              <h2 className="font-display text-xl font-bold text-white mt-1">
+              <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white mt-1">
                 Create a Fun Multiplayer Quiz Party
               </h2>
-              <p className="text-xs text-slate-400 mt-1">
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
                 Creates a live room and copies the invite link so every student can join with a funny name and avatar.
               </p>
             </div>
             <button
               type="button"
               onClick={() => setShowHostDrawer(false)}
-              className="rounded-lg border border-slate-800 p-1.5 text-slate-400 hover:text-white cursor-pointer"
+              className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:text-slate-900 dark:border-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer"
               aria-label="Close party builder"
             >
               <X className="h-4 w-4" />
@@ -278,7 +278,7 @@ export function ArenaLobbyPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="lg:col-span-2">
-              <label htmlFor="party-title-input" className="block text-xs font-medium text-slate-300 mb-1.5">Quiz Party Title</label>
+              <label htmlFor="party-title-input" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Quiz Party Title</label>
               <input
                 id="party-title-input"
                 name="partyTitle"
@@ -287,18 +287,18 @@ export function ArenaLobbyPage() {
                 value={partyTitle}
                 onChange={(e) => setPartyTitle(e.target.value)}
                 placeholder="e.g. Core Java Pizza Friday Showdown"
-                className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3.5 py-2.5 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-[#060913] dark:text-white dark:focus:border-cyan-400"
               />
             </div>
 
             <div>
-              <label htmlFor="party-topic-select" className="block text-xs font-medium text-slate-300 mb-1.5">Curriculum Topic</label>
+              <label htmlFor="party-topic-select" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Curriculum Topic</label>
               <select
                 id="party-topic-select"
                 name="partyTopicId"
                 value={partyTopicId}
                 onChange={(e) => setPartyTopicId(e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2.5 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-[#060913] dark:text-white dark:focus:border-cyan-400"
               >
                 {ALL_TOPICS.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -310,13 +310,13 @@ export function ArenaLobbyPage() {
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label htmlFor="party-questions-select" className="block text-xs font-medium text-slate-300 mb-1.5">Questions</label>
+                <label htmlFor="party-questions-select" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Questions</label>
                 <select
                   id="party-questions-select"
                   name="partyQuestionCount"
                   value={partyQCount}
                   onChange={(e) => setPartyQCount(Number(e.target.value))}
-                  className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2.5 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-[#060913] dark:text-white dark:focus:border-cyan-400"
                 >
                   {[3, 5, 7, 10].map((n) => (
                     <option key={n} value={n}>{n} Qs</option>
@@ -324,13 +324,13 @@ export function ArenaLobbyPage() {
                 </select>
               </div>
               <div>
-                <label htmlFor="party-timer-select" className="block text-xs font-medium text-slate-300 mb-1.5">Timer</label>
+                <label htmlFor="party-timer-select" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Timer</label>
                 <select
                   id="party-timer-select"
                   name="partyTimer"
                   value={partyTimer}
                   onChange={(e) => setPartyTimer(Number(e.target.value))}
-                  className="w-full rounded-lg border border-slate-700 bg-[#060913] px-3 py-2.5 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-[#060913] dark:text-white dark:focus:border-cyan-400"
                 >
                   {[12, 15, 18, 25, 30].map((s) => (
                     <option key={s} value={s}>{s}s/Q</option>
@@ -343,15 +343,15 @@ export function ArenaLobbyPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2">
             <div className="lg:col-span-5 space-y-3">
               <div>
-                <span className="block text-xs font-medium text-slate-300 mb-1.5">Host Role</span>
+                <span className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Host Role</span>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setHostPlays(false)}
                     className={`rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer ${
                       !hostPlays
-                        ? 'border-cyan-400 bg-cyan-950/50 text-cyan-200'
-                        : 'border-slate-800 bg-[#060913] text-slate-400 hover:text-white'
+                        ? 'border-cyan-500 bg-cyan-50 text-cyan-800 dark:border-cyan-400 dark:bg-cyan-950/50 dark:text-cyan-200'
+                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:text-slate-900 dark:border-slate-800 dark:bg-[#060913] dark:text-slate-400 dark:hover:text-white'
                     }`}
                   >
                     Teacher Host (Watch &amp; Control)
@@ -361,8 +361,8 @@ export function ArenaLobbyPage() {
                     onClick={() => setHostPlays(true)}
                     className={`rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer ${
                       hostPlays
-                        ? 'border-cyan-400 bg-cyan-950/50 text-cyan-200'
-                        : 'border-slate-800 bg-[#060913] text-slate-400 hover:text-white'
+                        ? 'border-cyan-500 bg-cyan-50 text-cyan-800 dark:border-cyan-400 dark:bg-cyan-950/50 dark:text-cyan-200'
+                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:text-slate-900 dark:border-slate-800 dark:bg-[#060913] dark:text-slate-400 dark:hover:text-white'
                     }`}
                   >
                     Play Along Too
@@ -372,7 +372,7 @@ export function ArenaLobbyPage() {
 
               {hostPlays && (
                 <div>
-                  <label htmlFor="host-nickname-input" className="block text-xs font-medium text-slate-300 mb-1.5">Your Funny Host Nickname</label>
+                  <label htmlFor="host-nickname-input" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Your Funny Host Nickname</label>
                   <div className="flex gap-2">
                     <input
                       id="host-nickname-input"
@@ -382,12 +382,12 @@ export function ArenaLobbyPage() {
                       onChange={(e) => setHostNickname(e.target.value)}
                       maxLength={28}
                       placeholder="Pick a funny nickname"
-                      className="flex-1 rounded-lg border border-slate-700 bg-[#060913] px-3.5 py-2.5 text-sm text-white focus:border-cyan-400 focus:outline-none"
+                      className="flex-1 rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-[#060913] dark:text-white dark:focus:border-cyan-400"
                     />
                     <button
                       type="button"
                       onClick={() => setHostNickname(pickRandomFunnyNickname())}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-cyan-300 hover:border-cyan-400 whitespace-nowrap shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-xs font-medium text-cyan-700 hover:border-cyan-500 dark:border-slate-700 dark:bg-slate-900 dark:text-cyan-300 dark:hover:border-cyan-400 whitespace-nowrap shrink-0 cursor-pointer"
                       title="Generate random funny nickname"
                     >
                       <Dice5 className="h-4 w-4" />
@@ -398,7 +398,7 @@ export function ArenaLobbyPage() {
               )}
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">Difficulty</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Difficulty</label>
                 <div className="flex gap-2">
                   {(['EASY', 'MEDIUM', 'HARD'] as const).map((lvl) => (
                     <button
@@ -407,8 +407,8 @@ export function ArenaLobbyPage() {
                       onClick={() => setPartyDifficulty(lvl)}
                       className={`flex-1 rounded-lg border py-2 text-xs font-semibold cursor-pointer ${
                         partyDifficulty === lvl
-                          ? 'border-cyan-400 bg-cyan-950/50 text-cyan-200'
-                          : 'border-slate-800 bg-[#060913] text-slate-400 hover:text-white'
+                          ? 'border-cyan-500 bg-cyan-50 text-cyan-800 dark:border-cyan-400 dark:bg-cyan-950/50 dark:text-cyan-200'
+                          : 'border-slate-200 bg-slate-50 text-slate-600 hover:text-slate-900 dark:border-slate-800 dark:bg-[#060913] dark:text-slate-400 dark:hover:text-white'
                       }`}
                     >
                       {lvl}
@@ -420,7 +420,7 @@ export function ArenaLobbyPage() {
 
             {hostPlays ? (
               <div className="lg:col-span-7">
-                <label className="block text-xs font-medium text-slate-300 mb-2">Pick Your Funny Character</label>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">Pick Your Funny Character</label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   {FUNNY_CHARACTERS.map((ch) => {
                     const selected = hostCharacterId === ch.id;
@@ -431,14 +431,14 @@ export function ArenaLobbyPage() {
                         onClick={() => setHostCharacterId(ch.id)}
                         className={`flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition-colors cursor-pointer ${
                           selected
-                            ? 'border-cyan-400 bg-blue-600/20 text-white'
-                            : 'border-slate-800 bg-[#060913] text-slate-300 hover:border-slate-600'
+                            ? 'border-cyan-500 bg-blue-50 text-slate-900 dark:border-cyan-400 dark:bg-blue-600/20 dark:text-white'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 dark:border-slate-800 dark:bg-[#060913] dark:text-slate-300 dark:hover:border-slate-600'
                         }`}
                       >
                         <CharacterAvatar characterId={ch.id} size={36} />
                         <div className="min-w-0">
                           <p className="text-xs font-semibold truncate">{ch.name}</p>
-                          <p className="text-[10px] text-slate-400 truncate">{ch.tagline}</p>
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{ch.tagline}</p>
                         </div>
                       </button>
                     );
@@ -446,16 +446,16 @@ export function ArenaLobbyPage() {
                 </div>
               </div>
             ) : (
-              <div className="lg:col-span-7 rounded-xl border border-slate-800 bg-[#060913] p-5 flex flex-col justify-center space-y-2">
-                <p className="text-sm font-semibold text-white">Teacher Host &amp; Announcer Mode</p>
-                <p className="text-xs text-slate-400 leading-relaxed">
+              <div className="lg:col-span-7 rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#060913] p-5 flex flex-col justify-center space-y-2">
+                <p className="text-sm font-semibold text-slate-900 dark:text-white">Teacher Host &amp; Announcer Mode</p>
+                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                   Students join your WhatsApp invite link, pick funny nicknames &amp; characters, and compete on the live scoreboard while your screen announces entrances, departures, and the final winner aloud.
                 </p>
               </div>
             )}
           </div>
 
-          <div className="flex justify-end gap-3 pt-2 border-t border-slate-800">
+          <div className="flex justify-end gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
             <button
               type="submit"
               disabled={creatingParty}
@@ -469,22 +469,22 @@ export function ArenaLobbyPage() {
       )}
 
       {/* Rules & Host Shortcut */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 rounded-xl border border-slate-800 bg-[#080C18] p-5 text-xs text-slate-300">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 rounded-xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#080C18] p-5 text-xs text-slate-600 dark:text-slate-300">
         <div>
-          <strong className="text-white block mb-1">Link Join &amp; Funny Avatars</strong>
+          <strong className="text-slate-900 dark:text-white block mb-1">Link Join &amp; Funny Avatars</strong>
           No signup friction: open any invite link, pick a hilarious name and character avatar, and enter immediately.
         </div>
         <div>
-          <strong className="text-white block mb-1">Live Voice Announcements</strong>
+          <strong className="text-slate-900 dark:text-white block mb-1">Live Voice Announcements</strong>
           Hear everyone's name announced when they join or leave the quiz—and hear the final winner crowned aloud.
         </div>
         <div className="flex flex-col justify-between items-start md:items-end">
-          <span className="text-slate-400 mb-2">
+          <span className="text-slate-500 dark:text-slate-400 mb-2">
             {isAdmin ? 'Admin Controls Active' : 'Quiz hosts & admins can launch matches'}
           </span>
           <Link
             to="/admin"
-            className="inline-flex items-center gap-1.5 font-semibold text-cyan-400 hover:text-cyan-300"
+            className="inline-flex items-center gap-1.5 font-semibold text-cyan-700 hover:text-cyan-800 dark:text-cyan-400 dark:hover:text-cyan-300"
           >
             <Shield className="h-3.5 w-3.5" />
             <span>{isAdmin ? 'Manage Platform Competitions →' : 'Open Admin Console →'}</span>
@@ -495,11 +495,11 @@ export function ArenaLobbyPage() {
       {/* Competition List */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="font-display text-xl font-bold text-white">Active &amp; Upcoming Rooms</h2>
+          <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">Active &amp; Upcoming Rooms</h2>
           <button
             type="button"
             onClick={() => loadCompetitions(false)}
-            className="text-xs font-medium text-cyan-400 hover:text-cyan-300 cursor-pointer"
+            className="text-xs font-medium text-cyan-700 hover:text-cyan-800 dark:text-cyan-400 dark:hover:text-cyan-300 cursor-pointer"
           >
             Refresh Lobby
           </button>
@@ -508,16 +508,16 @@ export function ArenaLobbyPage() {
         {loading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {[1, 2, 3].map((i) => (
-              <div key={i} className="h-48 animate-pulse rounded-xl border border-slate-800 bg-[#0B1120]" />
+              <div key={i} className="h-48 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0B1120]" />
             ))}
           </div>
         ) : competitions.length === 0 ? (
-          <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-8 text-center space-y-3">
-            <p className="text-sm text-slate-300">No competition rooms loaded yet.</p>
+          <div className="rounded-xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-8 text-center space-y-3">
+            <p className="text-sm text-slate-600 dark:text-slate-300">No competition rooms loaded yet.</p>
             <button
               type="button"
               onClick={() => loadCompetitions(false)}
-              className="rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold text-cyan-300 hover:border-cyan-400 cursor-pointer"
+              className="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 text-xs font-semibold text-cyan-700 hover:border-cyan-500 dark:border-slate-700 dark:bg-slate-900 dark:text-cyan-300 dark:hover:border-cyan-400 cursor-pointer"
             >
               Retry Loading Rooms
             </button>
@@ -527,32 +527,32 @@ export function ArenaLobbyPage() {
             {(Array.isArray(competitions) ? competitions : []).map((comp) => (
               <div
                 key={comp.id}
-                className="rounded-xl border border-slate-800 bg-[#0B1120] p-6 flex flex-col justify-between"
+                className="rounded-xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-6 flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-center justify-between text-xs mb-3">
-                    <span className="font-mono text-cyan-400">{comp.roomCode}</span>
+                    <span className="font-mono text-cyan-700 dark:text-cyan-400">{comp.roomCode}</span>
                     <span
                       className={`font-semibold ${
                         comp.status === 'LIVE'
-                          ? 'text-emerald-400'
+                          ? 'text-emerald-700 dark:text-emerald-400'
                           : comp.status === 'UPCOMING'
-                            ? 'text-blue-400'
-                            : 'text-slate-400'
+                            ? 'text-blue-700 dark:text-blue-400'
+                            : 'text-slate-500 dark:text-slate-400'
                       }`}
                     >
                       {comp.status}
                     </span>
                   </div>
 
-                  <h3 className="font-display text-lg font-bold text-white">{comp.title}</h3>
-                  <p className="mt-1 text-xs text-slate-400">
+                  <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">{comp.title}</h3>
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
                     {comp.topicCategory} · {comp.difficulty} · {comp.totalQuestions} Questions · {comp.questionTimerSeconds}s/Q
                   </p>
                 </div>
 
-                <div className="mt-6 pt-4 border-t border-slate-800/80 flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs text-slate-400 font-mono tabular-nums">
+                <div className="mt-6 pt-4 border-t border-slate-200 dark:border-slate-800/80 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                     <Users className="h-3.5 w-3.5" />
                     {comp.participantCount}/{comp.maxParticipants}
                   </span>
@@ -562,7 +562,7 @@ export function ArenaLobbyPage() {
                       <button
                         type="button"
                         onClick={() => handleCopyInviteLink(comp)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-2 text-xs font-medium text-slate-300 hover:border-cyan-400 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-medium text-slate-700 hover:border-cyan-500 hover:text-slate-900 dark:border-slate-700 dark:text-slate-300 dark:hover:border-cyan-400 dark:hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
                         title="Copy WhatsApp invite link for students"
                       >
                         <Copy className="h-3.5 w-3.5" />
@@ -583,11 +583,11 @@ export function ArenaLobbyPage() {
                             <span>{reattemptingId === comp.id ? 'Creating...' : 'New Quiz Link'}</span>
                           </button>
                         ) : (
-                          <span className="text-xs font-medium text-rose-300">Quiz Ended</span>
+                          <span className="text-xs font-medium text-rose-600 dark:text-rose-300">Quiz Ended</span>
                         )}
                         <Link
                           to={`/arena/${comp.id}`}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-2 text-xs font-semibold text-slate-200 hover:border-slate-500 whitespace-nowrap shrink-0"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-semibold text-slate-700 hover:border-slate-400 dark:border-slate-700 dark:text-slate-200 dark:hover:border-slate-500 whitespace-nowrap shrink-0"
                         >
                           <span>Results</span>
                           <ArrowRight className="h-3.5 w-3.5" />

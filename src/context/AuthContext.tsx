@@ -269,10 +269,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             key={t.id}
             className={`pointer-events-auto flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm font-medium shadow-lg backdrop-blur-md ${
               t.type === 'success'
-                ? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-100'
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-950/90 dark:text-emerald-100'
                 : t.type === 'error'
-                  ? 'border-rose-500/40 bg-rose-950/90 text-rose-100'
-                  : 'border-slate-700 bg-slate-900/95 text-slate-100'
+                  ? 'border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-500/40 dark:bg-rose-950/90 dark:text-rose-100'
+                  : 'border-slate-200 bg-white/95 text-slate-900 dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-100'
             }`}
           >
             <span>{t.text}</span>

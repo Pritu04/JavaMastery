@@ -452,11 +452,11 @@ export function LearnHubPage() {
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
       {/* Header */}
       <div className="mb-7">
-        <p className="text-xs font-medium text-cyan-400 mb-2">
+        <p className="text-xs font-medium text-cyan-700 dark:text-cyan-400 mb-2">
           Interactive Learning Academy · {ALL_TOPICS.length} Chapters · {PROGRAMMING_ASSIGNMENTS.length} Assignments ·{' '}
           {LOGIC_PROGRAMS.length + PATTERN_PROGRAMS.length} Coding Programs
         </p>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight">
+        <h1 className="font-display text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white tracking-tight">
           {activeTab === 'flow'
             ? 'Course Flowchart: Start to Placement'
             : activeTab === 'internship'
@@ -471,7 +471,7 @@ export function LearnHubPage() {
             ? activeCourseInfo.title
             : 'Syllabus, Easy Notes & Live Java Runner'}
         </h1>
-        <p className="mt-2 text-sm sm:text-base text-slate-300 max-w-3xl">
+        <p className="mt-2 text-sm sm:text-base text-slate-600 dark:text-slate-300 max-w-3xl">
           {activeTab === 'flow'
             ? 'Interactive ANSI Flowchart mapping every step from Core Java Start through SQL, Spring Boot, React, Projects, the Quiz Gate, and Placement PDFs.'
             : activeTab === 'internship'
@@ -489,14 +489,14 @@ export function LearnHubPage() {
       </div>
 
       {/* Primary Workspace Switcher */}
-      <div className="flex flex-wrap items-center gap-2 mb-6 pb-4 border-b border-slate-800">
+      <div className="flex flex-wrap items-center gap-2 mb-6 pb-4 border-b border-slate-200 dark:border-slate-800">
         <button
           type="button"
           onClick={() => switchTab('syllabus')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'syllabus'
-              ? 'bg-sky-400 text-slate-950'
-              : 'border border-slate-800 bg-[#0F1624] text-slate-200 hover:border-slate-600'
+              ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
+              : 'border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:text-slate-900 shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0F1624] dark:text-slate-200 dark:hover:border-slate-600'
           }`}
         >
           <BookOpen className="h-4 w-4" />
@@ -508,8 +508,8 @@ export function LearnHubPage() {
           onClick={() => switchTab('flow')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'flow'
-              ? 'bg-sky-400 text-slate-950'
-              : 'border border-slate-800 bg-[#0F1624] text-slate-200 hover:border-slate-600'
+              ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
+              : 'border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:text-slate-900 shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0F1624] dark:text-slate-200 dark:hover:border-slate-600'
           }`}
         >
           <Workflow className="h-4 w-4" />
@@ -521,8 +521,8 @@ export function LearnHubPage() {
           onClick={() => switchTab('internship')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'internship'
-              ? 'bg-sky-400 text-slate-950'
-              : 'border border-slate-800 bg-[#0F1624] text-slate-200 hover:border-slate-600'
+              ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
+              : 'border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:text-slate-900 shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0F1624] dark:text-slate-200 dark:hover:border-slate-600'
           }`}
         >
           <Layers className="h-4 w-4" />
@@ -534,8 +534,8 @@ export function LearnHubPage() {
           onClick={() => switchTab('assignments')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'assignments'
-              ? 'bg-sky-400 text-slate-950'
-              : 'border border-slate-800 bg-[#0F1624] text-slate-200 hover:border-slate-600'
+              ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
+              : 'border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:text-slate-900 shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0F1624] dark:text-slate-200 dark:hover:border-slate-600'
           }`}
         >
           <ListChecks className="h-4 w-4" />
@@ -547,8 +547,8 @@ export function LearnHubPage() {
           onClick={() => switchTab('programs')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'programs'
-              ? 'bg-sky-400 text-slate-950'
-              : 'border border-slate-800 bg-[#0F1624] text-slate-200 hover:border-slate-600'
+              ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
+              : 'border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:text-slate-900 shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0F1624] dark:text-slate-200 dark:hover:border-slate-600'
           }`}
         >
           <FileCode2 className="h-4 w-4" />
@@ -560,8 +560,8 @@ export function LearnHubPage() {
           onClick={() => switchTab('patterns')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'patterns'
-              ? 'bg-sky-400 text-slate-950'
-              : 'border border-slate-800 bg-[#0F1624] text-slate-200 hover:border-slate-600'
+              ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
+              : 'border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:text-slate-900 shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0F1624] dark:text-slate-200 dark:hover:border-slate-600'
           }`}
         >
           <Grid3X3 className="h-4 w-4" />
@@ -571,12 +571,12 @@ export function LearnHubPage() {
 
       {/* Free Preview Status Strip */}
       {!proAccess && (
-        <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-sky-400/30 bg-[#0F1624] px-4 py-3">
-          <div className="flex items-start sm:items-center gap-2.5 text-xs text-slate-200">
-            <Crown className="h-4 w-4 text-sky-400 shrink-0 mt-0.5 sm:mt-0" />
+        <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-sky-300 bg-sky-50 dark:border-sky-400/30 dark:bg-[#0F1624] px-4 py-3">
+          <div className="flex items-start sm:items-center gap-2.5 text-xs text-slate-700 dark:text-slate-200">
+            <Crown className="h-4 w-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5 sm:mt-0" />
             <span>
-              <strong className="text-sky-300">Free Preview Mode:</strong> Explore Core Java Ch. 1–3 &amp; Track Ch. 1 free (
-              <span className="font-mono text-sky-300 tabular-nums">
+              <strong className="text-sky-800 dark:text-sky-300">Free Preview Mode:</strong> Explore Core Java Ch. 1–3 &amp; Track Ch. 1 free (
+              <span className="font-mono text-sky-800 dark:text-sky-300 tabular-nums">
                 {remainingFreeLessons} of {FREE_LESSON_LIMIT}
               </span>{' '}
               free chapters remaining).
@@ -590,7 +590,7 @@ export function LearnHubPage() {
                 targetUrl: `${location.pathname}${location.search}`,
               })
             }
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-400 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 dark:bg-sky-400 dark:text-slate-950 dark:hover:bg-sky-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <span>Continue with Pro</span>
             <ArrowRight className="h-3.5 w-3.5" />
@@ -605,14 +605,14 @@ export function LearnHubPage() {
       {activeTab === 'syllabus' && (
         <>
           {/* Live Program Runner & IntelliJ IDEA Practice Window */}
-          <div ref={runnerSectionRef} className="mb-8 rounded-2xl border border-slate-800 bg-[#0B1120] p-4 sm:p-5 space-y-4">
+          <div ref={runnerSectionRef} className="mb-8 rounded-2xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-4 sm:p-5 space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
-                <h2 className="font-display text-lg font-bold text-white">
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
                   Java Program Runner &amp; IntelliJ IDEA Window
                 </h2>
-                <p className="text-xs text-slate-400">
-                  Write or edit Java code right here and click Run Program—or click <span className="text-cyan-300">Run Code</span> on any chapter below, or open in IntelliJ IDEA.
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Write or edit Java code right here and click Run Program—or click <span className="text-cyan-700 dark:text-cyan-300 font-medium">Run Code</span> on any chapter below, or open in IntelliJ IDEA.
                 </p>
               </div>
 
@@ -625,7 +625,7 @@ export function LearnHubPage() {
                     className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       activePresetId === preset.id
                         ? 'bg-blue-600 text-white'
-                        : 'border border-slate-700 bg-[#07090E] text-slate-300 hover:border-slate-500'
+                        : 'border border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-[#07090E] dark:text-slate-300 dark:hover:border-slate-500'
                     }`}
                   >
                     {preset.label}
@@ -635,7 +635,7 @@ export function LearnHubPage() {
                 <button
                   type="button"
                   onClick={() => setShowSyllabusRunner((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-700 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {showSyllabusRunner ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                   <span>{showSyllabusRunner ? 'Minimize' : 'Open Runner'}</span>
@@ -664,7 +664,7 @@ export function LearnHubPage() {
               className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeCourse === 'all'
                   ? 'bg-blue-600 text-white'
-                  : 'border border-slate-800 bg-[#0B1120] text-slate-300 hover:border-slate-600'
+                  : 'border border-slate-200 bg-white text-slate-700 hover:border-slate-300 shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] dark:text-slate-300 dark:hover:border-slate-600'
               }`}
             >
               All Tracks ({ALL_TOPICS.length})
@@ -677,7 +677,7 @@ export function LearnHubPage() {
                 className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeCourse === c.slug
                     ? 'bg-blue-600 text-white'
-                    : 'border border-slate-800 bg-[#0B1120] text-slate-300 hover:border-slate-600'
+                    : 'border border-slate-200 bg-white text-slate-700 hover:border-slate-300 shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] dark:text-slate-300 dark:hover:border-slate-600'
                 }`}
               >
                 {c.title} ({c.totalTopics})
@@ -698,7 +698,7 @@ export function LearnHubPage() {
                   value={query}
                   onChange={(e) => updateLearnQuery({ q: e.target.value })}
                   placeholder="Search syllabus chapters, loops, Spring Boot, Joins, Hooks..."
-                  className="w-full rounded-lg border border-slate-800 bg-[#0B1120] pl-10 pr-10 py-2.5 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 bg-white pl-10 pr-10 py-2.5 text-sm text-slate-900 placeholder-slate-400 shadow-xs focus:border-cyan-500 focus:outline-none dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] dark:text-white dark:placeholder-slate-500 dark:focus:border-cyan-400"
                 />
                 {query.length > 0 && (
                   <button
@@ -708,7 +708,7 @@ export function LearnHubPage() {
                       updateLearnQuery({ q: '' });
                       clearSavedLearnSearch();
                     }}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-white cursor-pointer"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -716,14 +716,16 @@ export function LearnHubPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#0B1120] p-1 overflow-x-auto">
+                <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-1 overflow-x-auto">
                   {(['ALL', 'BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as const).map((level) => (
                     <button
                       key={level}
                       type="button"
                       onClick={() => updateLearnQuery({ level })}
                       className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        difficulty === level ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+                        difficulty === level
+                          ? 'bg-slate-900 text-white dark:bg-slate-800 dark:text-white'
+                          : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                       }`}
                     >
                       {level === 'ALL' ? 'All Levels' : level.charAt(0) + level.slice(1).toLowerCase()}
@@ -731,12 +733,14 @@ export function LearnHubPage() {
                   ))}
                 </div>
 
-                <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#0B1120] p-1">
+                <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-1">
                   <button
                     type="button"
                     onClick={() => updateLearnQuery({ view: 'modules' })}
                     className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      syllabusView === 'modules' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+                      syllabusView === 'modules'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                     }`}
                   >
                     <Layers className="h-3.5 w-3.5" />
@@ -746,7 +750,9 @@ export function LearnHubPage() {
                     type="button"
                     onClick={() => updateLearnQuery({ view: 'grid' })}
                     className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      syllabusView === 'grid' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+                      syllabusView === 'grid'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                     }`}
                   >
                     <Code2 className="h-3.5 w-3.5" />
@@ -757,15 +763,15 @@ export function LearnHubPage() {
             </div>
 
             {savedSearchCandidate && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-500/25 bg-cyan-950/20 px-3.5 py-2 text-xs">
-                <span className="text-slate-300">
-                  Previous search saved: <strong className="text-cyan-300">"{savedSearchCandidate.query}"</strong>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-300 bg-cyan-50 dark:border-cyan-500/25 dark:bg-cyan-950/20 px-3.5 py-2 text-xs">
+                <span className="text-slate-700 dark:text-slate-300">
+                  Previous search saved: <strong className="text-cyan-800 dark:text-cyan-300">"{savedSearchCandidate.query}"</strong>
                 </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => navigate(savedSearchCandidate.url)}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-cyan-500/20 border border-cyan-400/40 px-2.5 py-1 font-semibold text-cyan-200 hover:bg-cyan-500/30 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-cyan-100 border border-cyan-300 px-2.5 py-1 font-semibold text-cyan-800 hover:bg-cyan-200 dark:bg-cyan-500/20 dark:border-cyan-400/40 dark:text-cyan-200 dark:hover:bg-cyan-500/30 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <RotateCcw className="h-3 w-3" />
                     <span>Restore Previous Search</span>
@@ -776,7 +782,7 @@ export function LearnHubPage() {
                       setDismissedRestore(true);
                       clearSavedLearnSearch();
                     }}
-                    className="text-slate-400 hover:text-white px-1.5 py-1 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white px-1.5 py-1 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Dismiss
                   </button>
@@ -787,15 +793,15 @@ export function LearnHubPage() {
 
           {/* Syllabus Empty State */}
           {filteredTopics.length === 0 ? (
-            <div className="rounded-2xl border border-slate-800 bg-[#0B1120] p-10 text-center">
-              <p className="text-base font-medium text-white">No chapters match your current filters.</p>
+            <div className="rounded-2xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-10 text-center">
+              <p className="text-base font-medium text-slate-900 dark:text-white">No chapters match your current filters.</p>
               <button
                 type="button"
                 onClick={() => {
                   updateLearnQuery({ q: '', level: 'ALL' });
                   clearSavedLearnSearch();
                 }}
-                className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+                className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 cursor-pointer"
               >
                 Reset Filters
               </button>
@@ -805,19 +811,19 @@ export function LearnHubPage() {
               {groupedModules.map((group) => (
                 <section
                   key={group.key}
-                  className="rounded-2xl border border-slate-800/90 bg-[#0B1120] overflow-hidden"
+                  className="rounded-2xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800/90 dark:bg-[#0B1120] overflow-hidden"
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/80 bg-[#0D1426] px-5 py-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 dark:border-slate-800/80 dark:bg-[#0D1426] px-5 py-4">
                     <div>
-                      <p className="text-xs font-semibold text-cyan-400">{group.courseTitle}</p>
-                      <h2 className="font-display text-lg font-bold text-white">{group.moduleTitle}</h2>
+                      <p className="text-xs font-semibold text-cyan-700 dark:text-cyan-400">{group.courseTitle}</p>
+                      <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">{group.moduleTitle}</h2>
                     </div>
-                    <span className="text-xs font-mono text-slate-400 tabular-nums">
+                    <span className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
                       {group.topics.length} {group.topics.length === 1 ? 'Chapter' : 'Chapters'}
                     </span>
                   </div>
 
-                  <div className="divide-y divide-slate-800/70">
+                  <div className="divide-y divide-slate-200 dark:divide-slate-800/70">
                     {group.topics.map((topic) => {
                       const done = completedSet.has(topic.id);
                       const access = canAccessTopic(topic, user);
@@ -825,7 +831,7 @@ export function LearnHubPage() {
                       return (
                         <div
                           key={topic.id}
-                          className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 px-5 py-4 hover:bg-white/[0.02] transition-colors"
+                          className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 px-5 py-4 hover:bg-slate-50 dark:hover:bg-white/[0.02] transition-colors"
                         >
                           <Link
                             to={`/learn/${topic.courseSlug}/${topic.slug}`}
@@ -837,8 +843,8 @@ export function LearnHubPage() {
                             }}
                             className="group min-w-0 flex-1 space-y-1"
                           >
-                            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                              <span className="font-mono text-cyan-300 tabular-nums">
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                              <span className="font-mono text-cyan-700 dark:text-cyan-300 tabular-nums">
                                 Ch. {String(topic.chapterNumber).padStart(2, '0')}
                               </span>
                               <span aria-hidden="true">·</span>
@@ -846,14 +852,14 @@ export function LearnHubPage() {
                               <span aria-hidden="true">·</span>
                               <span className="tabular-nums">{topic.estimatedMinutes} min</span>
                               <span aria-hidden="true">·</span>
-                              <span className="font-mono text-emerald-400 tabular-nums">+{topic.xpReward} XP</span>
+                              <span className="font-mono text-emerald-700 dark:text-emerald-400 tabular-nums">+{topic.xpReward} XP</span>
                               {!proAccess && (
                                 <>
                                   <span aria-hidden="true">·</span>
                                   {access.allowed ? (
-                                    <span className="font-medium text-lime-300">Free Preview</span>
+                                    <span className="font-medium text-lime-700 dark:text-lime-300">Free Preview</span>
                                   ) : (
-                                    <span className="inline-flex items-center gap-1 font-medium text-amber-300">
+                                    <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-300">
                                       <Lock className="h-3 w-3" />
                                       {freeChapter ? 'Free Limit Reached · Pro' : 'Pro'}
                                     </span>
@@ -863,21 +869,21 @@ export function LearnHubPage() {
                               {done && (
                                 <>
                                   <span aria-hidden="true">·</span>
-                                  <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
+                                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
                                     <CheckCircle2 className="h-3.5 w-3.5" />
                                     Completed
                                   </span>
                                 </>
                               )}
                             </div>
-                            <h3 className="font-display text-base font-semibold text-white group-hover:text-cyan-300 transition-colors">
+                            <h3 className="font-display text-base font-semibold text-slate-900 group-hover:text-cyan-700 dark:text-white dark:group-hover:text-cyan-300 transition-colors">
                               {topic.title}
                             </h3>
-                            <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                            <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
                               {topic.introduction}
                             </p>
-                            <p className="text-xs text-slate-400 leading-relaxed">
-                              <span className="text-cyan-400 font-medium">Key Idea: </span>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                              <span className="text-cyan-700 dark:text-cyan-400 font-medium">Key Idea: </span>
                               {topic.beginnerExplanation}
                             </p>
                           </Link>
@@ -886,7 +892,7 @@ export function LearnHubPage() {
                             <button
                               type="button"
                               onClick={() => loadTopicIntoRunner(topic, false)}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-lime-400/40 bg-lime-400/10 px-3 py-1.5 text-xs font-semibold text-lime-300 hover:bg-lime-400/20 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-lime-400 bg-lime-50 px-3 py-1.5 text-xs font-semibold text-lime-800 hover:bg-lime-100 dark:border-lime-400/40 dark:bg-lime-400/10 dark:text-lime-300 dark:hover:bg-lime-400/20 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                             >
                               {access.allowed ? (
                                 <Play className="h-3 w-3 fill-current" />
@@ -899,7 +905,7 @@ export function LearnHubPage() {
                             <button
                               type="button"
                               onClick={() => loadTopicIntoRunner(topic, true)}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#07090E] px-3 py-1.5 text-xs font-medium text-cyan-300 hover:border-cyan-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-cyan-700 hover:border-cyan-500 dark:border-slate-700 dark:bg-[#07090E] dark:text-cyan-300 dark:hover:border-cyan-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                             >
                               <Laptop className="h-3.5 w-3.5" />
                               <span>IntelliJ</span>
@@ -915,8 +921,8 @@ export function LearnHubPage() {
                               }}
                               className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 ${
                                 access.allowed
-                                  ? 'border-slate-800 bg-[#080C18] text-slate-200 hover:border-blue-500/50 hover:text-white'
-                                  : 'border-amber-400/30 bg-amber-500/10 text-amber-200 hover:border-amber-400'
+                                  ? 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-500 hover:text-slate-900 dark:border-slate-800 dark:bg-[#080C18] dark:text-slate-200 dark:hover:border-blue-500/50 dark:hover:text-white'
+                                  : 'border-amber-300 bg-amber-50 text-amber-800 hover:border-amber-400 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-200 dark:hover:border-amber-400'
                               }`}
                             >
                               {access.allowed ? (
@@ -947,7 +953,7 @@ export function LearnHubPage() {
                 return (
                   <div
                     key={topic.id}
-                    className="rounded-xl border border-slate-800/90 bg-[#0B1120] p-5 hover:border-blue-500/50 transition-colors flex flex-col justify-between"
+                    className="rounded-xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800/90 dark:bg-[#0B1120] p-5 hover:border-blue-500/50 transition-colors flex flex-col justify-between"
                   >
                     <Link
                       to={`/learn/${topic.courseSlug}/${topic.slug}`}
@@ -959,36 +965,36 @@ export function LearnHubPage() {
                       }}
                       className="group block"
                     >
-                      <div className="flex items-center justify-between gap-2 text-xs text-slate-400 mb-2">
+                      <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 mb-2">
                         <span className="truncate">
                           Ch. {topic.chapterNumber} · {topic.moduleTitle}
                         </span>
                         {done ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-400 font-medium shrink-0">
+                          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium shrink-0">
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             Done
                           </span>
                         ) : !proAccess && !access.allowed ? (
-                          <span className="inline-flex items-center gap-1 text-amber-300 font-medium shrink-0">
+                          <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 font-medium shrink-0">
                             <Lock className="h-3 w-3" />
                             Pro
                           </span>
                         ) : !proAccess ? (
-                          <span className="text-lime-300 font-medium shrink-0">Free</span>
+                          <span className="text-lime-700 dark:text-lime-300 font-medium shrink-0">Free</span>
                         ) : null}
                       </div>
-                      <h2 className="font-display text-lg font-semibold text-white group-hover:text-cyan-300 transition-colors">
+                      <h2 className="font-display text-lg font-semibold text-slate-900 group-hover:text-cyan-700 dark:text-white dark:group-hover:text-cyan-300 transition-colors">
                         {topic.title}
                       </h2>
-                      <p className="mt-2 text-xs sm:text-sm text-slate-200 leading-relaxed">
+                      <p className="mt-2 text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
                         {topic.introduction}
                       </p>
-                      <p className="mt-1.5 text-xs text-slate-400 line-clamp-2 leading-relaxed">
+                      <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
                         {topic.beginnerExplanation}
                       </p>
                     </Link>
 
-                    <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2 text-xs text-slate-400">
+                    <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800/80 flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                       <span className="tabular-nums truncate">
                         {topic.difficulty} · +{topic.xpReward} XP
                       </span>
@@ -996,7 +1002,7 @@ export function LearnHubPage() {
                         <button
                           type="button"
                           onClick={() => loadTopicIntoRunner(topic, false)}
-                          className="inline-flex items-center gap-1 text-lime-300 hover:text-lime-200 font-semibold cursor-pointer"
+                          className="inline-flex items-center gap-1 text-lime-700 hover:text-lime-600 dark:text-lime-300 dark:hover:text-lime-200 font-semibold cursor-pointer"
                         >
                           {access.allowed ? (
                             <Play className="h-3 w-3 fill-current" />
@@ -1015,8 +1021,8 @@ export function LearnHubPage() {
                           }}
                           className={`inline-flex items-center gap-1 font-semibold ${
                             access.allowed
-                              ? 'text-cyan-400 hover:text-cyan-300'
-                              : 'text-amber-300 hover:text-amber-200'
+                              ? 'text-cyan-700 hover:text-cyan-600 dark:text-cyan-400 dark:hover:text-cyan-300'
+                              : 'text-amber-700 hover:text-amber-600 dark:text-amber-300 dark:hover:text-amber-200'
                           }`}
                         >
                           <span>{access.allowed ? 'Detailed Notes' : 'Unlock Pro'}</span>
@@ -1035,7 +1041,7 @@ export function LearnHubPage() {
       {/* TAB 2: PROGRAMMING ASSIGNMENTS */}
       {activeTab === 'assignments' && (
         <div className="space-y-6">
-          <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-4 space-y-3">
+          <div className="rounded-xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-4 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -1044,7 +1050,7 @@ export function LearnHubPage() {
                   className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     assignmentCourse === 'all'
                       ? 'bg-blue-600 text-white'
-                      : 'border border-slate-800 bg-[#07090E] text-slate-300 hover:border-slate-600'
+                      : 'border border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 dark:border-slate-800 dark:bg-[#07090E] dark:text-slate-300 dark:hover:border-slate-600'
                   }`}
                 >
                   All Courses ({PROGRAMMING_ASSIGNMENTS.length})
@@ -1059,7 +1065,7 @@ export function LearnHubPage() {
                       className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         assignmentCourse === c.slug
                           ? 'bg-blue-600 text-white'
-                          : 'border border-slate-800 bg-[#07090E] text-slate-300 hover:border-slate-600'
+                          : 'border border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 dark:border-slate-800 dark:bg-[#07090E] dark:text-slate-300 dark:hover:border-slate-600'
                       }`}
                     >
                       {c.title} ({count})
@@ -1068,12 +1074,12 @@ export function LearnHubPage() {
                 })}
               </div>
 
-              <div className="text-xs font-mono text-emerald-400 tabular-nums shrink-0">
+              <div className="text-xs font-mono text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
                 Completed: {completedAssignmentSet.size} / {PROGRAMMING_ASSIGNMENTS.length} Assignments
               </div>
             </div>
 
-            <div className="flex flex-col md:flex-row gap-3 pt-2 border-t border-slate-800/80">
+            <div className="flex flex-col md:flex-row gap-3 pt-2 border-t border-slate-200 dark:border-slate-800/80">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                 <input
@@ -1082,28 +1088,30 @@ export function LearnHubPage() {
                   value={assignmentQuery}
                   onChange={(e) => setAssignmentQuery(e.target.value)}
                   placeholder="Search assignments (Two-Sum, Matrix, OOP, SQL, Spring, React)..."
-                  className="w-full rounded-lg border border-slate-800 bg-[#07090E] pl-9 pr-9 py-2 text-xs sm:text-sm text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 bg-slate-50 pl-9 pr-9 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:border-sky-500 focus:outline-none dark:border-slate-800 dark:bg-[#07090E] dark:text-white dark:placeholder-slate-500 dark:focus:border-sky-400"
                 />
                 {assignmentQuery.length > 0 && (
                   <button
                     type="button"
                     aria-label="Clear assignment search"
                     onClick={() => setAssignmentQuery('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-white cursor-pointer"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
                 )}
               </div>
 
-              <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#07090E] p-1 shrink-0 overflow-x-auto">
+              <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#07090E] p-1 shrink-0 overflow-x-auto">
                 {(['ALL', 'EASY', 'MEDIUM', 'HARD'] as const).map((lvl) => (
                   <button
                     key={lvl}
                     type="button"
                     onClick={() => setAssignmentDifficulty(lvl)}
                     className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      assignmentDifficulty === lvl ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+                      assignmentDifficulty === lvl
+                        ? 'bg-slate-900 text-white dark:bg-slate-800 dark:text-white'
+                        : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                     }`}
                   >
                     {lvl === 'ALL' ? 'All Difficulty' : lvl.charAt(0) + lvl.slice(1).toLowerCase()}
@@ -1114,8 +1122,8 @@ export function LearnHubPage() {
           </div>
 
           {filteredAssignments.length === 0 ? (
-            <div className="rounded-2xl border border-slate-800 bg-[#0B1120] p-8 text-center">
-              <p className="text-sm font-medium text-white">No assignments match your current filter.</p>
+            <div className="rounded-2xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-8 text-center">
+              <p className="text-sm font-medium text-slate-900 dark:text-white">No assignments match your current filter.</p>
               <button
                 type="button"
                 onClick={() => {
@@ -1123,7 +1131,7 @@ export function LearnHubPage() {
                   setAssignmentDifficulty('ALL');
                   setAssignmentQuery('');
                 }}
-                className="mt-3 rounded-lg bg-sky-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-300 cursor-pointer"
+                className="mt-3 rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500 dark:bg-sky-400 dark:text-slate-950 dark:hover:bg-sky-300 cursor-pointer"
               >
                 Reset Assignment Filters
               </button>
@@ -1131,7 +1139,7 @@ export function LearnHubPage() {
           ) : null}
 
           {filteredAssignments.length > 0 && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-800/80 bg-[#0B1120] px-4 py-3 text-xs text-slate-300">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800/80 dark:bg-[#0B1120] px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
               <span className="font-mono tabular-nums">
                 Showing {(safeAssignmentPage - 1) * ASSIGNMENTS_PER_PAGE + 1}–
                 {Math.min(safeAssignmentPage * ASSIGNMENTS_PER_PAGE, filteredAssignments.length)} of{' '}
@@ -1143,7 +1151,7 @@ export function LearnHubPage() {
                     type="button"
                     disabled={safeAssignmentPage <= 1}
                     onClick={() => setAssignmentPage((p) => Math.max(1, p - 1))}
-                    className="rounded-md border border-slate-800 bg-[#07090E] px-2.5 py-1 text-xs font-semibold text-slate-300 hover:border-slate-600 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-slate-300 dark:border-slate-800 dark:bg-[#07090E] dark:text-slate-300 dark:hover:border-slate-600 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Prev
                   </button>
@@ -1154,8 +1162,8 @@ export function LearnHubPage() {
                       onClick={() => setAssignmentPage(pageNum)}
                       className={`rounded-md px-2.5 py-1 text-xs font-mono font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
                         pageNum === safeAssignmentPage
-                          ? 'bg-sky-400 text-slate-950'
-                          : 'border border-slate-800 bg-[#07090E] text-slate-300 hover:border-slate-600'
+                          ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
+                          : 'border border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 dark:border-slate-800 dark:bg-[#07090E] dark:text-slate-300 dark:hover:border-slate-600'
                       }`}
                     >
                       {pageNum}
@@ -1165,7 +1173,7 @@ export function LearnHubPage() {
                     type="button"
                     disabled={safeAssignmentPage >= totalAssignmentPages}
                     onClick={() => setAssignmentPage((p) => Math.min(totalAssignmentPages, p + 1))}
-                    className="rounded-md border border-slate-800 bg-[#07090E] px-2.5 py-1 text-xs font-semibold text-slate-300 hover:border-slate-600 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-slate-300 dark:border-slate-800 dark:bg-[#07090E] dark:text-slate-300 dark:hover:border-slate-600 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Next
                   </button>
@@ -1188,16 +1196,16 @@ export function LearnHubPage() {
               return (
                 <article
                   key={assignment.id}
-                  className="rounded-2xl border border-slate-800 bg-[#0B1120] p-5 sm:p-6 space-y-5"
+                  className="rounded-2xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-5 sm:p-6 space-y-5"
                 >
                   <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                     <div>
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 mb-2">
-                        <span className="font-mono text-slate-300 tabular-nums">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mb-2">
+                        <span className="font-mono text-slate-700 dark:text-slate-300 tabular-nums">
                           #{String(assignmentNum).padStart(2, '0')}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span className="text-cyan-400 font-semibold">{courseLabel}</span>
+                        <span className="text-cyan-700 dark:text-cyan-400 font-semibold">{courseLabel}</span>
                         <span aria-hidden="true">·</span>
                         <span>{assignment.difficulty}</span>
                         <span aria-hidden="true">·</span>
@@ -1206,18 +1214,18 @@ export function LearnHubPage() {
                           <>
                             <span aria-hidden="true">·</span>
                             {assignmentLocked ? (
-                              <span className="inline-flex items-center gap-1 font-medium text-amber-300">
+                              <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-300">
                                 <Lock className="h-3 w-3" />
                                 Pro Assignment
                               </span>
                             ) : (
-                              <span className="font-medium text-lime-300">Free Preview</span>
+                              <span className="font-medium text-lime-700 dark:text-lime-300">Free Preview</span>
                             )}
                           </>
                         )}
                       </div>
-                      <h2 className="font-display text-xl font-bold text-white">{assignment.title}</h2>
-                      <p className="mt-2 text-sm text-slate-300 leading-relaxed">{assignment.problemStatement}</p>
+                      <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">{assignment.title}</h2>
+                      <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{assignment.problemStatement}</p>
                     </div>
 
                     <button
@@ -1225,8 +1233,8 @@ export function LearnHubPage() {
                       onClick={() => toggleAssignmentDone(assignment.id)}
                       className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         done
-                          ? 'border border-emerald-500/40 bg-emerald-950/60 text-emerald-300'
-                          : 'border border-slate-700 bg-slate-900 text-white hover:border-lime-400'
+                          ? 'border border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : 'border border-slate-300 bg-slate-50 text-slate-800 hover:border-lime-600 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:hover:border-lime-400'
                       }`}
                     >
                       <CheckCircle2 className="h-4 w-4" />
@@ -1236,22 +1244,22 @@ export function LearnHubPage() {
 
                   {/* Input / Output + Steps */}
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    <div className="rounded-xl border border-slate-800 bg-[#080C18] p-4 space-y-3">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#080C18] p-4 space-y-3">
                       <div>
-                        <p className="text-xs font-semibold text-cyan-400 mb-1">Sample Input</p>
-                        <pre className="font-mono text-xs text-slate-200 whitespace-pre-wrap">{assignment.sampleInput}</pre>
+                        <p className="text-xs font-semibold text-cyan-700 dark:text-cyan-400 mb-1">Sample Input</p>
+                        <pre className="font-mono text-xs text-slate-800 dark:text-slate-200 whitespace-pre-wrap">{assignment.sampleInput}</pre>
                       </div>
-                      <div className="pt-3 border-t border-slate-800">
-                        <p className="text-xs font-semibold text-emerald-400 mb-1">Expected Output</p>
-                        <pre className="font-mono text-xs text-slate-200 whitespace-pre-wrap">
+                      <div className="pt-3 border-t border-slate-200 dark:border-slate-800">
+                        <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 mb-1">Expected Output</p>
+                        <pre className="font-mono text-xs text-slate-800 dark:text-slate-200 whitespace-pre-wrap">
                           {assignment.expectedOutput}
                         </pre>
                       </div>
                     </div>
 
-                    <div className="rounded-xl border border-slate-800 bg-[#080C18] p-4">
-                      <p className="text-xs font-semibold text-lime-400 mb-2">Step-by-Step Hint Plan</p>
-                      <ol className="space-y-2 text-xs sm:text-sm text-slate-300 list-decimal pl-4">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#080C18] p-4">
+                      <p className="text-xs font-semibold text-lime-700 dark:text-lime-400 mb-2">Step-by-Step Hint Plan</p>
+                      <ol className="space-y-2 text-xs sm:text-sm text-slate-700 dark:text-slate-300 list-decimal pl-4">
                         {assignment.stepByStepPlan.map((step, i) => (
                           <li key={i} className="leading-relaxed">
                             {step}
@@ -1278,7 +1286,7 @@ export function LearnHubPage() {
                         }
                         setOpenPracticeIds((prev) => ({ ...prev, [assignment.id]: !prev[assignment.id] }));
                       }}
-                      className="inline-flex items-center gap-2 rounded-lg bg-lime-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-lime-300 transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-2 rounded-lg bg-lime-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-lime-400 dark:bg-lime-400 dark:hover:bg-lime-300 transition-colors cursor-pointer"
                     >
                       {assignmentLocked ? <Lock className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 fill-current" />}
                       <span>
@@ -1305,7 +1313,7 @@ export function LearnHubPage() {
                         }
                         toggleSolution(assignment.id);
                       }}
-                      className="inline-flex items-center gap-2 rounded-lg bg-blue-600/20 border border-blue-500/30 px-4 py-2 text-xs font-semibold text-cyan-300 hover:bg-blue-600/30 transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-2 rounded-lg bg-blue-50 border border-blue-300 px-4 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-600/20 dark:border-blue-500/30 dark:text-cyan-300 dark:hover:bg-blue-600/30 transition-colors cursor-pointer"
                     >
                       {assignmentLocked ? (
                         <Lock className="h-3.5 w-3.5" />
@@ -1332,7 +1340,7 @@ export function LearnHubPage() {
                             [assignment.id]: assignment.solutionCode,
                           }))
                         }
-                        className="rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-300 hover:border-cyan-400 hover:text-white cursor-pointer"
+                        className="rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-cyan-500 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-cyan-400 dark:hover:text-white cursor-pointer"
                       >
                         Load Solution into Runner
                       </button>
@@ -1360,11 +1368,11 @@ export function LearnHubPage() {
                           language={assignment.codeLanguage}
                           title={`${assignment.title} — Reference Solution`}
                         />
-                        <div className="rounded-xl border border-slate-800 bg-[#080C18] p-4 space-y-2">
-                          <h3 className="text-xs font-semibold text-lime-400">
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#080C18] p-4 space-y-2">
+                          <h3 className="text-xs font-semibold text-lime-700 dark:text-lime-400">
                             How This Solution Logic Works
                           </h3>
-                          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                          <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
                             {assignment.solutionExplanation}
                           </p>
                         </div>
@@ -1376,19 +1384,19 @@ export function LearnHubPage() {
                           defaultOpenSteps={6}
                         />
 
-                        <div className="rounded-xl border border-slate-800 bg-[#080C18] overflow-hidden">
-                          <div className="border-b border-slate-800 bg-[#0B1222] px-4 py-2.5 flex items-center justify-between">
-                            <h3 className="text-xs font-semibold text-cyan-400">
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#080C18] overflow-hidden">
+                          <div className="border-b border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-[#0B1222] px-4 py-2.5 flex items-center justify-between">
+                            <h3 className="text-xs font-semibold text-cyan-700 dark:text-cyan-400">
                               Line-by-Line Solution Walkthrough ({solExpl.lineByLine.length} lines)
                             </h3>
                           </div>
-                          <div className="divide-y divide-slate-800/70">
+                          <div className="divide-y divide-slate-200 dark:divide-slate-800/70">
                             {solExpl.lineByLine.map((ln, idx) => (
                               <div key={idx} className="p-3.5 space-y-1">
-                                <code className="block font-mono text-xs text-cyan-300 break-words">
+                                <code className="block font-mono text-xs text-cyan-700 dark:text-cyan-300 break-words">
                                   {idx + 1}. {ln.line}
                                 </code>
-                                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{ln.meaning}</p>
+                                <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">{ln.meaning}</p>
                               </div>
                             ))}
                           </div>
@@ -1402,7 +1410,7 @@ export function LearnHubPage() {
           </div>
 
           {totalAssignmentPages > 1 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800/80 bg-[#0B1120] px-4 py-3 text-xs text-slate-300">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800/80 dark:bg-[#0B1120] px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
               <span className="font-mono tabular-nums">
                 Page {safeAssignmentPage} of {totalAssignmentPages} · {filteredAssignments.length} Assignments
               </span>
@@ -1414,7 +1422,7 @@ export function LearnHubPage() {
                     setAssignmentPage((p) => Math.max(1, p - 1));
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="rounded-md border border-slate-800 bg-[#07090E] px-2.5 py-1 text-xs font-semibold text-slate-300 hover:border-slate-600 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-slate-300 dark:border-slate-800 dark:bg-[#07090E] dark:text-slate-300 dark:hover:border-slate-600 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Prev
                 </button>
@@ -1428,8 +1436,8 @@ export function LearnHubPage() {
                     }}
                     className={`rounded-md px-2.5 py-1 text-xs font-mono font-semibold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${
                       pageNum === safeAssignmentPage
-                        ? 'bg-sky-400 text-slate-950'
-                        : 'border border-slate-800 bg-[#07090E] text-slate-300 hover:border-slate-600'
+                        ? 'bg-sky-600 text-white dark:bg-sky-400 dark:text-slate-950'
+                        : 'border border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 dark:border-slate-800 dark:bg-[#07090E] dark:text-slate-300 dark:hover:border-slate-600'
                     }`}
                   >
                     {pageNum}
@@ -1442,7 +1450,7 @@ export function LearnHubPage() {
                     setAssignmentPage((p) => Math.min(totalAssignmentPages, p + 1));
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="rounded-md border border-slate-800 bg-[#07090E] px-2.5 py-1 text-xs font-semibold text-slate-300 hover:border-slate-600 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-slate-300 dark:border-slate-800 dark:bg-[#07090E] dark:text-slate-300 dark:hover:border-slate-600 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Next
                 </button>
@@ -1470,7 +1478,7 @@ export function LearnHubPage() {
                   className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     programCategory === cat
                       ? 'bg-blue-600 text-white'
-                      : 'border border-slate-800 bg-[#0B1120] text-slate-300 hover:border-slate-600'
+                      : 'border border-slate-200 bg-white text-slate-700 hover:border-slate-300 shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] dark:text-slate-300 dark:hover:border-slate-600'
                   }`}
                 >
                   {cat === 'ALL' ? `All Programs (${count})` : `${cat} (${count})`}
@@ -1482,7 +1490,7 @@ export function LearnHubPage() {
           <div className="flex flex-col lg:flex-row gap-6 items-start">
             {/* Program Selector Rail */}
             <aside className="w-full lg:w-80 shrink-0">
-              <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-3 space-y-2">
+              <div className="rounded-xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-3 space-y-2">
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                   <input
@@ -1491,14 +1499,14 @@ export function LearnHubPage() {
                     value={programQuery}
                     onChange={(e) => setProgramQuery(e.target.value)}
                     placeholder="Filter logic programs..."
-                    className="w-full rounded-lg border border-slate-800 bg-[#07090E] pl-8 pr-8 py-1.5 text-xs text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 bg-slate-50 pl-8 pr-8 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:border-sky-500 focus:outline-none dark:border-slate-800 dark:bg-[#07090E] dark:text-white dark:placeholder-slate-500 dark:focus:border-sky-400"
                   />
                   {programQuery.length > 0 && (
                     <button
                       type="button"
                       aria-label="Clear logic program filter"
                       onClick={() => setProgramQuery('')}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -1507,7 +1515,7 @@ export function LearnHubPage() {
 
                 <div className="space-y-1 lg:max-h-[680px] lg:overflow-y-auto pr-1">
                   {filteredPrograms.length === 0 ? (
-                    <p className="px-2 py-4 text-xs text-slate-400 text-center">No matching logic programs.</p>
+                    <p className="px-2 py-4 text-xs text-slate-500 dark:text-slate-400 text-center">No matching logic programs.</p>
                   ) : (
                     filteredPrograms.map((prog, index) => {
                       const selected = prog.id === activeProgram.id;
@@ -1531,16 +1539,16 @@ export function LearnHubPage() {
                           }}
                           className={`w-full text-left rounded-lg px-3 py-2.5 transition-colors cursor-pointer ${
                             selected
-                              ? 'bg-blue-600/20 border border-blue-500/40 text-white'
-                              : 'text-slate-300 hover:bg-slate-800/60 border border-transparent'
+                              ? 'bg-blue-50 border border-blue-300 text-blue-900 dark:bg-blue-600/20 dark:border-blue-500/40 dark:text-white'
+                              : 'text-slate-700 hover:bg-slate-100 border border-transparent dark:text-slate-300 dark:hover:bg-slate-800/60'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                             <span>
                               {String(index + 1).padStart(2, '0')} · {prog.category}
                             </span>
-                            <span className="inline-flex items-center gap-1 font-mono text-cyan-400">
-                              {progLocked && <Lock className="h-3 w-3 text-amber-400" />}
+                            <span className="inline-flex items-center gap-1 font-mono text-cyan-700 dark:text-cyan-400">
+                              {progLocked && <Lock className="h-3 w-3 text-amber-600 dark:text-amber-400" />}
                               {prog.difficulty}
                             </span>
                           </div>
@@ -1554,22 +1562,22 @@ export function LearnHubPage() {
             </aside>
 
             {/* Active Program Study & Interactive Runner Panel */}
-            <section className="flex-1 min-w-0 space-y-5 rounded-2xl border border-slate-800 bg-[#0B1120] p-5 sm:p-6">
+            <section className="flex-1 min-w-0 space-y-5 rounded-2xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-5 sm:p-6">
               <div>
-                <p className="text-xs font-medium text-cyan-400 mb-1">
+                <p className="text-xs font-medium text-cyan-700 dark:text-cyan-400 mb-1">
                   {activeProgram.category} · {activeProgram.difficulty}
                 </p>
-                <h2 className="font-display text-2xl font-bold text-white">{activeProgram.title}</h2>
-                <p className="mt-2 text-sm sm:text-base text-slate-200 leading-relaxed">
+                <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white">{activeProgram.title}</h2>
+                <p className="mt-2 text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed">
                   {activeProgram.simpleSummary}
                 </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="rounded-xl border border-slate-800 bg-[#080C18] p-4 space-y-3">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#080C18] p-4 space-y-3">
                   <div>
-                    <h3 className="text-xs font-semibold text-lime-400 mb-2">How the Logic Works</h3>
-                    <ol className="space-y-1.5 text-xs sm:text-sm text-slate-300 list-decimal pl-4">
+                    <h3 className="text-xs font-semibold text-lime-700 dark:text-lime-400 mb-2">How the Logic Works</h3>
+                    <ol className="space-y-1.5 text-xs sm:text-sm text-slate-700 dark:text-slate-300 list-decimal pl-4">
                       {activeProgram.howItWorks.map((step, i) => (
                         <li key={i} className="leading-relaxed">
                           {step}
@@ -1577,28 +1585,28 @@ export function LearnHubPage() {
                       ))}
                     </ol>
                   </div>
-                  <div className="pt-3 border-t border-slate-800 space-y-1">
-                    <p className="text-xs font-semibold text-cyan-400">Time &amp; Space Complexity</p>
-                    <p className="text-xs text-slate-300">{activeProgramBundle.complexityNote}</p>
+                  <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1">
+                    <p className="text-xs font-semibold text-cyan-700 dark:text-cyan-400">Time &amp; Space Complexity</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-300">{activeProgramBundle.complexityNote}</p>
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-800 bg-[#080C18] p-4 space-y-3">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#080C18] p-4 space-y-3">
                   <div>
-                    <h3 className="text-xs font-semibold text-cyan-400 mb-1.5">How the Loop Progresses</h3>
-                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                    <h3 className="text-xs font-semibold text-cyan-700 dark:text-cyan-400 mb-1.5">How the Loop Progresses</h3>
+                    <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
                       {activeProgramBundle.loopNotes}
                     </p>
                   </div>
-                  <div className="pt-3 border-t border-slate-800 space-y-1">
-                    <h4 className="text-xs font-semibold text-amber-300">When &amp; Why the Loop Stops</h4>
-                    <p className="text-xs text-slate-300 leading-relaxed">
+                  <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1">
+                    <h4 className="text-xs font-semibold text-amber-700 dark:text-amber-300">When &amp; Why the Loop Stops</h4>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                       {activeProgramBundle.exitConditionNote}
                     </p>
                   </div>
-                  <div className="pt-3 border-t border-slate-800">
-                    <h4 className="text-xs font-semibold text-emerald-400 mb-1">Quick Dry-Run Trace</h4>
-                    <p className="font-mono text-xs text-slate-200 leading-relaxed whitespace-pre-wrap">
+                  <div className="pt-3 border-t border-slate-200 dark:border-slate-800">
+                    <h4 className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 mb-1">Quick Dry-Run Trace</h4>
+                    <p className="font-mono text-xs text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
                       {activeProgram.dryRun}
                     </p>
                   </div>
@@ -1619,20 +1627,20 @@ export function LearnHubPage() {
                 layout="stacked"
               />
 
-              <div className="rounded-xl border border-slate-800 bg-[#080C18] overflow-hidden">
-                <div className="border-b border-slate-800 bg-[#0B1222] px-4 py-3 flex items-center justify-between">
-                  <h3 className="text-xs sm:text-sm font-semibold text-white">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#080C18] overflow-hidden">
+                <div className="border-b border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-[#0B1222] px-4 py-3 flex items-center justify-between">
+                  <h3 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">
                     Complete Line-by-Line Program Explanation ({activeProgramBundle.lineByLine.length} lines)
                   </h3>
-                  <span className="text-[11px] font-mono text-cyan-400">{activeProgram.title}</span>
+                  <span className="text-[11px] font-mono text-cyan-700 dark:text-cyan-400">{activeProgram.title}</span>
                 </div>
-                <div className="divide-y divide-slate-800/70">
+                <div className="divide-y divide-slate-200 dark:divide-slate-800/70">
                   {activeProgramBundle.lineByLine.map((item, idx) => (
                     <div key={idx} className="p-3.5 sm:p-4 space-y-1">
-                      <code className="block font-mono text-xs text-cyan-300 break-words">
+                      <code className="block font-mono text-xs text-cyan-700 dark:text-cyan-300 break-words">
                         {String(idx + 1).padStart(2, '0')}. {item.line}
                       </code>
-                      <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{item.meaning}</p>
+                      <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">{item.meaning}</p>
                     </div>
                   ))}
                 </div>
@@ -1660,7 +1668,7 @@ export function LearnHubPage() {
                   className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     patternCategory === cat
                       ? 'bg-blue-600 text-white'
-                      : 'border border-slate-800 bg-[#0B1120] text-slate-300 hover:border-slate-600'
+                      : 'border border-slate-200 bg-white text-slate-700 hover:border-slate-300 shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] dark:text-slate-300 dark:hover:border-slate-600'
                   }`}
                 >
                   {cat === 'ALL' ? `All Patterns (${count})` : `${cat} (${count})`}
@@ -1672,7 +1680,7 @@ export function LearnHubPage() {
           <div className="flex flex-col lg:flex-row gap-6 items-start">
             {/* Pattern List */}
             <aside className="w-full lg:w-80 shrink-0">
-              <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-3 space-y-2">
+              <div className="rounded-xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-3 space-y-2">
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                   <input
@@ -1681,14 +1689,14 @@ export function LearnHubPage() {
                     value={patternQuery}
                     onChange={(e) => setPatternQuery(e.target.value)}
                     placeholder="Filter pattern programs..."
-                    className="w-full rounded-lg border border-slate-800 bg-[#07090E] pl-8 pr-8 py-1.5 text-xs text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 bg-slate-50 pl-8 pr-8 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:border-sky-500 focus:outline-none dark:border-slate-800 dark:bg-[#07090E] dark:text-white dark:placeholder-slate-500 dark:focus:border-sky-400"
                   />
                   {patternQuery.length > 0 && (
                     <button
                       type="button"
                       aria-label="Clear pattern program filter"
                       onClick={() => setPatternQuery('')}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -1697,7 +1705,7 @@ export function LearnHubPage() {
 
                 <div className="space-y-1 lg:max-h-[680px] lg:overflow-y-auto pr-1">
                   {filteredPatterns.length === 0 ? (
-                    <p className="px-2 py-4 text-xs text-slate-400 text-center">No matching patterns.</p>
+                    <p className="px-2 py-4 text-xs text-slate-500 dark:text-slate-400 text-center">No matching patterns.</p>
                   ) : (
                     filteredPatterns.map((pat, index) => {
                       const selected = pat.id === activePattern.id;
@@ -1721,16 +1729,16 @@ export function LearnHubPage() {
                           }}
                           className={`w-full text-left rounded-lg px-3 py-2.5 transition-colors cursor-pointer ${
                             selected
-                              ? 'bg-blue-600/20 border border-blue-500/40 text-white'
-                              : 'text-slate-300 hover:bg-slate-800/60 border border-transparent'
+                              ? 'bg-blue-50 border border-blue-300 text-blue-900 dark:bg-blue-600/20 dark:border-blue-500/40 dark:text-white'
+                              : 'text-slate-700 hover:bg-slate-100 border border-transparent dark:text-slate-300 dark:hover:bg-slate-800/60'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                             <span>
                               {String(index + 1).padStart(2, '0')} · {pat.category}
                             </span>
-                            <span className="inline-flex items-center gap-1 font-mono text-cyan-400">
-                              {patLocked && <Lock className="h-3 w-3 text-amber-400" />}
+                            <span className="inline-flex items-center gap-1 font-mono text-cyan-700 dark:text-cyan-400">
+                              {patLocked && <Lock className="h-3 w-3 text-amber-600 dark:text-amber-400" />}
                               {pat.difficulty}
                             </span>
                           </div>
@@ -1744,23 +1752,23 @@ export function LearnHubPage() {
             </aside>
 
             {/* Interactive Pattern Lab */}
-            <section className="flex-1 min-w-0 space-y-5 rounded-2xl border border-slate-800 bg-[#0B1120] p-5 sm:p-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+            <section className="flex-1 min-w-0 space-y-5 rounded-2xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-5 sm:p-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
                 <div>
-                  <p className="text-xs font-medium text-cyan-400 mb-1">
+                  <p className="text-xs font-medium text-cyan-700 dark:text-cyan-400 mb-1">
                     {activePattern.category} · {activePattern.difficulty}
                   </p>
-                  <h2 className="font-display text-2xl font-bold text-white">{activePattern.title}</h2>
-                  <p className="mt-1.5 text-sm text-slate-300 leading-relaxed">{activePattern.simpleRule}</p>
+                  <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white">{activePattern.title}</h2>
+                  <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{activePattern.simpleRule}</p>
                 </div>
 
                 {/* Live Rows Control */}
-                <div className="rounded-xl border border-slate-800 bg-[#080C18] px-4 py-3 shrink-0 min-w-[200px]">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#080C18] px-4 py-3 shrink-0 min-w-[200px]">
                   <div className="flex items-center justify-between text-xs mb-1.5">
-                    <label htmlFor="pattern-rows-slider" className="font-semibold text-slate-200">
+                    <label htmlFor="pattern-rows-slider" className="font-semibold text-slate-800 dark:text-slate-200">
                       Rows (N)
                     </label>
-                    <span className="font-mono font-bold text-lime-400 tabular-nums">{patternRows} rows</span>
+                    <span className="font-mono font-bold text-lime-700 dark:text-lime-400 tabular-nums">{patternRows} rows</span>
                   </div>
                   <input
                     id="pattern-rows-slider"
@@ -1769,25 +1777,25 @@ export function LearnHubPage() {
                     max={8}
                     value={patternRows}
                     onChange={(e) => setPatternRows(Number(e.target.value))}
-                    className="w-full accent-lime-400 cursor-pointer"
+                    className="w-full accent-lime-600 dark:accent-lime-400 cursor-pointer"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-                <div className="rounded-xl border border-slate-800 bg-[#080C18] p-5">
-                  <p className="text-xs font-semibold text-emerald-400 mb-3">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#080C18] p-5">
+                  <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 mb-3">
                     Visual Shape Preview (n = {patternRows})
                   </p>
-                  <pre className="font-mono text-sm sm:text-base leading-6 text-cyan-300 whitespace-pre overflow-x-auto">
+                  <pre className="font-mono text-sm sm:text-base leading-6 text-cyan-700 dark:text-cyan-300 whitespace-pre overflow-x-auto">
                     {activePattern.generatePreview(patternRows)}
                   </pre>
                 </div>
 
-                <div className="rounded-xl border border-slate-800 bg-[#080C18] p-4 space-y-3">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#080C18] p-4 space-y-3">
                   <div>
-                    <h3 className="text-xs font-semibold text-lime-400 mb-2">Nested Loop Formula &amp; Rules</h3>
-                    <ol className="space-y-1.5 text-xs sm:text-sm text-slate-300 list-decimal pl-4">
+                    <h3 className="text-xs font-semibold text-lime-700 dark:text-lime-400 mb-2">Nested Loop Formula &amp; Rules</h3>
+                    <ol className="space-y-1.5 text-xs sm:text-sm text-slate-700 dark:text-slate-300 list-decimal pl-4">
                       {activePattern.loopBreakdown.map((step, i) => (
                         <li key={i} className="leading-relaxed">
                           {step}
@@ -1795,29 +1803,29 @@ export function LearnHubPage() {
                       ))}
                     </ol>
                   </div>
-                  <div className="pt-3 border-t border-slate-800 space-y-1 text-xs">
-                    <p className="text-cyan-300 font-semibold">How Outer &amp; Inner Loops Cooperate</p>
-                    <p className="text-slate-300 leading-relaxed">{activePatternGuide.formulaSummary}</p>
-                    <p className="text-slate-400 leading-relaxed">{activePatternGuide.outerLoopRule}</p>
-                    <p className="text-slate-400 leading-relaxed">{activePatternGuide.innerLoopRule}</p>
+                  <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1 text-xs">
+                    <p className="text-cyan-700 dark:text-cyan-300 font-semibold">How Outer &amp; Inner Loops Cooperate</p>
+                    <p className="text-slate-700 dark:text-slate-300 leading-relaxed">{activePatternGuide.formulaSummary}</p>
+                    <p className="text-slate-500 dark:text-slate-400 leading-relaxed">{activePatternGuide.outerLoopRule}</p>
+                    <p className="text-slate-500 dark:text-slate-400 leading-relaxed">{activePatternGuide.innerLoopRule}</p>
                   </div>
                 </div>
               </div>
 
               {/* Dynamic Row-by-Row Deep Dive Iteration Table Synced to Slider */}
-              <div className="rounded-xl border border-slate-800 bg-[#080C18] overflow-hidden">
-                <div className="border-b border-slate-800 bg-[#0B1222] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs sm:text-sm font-semibold text-white">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#080C18] overflow-hidden">
+                <div className="border-b border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-[#0B1222] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">
                     Deep Dive: Nested Loop Iterations, Variable States &amp; Formula (Synced to n = {patternRows})
                   </h3>
-                  <span className="text-[11px] font-mono text-lime-400 tabular-nums">
+                  <span className="text-[11px] font-mono text-lime-700 dark:text-lime-400 tabular-nums">
                     {activePatternGuide.rows.length} outer iterations
                   </span>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-slate-800/80 text-[11px] text-slate-400 bg-[#070B14]">
+                      <tr className="border-b border-slate-200 text-[11px] text-slate-500 bg-slate-100 dark:border-slate-800/80 dark:text-slate-400 dark:bg-[#070B14]">
                         <th className="py-2 px-3 font-medium whitespace-nowrap">Pass</th>
                         <th className="py-2 px-3 font-medium whitespace-nowrap">Outer Variable</th>
                         <th className="py-2 px-3 font-medium">Spaces / Pre-Step</th>
@@ -1825,18 +1833,18 @@ export function LearnHubPage() {
                         <th className="py-2 px-3 font-medium">Row Output</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800/60">
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60">
                       {activePatternGuide.rows.map((row, idx) => (
-                        <tr key={idx} className="hover:bg-white/[0.02]">
-                          <td className="py-2 px-3 font-mono text-xs text-cyan-300 whitespace-nowrap tabular-nums">
+                        <tr key={idx} className="hover:bg-slate-100/70 dark:hover:bg-white/[0.02]">
+                          <td className="py-2 px-3 font-mono text-xs text-cyan-700 dark:text-cyan-300 whitespace-nowrap tabular-nums">
                             {row.rowLabel}
                           </td>
-                          <td className="py-2 px-3 font-mono text-xs text-slate-200 whitespace-nowrap">
+                          <td className="py-2 px-3 font-mono text-xs text-slate-800 dark:text-slate-200 whitespace-nowrap">
                             {row.outerVar}
                           </td>
-                          <td className="py-2 px-3 text-xs text-slate-300">{row.spacesNote}</td>
-                          <td className="py-2 px-3 text-xs text-slate-300">{row.innerNote}</td>
-                          <td className="py-2 px-3 font-mono text-xs text-emerald-300 whitespace-pre">
+                          <td className="py-2 px-3 text-xs text-slate-600 dark:text-slate-300">{row.spacesNote}</td>
+                          <td className="py-2 px-3 text-xs text-slate-600 dark:text-slate-300">{row.innerNote}</td>
+                          <td className="py-2 px-3 font-mono text-xs text-emerald-700 dark:text-emerald-300 whitespace-pre">
                             {row.outputPreview}
                           </td>
                         </tr>
@@ -1855,19 +1863,19 @@ export function LearnHubPage() {
                 layout="stacked"
               />
 
-              <div className="rounded-xl border border-slate-800 bg-[#080C18] overflow-hidden">
-                <div className="border-b border-slate-800 bg-[#0B1222] px-4 py-3">
-                  <h3 className="text-xs sm:text-sm font-semibold text-white">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#080C18] overflow-hidden">
+                <div className="border-b border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-[#0B1222] px-4 py-3">
+                  <h3 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">
                     Complete Line-by-Line Pattern Code Walkthrough ({activePatternLines.length} lines)
                   </h3>
                 </div>
-                <div className="divide-y divide-slate-800/70">
+                <div className="divide-y divide-slate-200 dark:divide-slate-800/70">
                   {activePatternLines.map((item, idx) => (
                     <div key={idx} className="p-3.5 space-y-1">
-                      <code className="block font-mono text-xs text-cyan-300 break-words">
+                      <code className="block font-mono text-xs text-cyan-700 dark:text-cyan-300 break-words">
                         {String(idx + 1).padStart(2, '0')}. {item.line}
                       </code>
-                      <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{item.meaning}</p>
+                      <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">{item.meaning}</p>
                     </div>
                   ))}
                 </div>

@@ -38,22 +38,22 @@ const ROLE_TABS: {
     id: 'student',
     label: 'Student',
     subtitle: 'Courses, guided projects, quizzes & placement PDFs',
-    accentText: 'text-sky-400',
-    accentBtn: 'bg-sky-400 text-slate-950 hover:bg-sky-300',
+    accentText: 'text-sky-600 dark:text-sky-400',
+    accentBtn: 'bg-sky-600 text-white hover:bg-sky-500 dark:bg-sky-400 dark:text-slate-950 dark:hover:bg-sky-300',
   },
   {
     id: 'admin',
     label: 'Admin',
     subtitle: 'Manage courses, quiz banks & live competition rooms',
-    accentText: 'text-indigo-400',
-    accentBtn: 'bg-indigo-500 text-white hover:bg-indigo-400',
+    accentText: 'text-indigo-600 dark:text-indigo-400',
+    accentBtn: 'bg-indigo-600 text-white hover:bg-indigo-500 dark:bg-indigo-500 dark:hover:bg-indigo-400',
   },
   {
     id: 'super-admin',
     label: 'Super Admin',
     subtitle: 'Govern all roles, Pro plans & platform audit logs',
-    accentText: 'text-amber-400',
-    accentBtn: 'bg-amber-400 text-slate-950 hover:bg-amber-300',
+    accentText: 'text-amber-600 dark:text-amber-400',
+    accentBtn: 'bg-amber-500 text-slate-950 hover:bg-amber-400 dark:bg-amber-400 dark:hover:bg-amber-300',
   },
 ];
 
@@ -195,26 +195,26 @@ export function RoleAuthPortal({
 
   return (
     <div
-      className={`rounded-2xl border border-slate-800 bg-[#0F1624] ${
+      className={`rounded-2xl border border-slate-200 bg-white shadow-sm dark:shadow-none dark:border-slate-800 dark:bg-[#0F1624] ${
         compact ? 'p-5 sm:p-6' : 'p-6 sm:p-8'
       }`}
     >
       {/* Active Session Banner */}
       {user && (
-        <div className="mb-5 rounded-xl border border-sky-400/35 bg-sky-950/25 p-4 space-y-3">
+        <div className="mb-5 rounded-xl border border-sky-200 bg-sky-50/80 dark:border-sky-400/35 dark:bg-sky-950/25 p-4 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-xs font-medium text-sky-300">
+              <p className="text-xs font-medium text-sky-700 dark:text-sky-300">
                 Active Session · {formatRoleLabel(user.role)}
               </p>
-              <p className="font-display text-base font-bold text-white mt-0.5 truncate">
-                {user.fullName} <span className="font-normal text-slate-400">@{user.username}</span>
+              <p className="font-display text-base font-bold text-slate-900 dark:text-white mt-0.5 truncate">
+                {user.fullName} <span className="font-normal text-slate-500 dark:text-slate-400">@{user.username}</span>
               </p>
             </div>
             <button
               type="button"
               onClick={logout}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#090D16] px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:text-slate-950 dark:border-slate-700 dark:bg-[#090D16] dark:text-slate-300 dark:hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>Sign Out</span>
@@ -223,7 +223,7 @@ export function RoleAuthPortal({
           <div className="flex flex-wrap items-center gap-2.5">
             <Link
               to={safeNext || (isSuperAdmin ? '/super-admin' : isAdmin ? '/admin' : '/dashboard')}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-300 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500 dark:bg-sky-400 dark:text-slate-950 dark:hover:bg-sky-300 transition-colors whitespace-nowrap shrink-0"
             >
               <span>
                 {safeNext
@@ -245,24 +245,24 @@ export function RoleAuthPortal({
         <p className={`text-xs font-semibold ${currentRoleMeta.accentText}`}>
           Role Access · Student, Admin &amp; Super Admin
         </p>
-        <h2 className="font-display text-xl sm:text-2xl font-bold text-white mt-1">
+        <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mt-1">
           {mode === 'register'
             ? `Register ${currentRoleMeta.label} Account`
             : `${currentRoleMeta.label} Sign In`}
         </h2>
-        <p className="text-xs text-slate-400 mt-1">{currentRoleMeta.subtitle}</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{currentRoleMeta.subtitle}</p>
       </div>
 
       {planParam === 'pro' ? (
-        <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-sky-400/40 bg-sky-400/10 px-3.5 py-2.5 text-xs text-sky-200">
-          <Crown className="h-4 w-4 text-sky-400 shrink-0 mt-0.5" />
+        <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs text-sky-900 dark:border-sky-400/40 dark:bg-sky-400/10 dark:text-sky-200">
+          <Crown className="h-4 w-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
           <span>
             <strong>Pro Full-Stack Pass Selected</strong> ({billingParam === 'lifetime' ? '$129 lifetime' : '$19/mo'}) — activates right after sign-in.
           </span>
         </div>
       ) : safeNext && !user ? (
-        <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-indigo-400/35 bg-indigo-950/30 px-3.5 py-2.5 text-xs text-indigo-200">
-          <Lock className="h-4 w-4 text-indigo-400 shrink-0 mt-0.5" />
+        <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-xs text-indigo-900 dark:border-indigo-400/35 dark:bg-indigo-950/30 dark:text-indigo-200">
+          <Lock className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
           <span>Sign up or sign in to open your module workspace.</span>
         </div>
       ) : null}
@@ -271,7 +271,7 @@ export function RoleAuthPortal({
       <div
         role="tablist"
         aria-label="Select account role"
-        className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-800 bg-[#070A12] p-1 mb-3"
+        className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-slate-100 p-1 mb-3 dark:border-slate-800 dark:bg-[#070A12]"
       >
         {ROLE_TABS.map((tab) => {
           const active = roleTab === tab.id;
@@ -286,14 +286,14 @@ export function RoleAuthPortal({
                 setError('');
               }}
               className={`relative flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                active ? 'text-white' : 'text-slate-400 hover:text-slate-200'
+                active ? 'text-slate-900 dark:text-white' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
               {active && (
                 <motion.span
                   layoutId="portal-role-indicator"
                   transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                  className="absolute inset-0 rounded-lg border border-slate-700 bg-[#152036]"
+                  className="absolute inset-0 rounded-lg border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-700 dark:bg-[#152036]"
                 />
               )}
               <span className={`relative z-10 flex items-center gap-1.5 ${active ? tab.accentText : ''}`}>
@@ -306,7 +306,7 @@ export function RoleAuthPortal({
       </div>
 
       {/* Sign In / Register Switcher */}
-      <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-800 bg-[#070A12] p-1 mb-4">
+      <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1 mb-4 dark:border-slate-800 dark:bg-[#070A12]">
         <button
           type="button"
           onClick={() => {
@@ -314,7 +314,9 @@ export function RoleAuthPortal({
             setError('');
           }}
           className={`rounded-md py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-            mode === 'register' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+            mode === 'register'
+              ? 'bg-white text-slate-900 shadow-xs dark:shadow-none dark:bg-slate-800 dark:text-white'
+              : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
           }`}
         >
           Register / Sign Up
@@ -326,7 +328,9 @@ export function RoleAuthPortal({
             setError('');
           }}
           className={`rounded-md py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-            mode === 'login' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+            mode === 'login'
+              ? 'bg-white text-slate-900 shadow-xs dark:shadow-none dark:bg-slate-800 dark:text-white'
+              : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
           }`}
         >
           Sign In
@@ -334,7 +338,7 @@ export function RoleAuthPortal({
       </div>
 
       {error && (
-        <div role="alert" className="mb-4 rounded-lg border border-rose-500/40 bg-rose-950/50 px-3.5 py-2.5 text-xs text-rose-200">
+        <div role="alert" className="mb-4 rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/50 dark:text-rose-200">
           {error}
         </div>
       )}
@@ -353,7 +357,7 @@ export function RoleAuthPortal({
           {mode === 'register' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label htmlFor={`portal-fullname-${compact ? 'c' : 'f'}`} className="block text-xs font-medium text-slate-300 mb-1">
+                <label htmlFor={`portal-fullname-${compact ? 'c' : 'f'}`} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Full Name
                 </label>
                 <input
@@ -364,11 +368,11 @@ export function RoleAuthPortal({
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder={roleTab === 'student' ? 'Aarav Mehta' : roleTab === 'admin' ? 'Prof. Kavita Rao' : 'Platform Owner'}
-                  className="w-full rounded-lg border border-slate-700 bg-[#070A12] px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070A12] dark:text-white dark:placeholder-slate-500 dark:focus:border-sky-400"
                 />
               </div>
               <div>
-                <label htmlFor={`portal-username-${compact ? 'c' : 'f'}`} className="block text-xs font-medium text-slate-300 mb-1">
+                <label htmlFor={`portal-username-${compact ? 'c' : 'f'}`} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Username
                 </label>
                 <input
@@ -380,14 +384,14 @@ export function RoleAuthPortal({
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder={roleTab === 'student' ? 'aarav_codes' : roleTab === 'admin' ? 'kavita_admin' : 'owner_sa'}
-                  className="w-full rounded-lg border border-slate-700 bg-[#070A12] px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070A12] dark:text-white dark:placeholder-slate-500 dark:focus:border-sky-400"
                 />
               </div>
             </div>
           )}
 
           <div>
-            <label htmlFor={`portal-email-${compact ? 'c' : 'f'}`} className="block text-xs font-medium text-slate-300 mb-1">
+            <label htmlFor={`portal-email-${compact ? 'c' : 'f'}`} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Email Address
             </label>
             <input
@@ -404,12 +408,12 @@ export function RoleAuthPortal({
                     ? 'admin@javamastery.dev'
                     : 'superadmin@javamastery.dev'
               }
-              className="w-full rounded-lg border border-slate-700 bg-[#070A12] px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070A12] dark:text-white dark:placeholder-slate-500 dark:focus:border-sky-400"
             />
           </div>
 
           <div>
-            <label htmlFor={`portal-password-${compact ? 'c' : 'f'}`} className="block text-xs font-medium text-slate-300 mb-1">
+            <label htmlFor={`portal-password-${compact ? 'c' : 'f'}`} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Password {mode === 'register' && `(${roleTab === 'student' ? '6+' : '8+'} characters)`}
             </label>
             <input
@@ -421,14 +425,14 @@ export function RoleAuthPortal({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={roleTab === 'student' ? 'Minimum 6 characters' : 'Minimum 8 characters'}
-              className="w-full rounded-lg border border-slate-700 bg-[#070A12] px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-sky-400 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070A12] dark:text-white dark:placeholder-slate-500 dark:focus:border-sky-400"
             />
           </div>
 
           {mode === 'register' && roleTab === 'admin' && (
             adminNeedsPasscode ? (
               <div>
-                <label htmlFor={`portal-passcode-${compact ? 'c' : 'f'}`} className="block text-xs font-medium text-indigo-300 mb-1">
+                <label htmlFor={`portal-passcode-${compact ? 'c' : 'f'}`} className="block text-xs font-medium text-indigo-700 dark:text-indigo-300 mb-1">
                   Admin Authorization Passcode
                 </label>
                 <input
@@ -438,11 +442,11 @@ export function RoleAuthPortal({
                   value={passcode}
                   onChange={(e) => setPasscode(e.target.value)}
                   placeholder={adminStatus?.envPasscodeConfigured ? 'Enter server ADMIN_PASSCODE' : 'Enter primary Admin or Super Admin password'}
-                  className="w-full rounded-lg border border-indigo-400/40 bg-[#070A12] px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-400 focus:outline-none"
+                  className="w-full rounded-lg border border-indigo-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-indigo-500 focus:outline-none dark:border-indigo-400/40 dark:bg-[#070A12] dark:text-white dark:placeholder-slate-500 dark:focus:border-indigo-400"
                 />
               </div>
             ) : (
-              <p className="text-[11px] text-indigo-300/90 flex items-center gap-1.5">
+              <p className="text-[11px] text-indigo-700 dark:text-indigo-300/90 flex items-center gap-1.5">
                 <KeyRound className="h-3.5 w-3.5 shrink-0" />
                 <span>First-time Admin setup: your password sets the initial Admin credential.</span>
               </p>
@@ -452,7 +456,7 @@ export function RoleAuthPortal({
           {mode === 'register' && roleTab === 'super-admin' && (
             superNeedsPasscode ? (
               <div>
-                <label htmlFor={`portal-sa-passcode-${compact ? 'c' : 'f'}`} className="block text-xs font-medium text-amber-300 mb-1">
+                <label htmlFor={`portal-sa-passcode-${compact ? 'c' : 'f'}`} className="block text-xs font-medium text-amber-700 dark:text-amber-300 mb-1">
                   Super Admin Authorization Passcode
                 </label>
                 <input
@@ -462,11 +466,11 @@ export function RoleAuthPortal({
                   value={passcode}
                   onChange={(e) => setPasscode(e.target.value)}
                   placeholder={superStatus?.envPasscodeConfigured ? 'Enter server SUPER_ADMIN_PASSCODE' : 'Enter existing Super Admin password'}
-                  className="w-full rounded-lg border border-amber-400/40 bg-[#070A12] px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none"
+                  className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-amber-500 focus:outline-none dark:border-amber-400/40 dark:bg-[#070A12] dark:text-white dark:placeholder-slate-500 dark:focus:border-amber-400"
                 />
               </div>
             ) : (
-              <p className="text-[11px] text-amber-300/90 flex items-center gap-1.5">
+              <p className="text-[11px] text-amber-700 dark:text-amber-300/90 flex items-center gap-1.5">
                 <KeyRound className="h-3.5 w-3.5 shrink-0" />
                 <span>First-time Super Admin setup: your password claims platform ownership.</span>
               </p>
@@ -491,19 +495,19 @@ export function RoleAuthPortal({
       </AnimatePresence>
 
       {/* Role Footer Actions */}
-      <div className="mt-4 pt-4 border-t border-slate-800 space-y-2.5">
+      <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
         {roleTab === 'student' ? (
           <button
             type="button"
             disabled={submitting}
             onClick={handleDemoStudent}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-slate-700 bg-[#070A12] px-4 py-2 text-xs font-semibold text-slate-200 hover:border-sky-400/60 hover:text-white transition-colors whitespace-nowrap cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 hover:border-sky-500 hover:text-slate-950 dark:border-slate-700 dark:bg-[#070A12] dark:text-slate-200 dark:hover:border-sky-400/60 dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer"
           >
-            <UserCheck className="h-4 w-4 text-sky-400" />
+            <UserCheck className="h-4 w-4 text-sky-600 dark:text-sky-400" />
             <span>Try Instant Demo Student (@aarav_dev)</span>
           </button>
         ) : (
-          <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span>Prefer the dedicated full-screen console?</span>
             <Link
               to={roleTab === 'super-admin' ? '/super-admin' : '/admin'}

@@ -8,7 +8,9 @@ import {
   useSearchParams,
 } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { Navbar } from './components/Navbar';
+import { ThemeToggle } from './components/ThemeToggle';
 import { BackNavBar } from './components/BackNavBar';
 import { Footer } from './components/Footer';
 import { LandingPage } from './pages/LandingPage';
@@ -64,18 +66,19 @@ function HomeOrJoinRedirect() {
 
 function StudentOnlyTopBar({ roomCode }: { roomCode: string }) {
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#090D16]/95 backdrop-blur">
+    <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800/80 dark:bg-[#090D16]/95">
       <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
         <div className="flex items-center gap-2.5">
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-sky-400 font-display text-sm font-bold text-slate-950">
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500 dark:bg-sky-400 font-display text-sm font-bold text-white dark:text-slate-950">
             JM
           </span>
-          <span className="font-display text-base font-bold text-white tracking-tight">
-            JavaMastery <span className="text-sky-400">Quiz</span>
+          <span className="font-display text-base font-bold text-slate-900 dark:text-white tracking-tight">
+            JavaMastery <span className="text-sky-600 dark:text-sky-400">Quiz</span>
           </span>
         </div>
         <div className="flex items-center gap-2 text-xs">
-          <span className="rounded-md border border-sky-400/30 bg-sky-950/30 px-2.5 py-1 font-mono text-sky-300">
+          <ThemeToggle compact />
+          <span className="rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1 font-mono text-sky-700 dark:border-sky-400/30 dark:bg-sky-950/30 dark:text-sky-300">
             Room: {roomCode}
           </span>
         </div>
@@ -269,7 +272,7 @@ function AppShell() {
 
   return (
     <NavigationProvider disabled={isStudentLocked}>
-      <div className="min-h-screen flex flex-col bg-[#090D16] text-slate-100">
+      <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-[#090D16] dark:text-slate-100 transition-colors duration-150">
         {isStudentLocked && effectiveLockCode ? (
           <StudentOnlyTopBar roomCode={effectiveLockCode} />
         ) : (
@@ -287,10 +290,12 @@ function AppShell() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <AppShell />
-      </BrowserRouter>
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <BrowserRouter>
+          <AppShell />
+        </BrowserRouter>
+      </AuthProvider>
+    </ThemeProvider>
   );
 }

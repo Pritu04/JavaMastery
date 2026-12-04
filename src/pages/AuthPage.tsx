@@ -19,7 +19,7 @@ export function AuthPage() {
     modeParam === 'register' || modeParam === 'signup' ? 'register' : 'login';
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-[#090D16] px-4 py-12 sm:px-6 flex items-center justify-center">
+    <div className="min-h-[calc(100vh-4rem)] bg-slate-50 dark:bg-[#090D16] px-4 py-12 sm:px-6 flex items-center justify-center">
       <div className="w-full max-w-md">
         <RoleAuthPortal
           defaultRole={defaultRole}
