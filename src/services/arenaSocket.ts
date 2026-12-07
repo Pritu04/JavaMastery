@@ -16,7 +16,7 @@ export function connectArenaSocket(
   onEvent: ArenaEventHandler,
   onStatusChange?: (connected: boolean) => void
 ): ArenaConnection {
-  const springWsUrl = ((import.meta.env.VITE_WS_URL as string | undefined) ?? '').trim();
+  const springWsUrl = ((import.meta.env?.VITE_WS_URL as string | undefined) ?? '').trim();
   const hasValidSpringWsUrl = /^wss?:\/\/[^/\s]+/i.test(springWsUrl);
 
   if (hasValidSpringWsUrl) {

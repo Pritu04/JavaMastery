@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRightLeft,
+  Bell,
   BookOpenCheck,
   Crown,
   LogOut,
@@ -17,10 +18,12 @@ import { CompetitionSummary } from '../types/domain';
 import { api, ensureArray, extractApiError } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { formatRoleLabel } from '../utils/accessControl';
+import { ROLE_THEMES } from '../utils/roleTheme';
 
 export function AdminDashboardPage() {
   const { user, authLoading, isAdmin, isSuperAdmin, claimOrLoginAdmin, loginDemoStudent, logout, notify } = useAuth();
   const navigate = useNavigate();
+  const theme = ROLE_THEMES.admin;
 
   // Bootstrap status
   const [bootstrap, setBootstrap] = useState<{ envPasscodeConfigured: boolean; adminClaimed: boolean } | null>(null);
@@ -33,6 +36,7 @@ export function AdminDashboardPage() {
   const [stats, setStats] = useState<any>(null);
   const [users, setUsers] = useState<any[]>([]);
   const [competitions, setCompetitions] = useState<CompetitionSummary[]>([]);
+  const [dismissedNotice, setDismissedNotice] = useState(false);
 
   // Create Competition Form
   const [compTitle, setCompTitle] = useState('');
@@ -158,10 +162,10 @@ export function AdminDashboardPage() {
   if (!isAdmin) {
     const needsFirstClaim = bootstrap && !bootstrap.envPasscodeConfigured && !bootstrap.adminClaimed;
     return (
-      <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12">
-        <div className="w-full max-w-md rounded-2xl border border-teal-300/80 bg-gradient-to-b from-teal-50/70 via-white to-white shadow-sm dark:shadow-none dark:border-teal-500/35 dark:from-[#082224] dark:via-[#0B1120] dark:to-[#0B1120] p-6 sm:p-8 space-y-5">
+      <div data-role-theme="admin" className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12">
+        <div className={`w-full max-w-md rounded-2xl border shadow-sm dark:shadow-none p-6 sm:p-8 space-y-5 ${theme.gateCard}`}>
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-teal-700 dark:text-teal-300 text-xs font-semibold">
+            <div className={`flex items-center gap-2 text-xs font-semibold ${theme.gateEyebrow}`}>
               <Shield className="h-4 w-4" />
               <span>SECURED ADMIN CONSOLE</span>
             </div>
@@ -181,7 +185,7 @@ export function AdminDashboardPage() {
           </p>
 
           {user && !isAdmin && (
-            <div className="rounded-lg border border-teal-300 bg-teal-50 dark:border-teal-500/35 dark:bg-teal-950/35 px-3.5 py-2.5 text-xs text-teal-900 dark:text-teal-100">
+            <div className={`rounded-lg border px-3.5 py-2.5 text-xs ${theme.gateNotice}`}>
               Currently signed in as {formatRoleLabel(user.role)} <span className="font-semibold">@{user.username}</span>. Unlocking below will switch your session to Admin.
             </div>
           )}
@@ -241,7 +245,7 @@ export function AdminDashboardPage() {
             </div>
             <button
               type="submit"
-              className="w-full rounded-lg bg-teal-600 py-2.5 text-sm font-semibold text-white hover:bg-teal-500 dark:bg-teal-500 dark:text-slate-950 dark:hover:bg-teal-400 cursor-pointer"
+              className={`w-full rounded-lg py-2.5 text-sm font-semibold cursor-pointer ${theme.gateButton}`}
             >
               {needsFirstClaim ? 'Claim & Enter Admin Console' : 'Unlock Admin Console'}
             </button>
@@ -268,57 +272,57 @@ export function AdminDashboardPage() {
         {
           label: 'Total Users',
           val: stats.totalStudents,
-          card: 'border-teal-200/90 bg-teal-50/70 dark:border-teal-500/30 dark:bg-[#082222]',
-          valClass: 'text-teal-800 dark:text-teal-300',
+          card: 'border-emerald-300/90 bg-gradient-to-br from-emerald-50 to-teal-50/85 dark:border-emerald-500/40 dark:from-[#07241D] dark:to-[#082226]',
+          valClass: 'text-emerald-700 dark:text-emerald-300',
         },
         {
           label: 'Tutorials',
           val: stats.totalTutorials,
-          card: 'border-cyan-200/90 bg-cyan-50/70 dark:border-cyan-500/30 dark:bg-[#081F2B]',
-          valClass: 'text-cyan-800 dark:text-cyan-300',
+          card: 'border-sky-300/90 bg-gradient-to-br from-sky-50 to-cyan-50/85 dark:border-sky-500/40 dark:from-[#082036] dark:to-[#08242D]',
+          valClass: 'text-sky-700 dark:text-sky-300',
         },
         {
           label: 'Topic Quizzes',
           val: stats.totalQuizzes,
-          card: 'border-sky-200/90 bg-sky-50/70 dark:border-sky-500/30 dark:bg-[#091D33]',
-          valClass: 'text-sky-800 dark:text-sky-300',
+          card: 'border-violet-300/90 bg-gradient-to-br from-violet-50 to-purple-50/85 dark:border-violet-500/40 dark:from-[#1B1238] dark:to-[#201134]',
+          valClass: 'text-violet-700 dark:text-violet-300',
         },
         {
           label: 'Competitions',
           val: stats.totalCompetitions,
-          card: 'border-emerald-200/90 bg-emerald-50/70 dark:border-emerald-500/30 dark:bg-[#08221A]',
-          valClass: 'text-emerald-800 dark:text-emerald-300',
+          card: 'border-amber-300/90 bg-gradient-to-br from-amber-50 to-orange-50/85 dark:border-amber-500/40 dark:from-[#291707] dark:to-[#27120D]',
+          valClass: 'text-amber-700 dark:text-amber-300',
         },
         {
           label: 'Projects',
           val: stats.totalProjects,
-          card: 'border-indigo-200/90 bg-indigo-50/70 dark:border-indigo-500/30 dark:bg-[#121633]',
-          valClass: 'text-indigo-800 dark:text-indigo-300',
+          card: 'border-indigo-300/90 bg-gradient-to-br from-indigo-50 to-blue-50/85 dark:border-indigo-500/40 dark:from-[#12173B] dark:to-[#0E1A36]',
+          valClass: 'text-indigo-700 dark:text-indigo-300',
         },
         {
           label: 'Quiz Attempts',
           val: stats.totalQuizAttempts,
-          card: 'border-amber-200/90 bg-amber-50/70 dark:border-amber-500/30 dark:bg-[#221909]',
-          valClass: 'text-amber-800 dark:text-amber-300',
+          card: 'border-rose-300/90 bg-gradient-to-br from-rose-50 to-pink-50/85 dark:border-rose-500/40 dark:from-[#2A0E1C] dark:to-[#240D20]',
+          valClass: 'text-rose-700 dark:text-rose-300',
         },
       ]
     : [];
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
+    <div data-role-theme="admin" className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
       {/* Highlighted Admin Command Header */}
-      <section className="rounded-2xl border border-teal-300/90 bg-gradient-to-br from-teal-50 via-emerald-50/70 to-cyan-50/60 p-6 sm:p-7 shadow-sm dark:shadow-none dark:border-teal-500/40 dark:from-[#072628] dark:via-[#092023] dark:to-[#0A1B2A]">
+      <section className={`rounded-2xl border p-6 sm:p-7 shadow-sm dark:shadow-none ${theme.heroSection}`}>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
-            <div className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-teal-300 bg-white/85 text-teal-700 dark:border-teal-400/35 dark:bg-[#0B2D2F] dark:text-teal-300">
+            <div className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${theme.heroIconBox}`}>
               <Shield className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-xs font-semibold text-teal-800 dark:text-teal-300">
+              <p className={`text-xs font-semibold ${theme.heroEyebrow}`}>
                 Operations &amp; Arena Command · {formatRoleLabel(user?.role)} (@{user?.username})
               </p>
               <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">
-                JavaMastery Admin Console
+                Welcome back, {user?.fullName || 'Administrator'}
               </h1>
               <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
                 Launch live BattleZone rooms, expand topic question banks, and monitor active learners ({liveRoomsCount} live · {upcomingRoomsCount} upcoming rooms).
@@ -331,19 +335,19 @@ export function AdminDashboardPage() {
               to="/super-admin"
               className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 isSuperAdmin
-                  ? 'border-amber-300 bg-amber-50 text-amber-800 hover:border-amber-400 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:border-amber-400'
-                  : 'border-slate-300 bg-white text-slate-700 hover:border-amber-400 hover:text-amber-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-amber-400 dark:hover:text-amber-300'
+                  ? 'border-purple-300 bg-purple-50 text-purple-800 hover:border-purple-400 dark:border-purple-500/40 dark:bg-purple-950/40 dark:text-purple-300 dark:hover:border-purple-400'
+                  : 'border-slate-300 bg-white text-slate-700 hover:border-purple-400 hover:text-purple-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-purple-400 dark:hover:text-purple-300'
               }`}
             >
-              <Crown className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+              <Crown className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />
               <span>Super Admin</span>
             </Link>
             <button
               type="button"
               onClick={handleSwitchToStudent}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-teal-300 bg-white px-3.5 py-2 text-xs font-semibold text-teal-800 hover:border-teal-500 hover:bg-teal-50 dark:border-teal-500/40 dark:bg-[#0B2224] dark:text-teal-200 dark:hover:border-teal-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${theme.heroSecondaryButton}`}
             >
-              <ArrowRightLeft className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+              <ArrowRightLeft className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-300" />
               <span>Switch to User View</span>
             </button>
             <button
@@ -361,6 +365,38 @@ export function AdminDashboardPage() {
         </div>
       </section>
 
+      {/* Distinct Indigo/Violet Admin Operations Notification Banner */}
+      {!dismissedNotice && (
+        <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs shadow-xs dark:shadow-none ${theme.notificationCard}`}>
+          <div className="flex items-center gap-3 min-w-0">
+            <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${theme.notificationIcon}`}>
+              <Bell className="h-4 w-4" />
+            </span>
+            <p className="font-medium leading-snug">
+              Operations Notice:{' '}
+              {liveRoomsCount > 0 || upcomingRoomsCount > 0
+                ? `${liveRoomsCount} live BattleZone room${liveRoomsCount === 1 ? '' : 's'} running and ${upcomingRoomsCount} upcoming room${upcomingRoomsCount === 1 ? '' : 's'} queued for launch.`
+                : `All arenas are currently idle. Create a new BattleZone room or add fresh questions to keep learners engaged.`}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              to="/arena"
+              className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${theme.notificationAction}`}
+            >
+              Open Arena Lobby
+            </Link>
+            <button
+              type="button"
+              onClick={() => setDismissedNotice(true)}
+              className="text-xs font-semibold opacity-75 hover:opacity-100 px-2 py-1 rounded cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Distinct Colored Operational Stats Grid */}
       {stats && (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 font-mono tabular-nums">
@@ -375,9 +411,9 @@ export function AdminDashboardPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Create & Control Competitions */}
-        <section className="lg:col-span-6 rounded-2xl border border-teal-200/85 bg-white shadow-xs dark:shadow-none dark:border-teal-500/30 dark:bg-[#0B141A] p-6 space-y-5">
+        <section className={`lg:col-span-6 rounded-2xl border bg-white shadow-xs dark:shadow-none dark:bg-[#091514] p-6 space-y-5 ${theme.panelBorder}`}>
           <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-teal-500/15 text-teal-700 dark:bg-teal-400/15 dark:text-teal-300">
+            <span className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${theme.panelIcon}`}>
               <Swords className="h-4 w-4" />
             </span>
             <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">Create BattleZone Competition</h2>
@@ -393,7 +429,7 @@ export function AdminDashboardPage() {
               value={compTitle}
               onChange={(e) => setCompTitle(e.target.value)}
               placeholder="Competition title (e.g., Weekend Java Streams Sprint)"
-              className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900 placeholder-slate-400 focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-[#060C11] dark:text-white dark:placeholder-slate-500"
+              className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-[#060E0D] dark:text-white dark:placeholder-slate-500"
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <select
@@ -453,7 +489,7 @@ export function AdminDashboardPage() {
             </div>
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 font-semibold text-white hover:bg-teal-500 dark:bg-teal-500 dark:text-slate-950 dark:hover:bg-teal-400 cursor-pointer"
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 font-semibold cursor-pointer ${theme.heroPrimaryButton}`}
             >
               <PlusCircle className="h-4 w-4" />
               <span>Create Competition Room</span>
@@ -469,19 +505,19 @@ export function AdminDashboardPage() {
                   c.status === 'LIVE'
                     ? 'border-emerald-300 bg-emerald-50/75 dark:border-emerald-500/40 dark:bg-emerald-950/25'
                     : c.status === 'UPCOMING'
-                      ? 'border-cyan-200 bg-cyan-50/60 dark:border-cyan-500/30 dark:bg-cyan-950/20'
+                      ? 'border-indigo-200 bg-indigo-50/60 dark:border-indigo-500/30 dark:bg-indigo-950/20'
                       : 'border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#060C11]'
                 }`}
               >
                 <div>
-                  <span className="font-mono font-semibold text-teal-700 dark:text-teal-300 mr-2">{c.roomCode}</span>
+                  <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-300 mr-2">{c.roomCode}</span>
                   <span className="font-semibold text-slate-900 dark:text-white">{c.title}</span>
                   <span
                     className={`ml-2 font-semibold ${
                       c.status === 'LIVE'
                         ? 'text-emerald-700 dark:text-emerald-300'
                         : c.status === 'UPCOMING'
-                          ? 'text-cyan-700 dark:text-cyan-300'
+                          ? 'text-indigo-700 dark:text-indigo-300'
                           : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
@@ -489,7 +525,7 @@ export function AdminDashboardPage() {
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Link to={`/arena/${c.id}`} className="font-medium text-teal-700 dark:text-teal-300 hover:underline">
+                  <Link to={`/arena/${c.id}`} className="font-medium text-indigo-700 dark:text-indigo-300 hover:underline">
                     Open Room
                   </Link>
                   {c.status === 'UPCOMING' && (
@@ -517,9 +553,9 @@ export function AdminDashboardPage() {
         </section>
 
         {/* Add Custom Quiz Question */}
-        <section className="lg:col-span-6 rounded-2xl border border-cyan-200/85 bg-white shadow-xs dark:shadow-none dark:border-cyan-500/30 dark:bg-[#0B141A] p-6 space-y-4">
+        <section className="lg:col-span-6 rounded-2xl border border-indigo-200/85 bg-white shadow-xs dark:shadow-none dark:border-indigo-500/30 dark:bg-[#0E1226] p-6 space-y-4">
           <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-500/15 text-cyan-700 dark:bg-cyan-400/15 dark:text-cyan-300">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-300">
               <BookOpenCheck className="h-4 w-4" />
             </span>
             <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">Add Question to Quiz Bank</h2>
@@ -549,13 +585,13 @@ export function AdminDashboardPage() {
               value={qPrompt}
               onChange={(e) => setQPrompt(e.target.value)}
               placeholder="Question prompt"
-              className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900 placeholder-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-[#060C11] dark:text-white dark:placeholder-slate-500"
+              className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900 placeholder-slate-400 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-[#060915] dark:text-white dark:placeholder-slate-500"
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <input id="admin-q-opt-a" name="optA" aria-label="Option A" type="text" required value={optA} onChange={(e) => setOptA(e.target.value)} placeholder="Option A" className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-[#060C11] dark:text-white dark:placeholder-slate-500" />
-              <input id="admin-q-opt-b" name="optB" aria-label="Option B" type="text" required value={optB} onChange={(e) => setOptB(e.target.value)} placeholder="Option B" className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-[#060C11] dark:text-white dark:placeholder-slate-500" />
-              <input id="admin-q-opt-c" name="optC" aria-label="Option C" type="text" required value={optC} onChange={(e) => setOptC(e.target.value)} placeholder="Option C" className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-[#060C11] dark:text-white dark:placeholder-slate-500" />
-              <input id="admin-q-opt-d" name="optD" aria-label="Option D" type="text" required value={optD} onChange={(e) => setOptD(e.target.value)} placeholder="Option D" className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-[#060C11] dark:text-white dark:placeholder-slate-500" />
+              <input id="admin-q-opt-a" name="optA" aria-label="Option A" type="text" required value={optA} onChange={(e) => setOptA(e.target.value)} placeholder="Option A" className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-[#060915] dark:text-white dark:placeholder-slate-500" />
+              <input id="admin-q-opt-b" name="optB" aria-label="Option B" type="text" required value={optB} onChange={(e) => setOptB(e.target.value)} placeholder="Option B" className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-[#060915] dark:text-white dark:placeholder-slate-500" />
+              <input id="admin-q-opt-c" name="optC" aria-label="Option C" type="text" required value={optC} onChange={(e) => setOptC(e.target.value)} placeholder="Option C" className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-[#060915] dark:text-white dark:placeholder-slate-500" />
+              <input id="admin-q-opt-d" name="optD" aria-label="Option D" type="text" required value={optD} onChange={(e) => setOptD(e.target.value)} placeholder="Option D" className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-[#060915] dark:text-white dark:placeholder-slate-500" />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <select
@@ -564,7 +600,7 @@ export function AdminDashboardPage() {
                 aria-label="Correct option"
                 value={correctLabel}
                 onChange={(e) => setCorrectLabel(e.target.value as any)}
-                className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900 dark:border-slate-700 dark:bg-[#060C11] dark:text-white"
+                className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900 dark:border-slate-700 dark:bg-[#060915] dark:text-white"
               >
                 <option value="A">Correct: A</option>
                 <option value="B">Correct: B</option>
@@ -579,12 +615,12 @@ export function AdminDashboardPage() {
                 value={qExplanation}
                 onChange={(e) => setQExplanation(e.target.value)}
                 placeholder="Explanation shown after submission"
-                className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-[#060C11] dark:text-white dark:placeholder-slate-500"
+                className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-[#060915] dark:text-white dark:placeholder-slate-500"
               />
             </div>
             <button
               type="submit"
-              className="rounded-lg bg-cyan-600 px-4 py-2 font-semibold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400 cursor-pointer"
+              className="rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-500 dark:bg-indigo-500 dark:text-white dark:hover:bg-indigo-400 cursor-pointer"
             >
               Save Question
             </button>
@@ -593,21 +629,21 @@ export function AdminDashboardPage() {
       </div>
 
       {/* User Directory */}
-      <section className="rounded-2xl border border-emerald-200/80 bg-white shadow-xs dark:shadow-none dark:border-emerald-500/25 dark:bg-[#0B141A] p-6">
+      <section className={`rounded-2xl border bg-white shadow-xs dark:shadow-none dark:bg-[#091514] p-6 ${theme.panelBorder}`}>
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
+            <span className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${theme.panelIcon}`}>
               <Users className="h-4 w-4" />
             </span>
             <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">Registered Accounts</h2>
           </div>
-          <Link to="/super-admin" className="text-xs font-semibold text-amber-700 hover:text-amber-800 dark:text-amber-400 dark:hover:text-amber-300">
+          <Link to="/super-admin" className="text-xs font-semibold text-purple-700 hover:text-purple-800 dark:text-purple-300 dark:hover:text-purple-200">
             {isSuperAdmin ? 'Manage Roles & Permissions →' : 'Super Admin Governance →'}
           </Link>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-teal-200/80 bg-teal-50/70 text-teal-900 dark:border-teal-500/25 dark:bg-teal-950/25 dark:text-teal-200">
+            <thead className={`border-b ${theme.tableHeader}`}>
               <tr>
                 <th className="py-2.5 px-3">Account</th>
                 <th className="py-2.5 px-3">Email</th>
@@ -619,7 +655,7 @@ export function AdminDashboardPage() {
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800/70">
               {users.map((u) => (
-                <tr key={u.id} className="hover:bg-teal-50/35 dark:hover:bg-teal-950/15">
+                <tr key={u.id} className={theme.tableRowHover}>
                   <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">
                     {u.fullName} <span className="font-normal text-slate-500 dark:text-slate-400">(@{u.username})</span>
                   </td>
@@ -627,15 +663,15 @@ export function AdminDashboardPage() {
                   <td
                     className={`py-2.5 px-3 font-semibold ${
                       u.role === 'ROLE_SUPER_ADMIN'
-                        ? 'text-amber-700 dark:text-amber-400'
+                        ? 'text-purple-700 dark:text-purple-300'
                         : u.role === 'ROLE_ADMIN'
-                          ? 'text-teal-700 dark:text-teal-300'
+                          ? 'text-emerald-700 dark:text-emerald-300'
                           : 'text-sky-700 dark:text-sky-300'
                     }`}
                   >
                     {formatRoleLabel(u.role)}
                   </td>
-                  <td className="py-2.5 px-3 font-mono font-semibold text-emerald-700 dark:text-emerald-300">{u.planTier ?? 'FREE'}</td>
+                  <td className="py-2.5 px-3 font-mono font-semibold text-indigo-700 dark:text-indigo-300">{u.planTier ?? 'FREE'}</td>
                   <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">{u.currentLevel}</td>
                   <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums text-slate-900 dark:text-white">{u.xpPoints}</td>
                 </tr>

@@ -331,6 +331,351 @@ const STEP_BLUEPRINTS: { phase: string; title: string }[] = [
   { phase: 'Quality & DevOps', title: 'Final Project Demonstration' },
 ];
 
+function buildMermaidErDiagram(meta: ProjectMeta): string {
+  const main = meta.tableName;
+  switch (meta.id) {
+    case 'proj-1':
+      return `erDiagram
+    USERS ||--o{ STUDENTS : "creates / manages"
+    DEPARTMENTS ||--o{ STUDENTS : "groups"
+
+    USERS {
+        BIGINT id PK
+        VARCHAR full_name
+        VARCHAR email UK
+        VARCHAR password_hash
+        VARCHAR role
+    }
+    DEPARTMENTS {
+        BIGINT id PK
+        VARCHAR code UK
+        VARCHAR name
+        TIMESTAMP created_at
+    }
+    STUDENTS {
+        BIGINT id PK
+        VARCHAR reference_code UK
+        VARCHAR title
+        VARCHAR category
+        BIGINT department_id FK
+        BIGINT created_by FK
+        VARCHAR status_label
+    }`;
+
+    case 'proj-2':
+      return `erDiagram
+    USERS ||--o{ EMPLOYEES : "HR manages"
+    USERS ||--o{ AUDIT_LOGS : "records actions"
+
+    USERS {
+        BIGINT id PK
+        VARCHAR full_name
+        VARCHAR email UK
+        VARCHAR password_hash
+        VARCHAR role
+    }
+    EMPLOYEES {
+        BIGINT id PK
+        VARCHAR reference_code UK
+        VARCHAR title
+        VARCHAR category
+        VARCHAR status_label
+        BIGINT managed_by FK
+    }
+    AUDIT_LOGS {
+        BIGINT id PK
+        BIGINT actor_user_id FK
+        VARCHAR actor_email
+        VARCHAR action
+        TIMESTAMP created_at
+    }`;
+
+    case 'proj-3':
+      return `erDiagram
+    USERS ||--o{ QUIZ_ATTEMPTS : "submits"
+    QUIZZES ||--o{ QUIZ_ATTEMPTS : "graded against"
+
+    USERS {
+        BIGINT id PK
+        VARCHAR full_name
+        VARCHAR email UK
+        VARCHAR password_hash
+        VARCHAR role
+    }
+    QUIZZES {
+        BIGINT id PK
+        VARCHAR reference_code UK
+        VARCHAR title
+        VARCHAR category
+        VARCHAR status_label
+    }
+    QUIZ_ATTEMPTS {
+        BIGINT id PK
+        BIGINT user_id FK
+        BIGINT quiz_id FK
+        INT score
+        TIMESTAMP submitted_at
+    }`;
+
+    case 'proj-4':
+      return `erDiagram
+    USERS ||--o{ ORDERS : "places"
+    PRODUCTS ||--o{ ORDERS : "ordered in"
+
+    USERS {
+        BIGINT id PK
+        VARCHAR full_name
+        VARCHAR email UK
+        VARCHAR password_hash
+        VARCHAR role
+    }
+    PRODUCTS {
+        BIGINT id PK
+        VARCHAR reference_code UK
+        VARCHAR title
+        VARCHAR category
+        VARCHAR status_label
+    }
+    ORDERS {
+        BIGINT id PK
+        BIGINT user_id FK
+        BIGINT product_id FK
+        INT quantity
+        DECIMAL total_amount
+        VARCHAR status
+    }`;
+
+    case 'proj-5':
+      return `erDiagram
+    USERS ||--o{ APPLICATIONS : "candidate applies"
+    JOB_POSTINGS ||--o{ APPLICATIONS : "receives"
+
+    USERS {
+        BIGINT id PK
+        VARCHAR full_name
+        VARCHAR email UK
+        VARCHAR password_hash
+        VARCHAR role
+    }
+    JOB_POSTINGS {
+        BIGINT id PK
+        VARCHAR reference_code UK
+        VARCHAR title
+        VARCHAR category
+        VARCHAR status_label
+    }
+    APPLICATIONS {
+        BIGINT id PK
+        BIGINT user_id FK
+        BIGINT job_id FK
+        VARCHAR status
+        TIMESTAMP applied_at
+    }`;
+
+    case 'proj-6':
+      return `erDiagram
+    USERS ||--o{ ENROLLMENTS : "enrolls in"
+    LMS_COURSES ||--o{ ENROLLMENTS : "tracks progress"
+
+    USERS {
+        BIGINT id PK
+        VARCHAR full_name
+        VARCHAR email UK
+        VARCHAR password_hash
+        VARCHAR role
+    }
+    LMS_COURSES {
+        BIGINT id PK
+        VARCHAR reference_code UK
+        VARCHAR title
+        VARCHAR category
+        VARCHAR status_label
+    }
+    ENROLLMENTS {
+        BIGINT id PK
+        BIGINT user_id FK
+        BIGINT course_id FK
+        INT progress_pct
+        TIMESTAMP enrolled_at
+    }`;
+
+    default:
+      return `erDiagram
+    USERS ||--o{ APPOINTMENTS : "doctor schedule"
+    PATIENTS ||--o{ APPOINTMENTS : "books slot"
+
+    USERS {
+        BIGINT id PK
+        VARCHAR full_name
+        VARCHAR email UK
+        VARCHAR password_hash
+        VARCHAR role
+    }
+    ${main.toUpperCase()} {
+        BIGINT id PK
+        VARCHAR reference_code UK
+        VARCHAR title
+        VARCHAR category
+        VARCHAR status_label
+    }
+    APPOINTMENTS {
+        BIGINT id PK
+        BIGINT doctor_id FK
+        BIGINT patient_id FK
+        DATETIME slot_time
+        VARCHAR status
+    }`;
+  }
+}
+
+function buildFullSqlSchema(meta: ProjectMeta, dbName: string): string {
+  const baseHeader = `CREATE DATABASE IF NOT EXISTS ${dbName}
+  CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE ${dbName};
+
+CREATE TABLE IF NOT EXISTS users (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  full_name VARCHAR(120) NOT NULL,
+  email VARCHAR(160) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  role VARCHAR(30) NOT NULL DEFAULT 'ROLE_STUDENT',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;`;
+
+  if (meta.id === 'proj-1') {
+    return `${baseHeader}
+
+CREATE TABLE IF NOT EXISTS departments (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(20) NOT NULL UNIQUE,
+  name VARCHAR(120) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS students (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  reference_code VARCHAR(40) NOT NULL UNIQUE,
+  title VARCHAR(160) NOT NULL,
+  category VARCHAR(80) NOT NULL,
+  status_label VARCHAR(40) NOT NULL DEFAULT 'ACTIVE',
+  department_id BIGINT NULL,
+  created_by BIGINT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_students_title (title),
+  INDEX idx_students_category (category),
+  CONSTRAINT fk_students_dept FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE SET NULL,
+  CONSTRAINT fk_students_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+INSERT IGNORE INTO departments (code, name) VALUES ('CSE', 'Computer Science');
+INSERT IGNORE INTO students (reference_code, title, category, status_label, department_id)
+VALUES ('${meta.sampleCode}', '${meta.sampleTitle}', '${meta.sampleCategory}', 'ACTIVE', 1);`;
+  }
+
+  let thirdTableSql = '';
+  switch (meta.id) {
+    case 'proj-2':
+      thirdTableSql = `
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  actor_user_id BIGINT NULL,
+  actor_email VARCHAR(160) NOT NULL,
+  action VARCHAR(60) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_audit_actor FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;`;
+      break;
+    case 'proj-3':
+      thirdTableSql = `
+CREATE TABLE IF NOT EXISTS quiz_attempts (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  quiz_id BIGINT NOT NULL,
+  score INT NOT NULL DEFAULT 0,
+  submitted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_attempt_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_attempt_quiz FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
+) ENGINE=InnoDB;`;
+      break;
+    case 'proj-4':
+      thirdTableSql = `
+CREATE TABLE IF NOT EXISTS orders (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  product_id BIGINT NOT NULL,
+  quantity INT NOT NULL DEFAULT 1,
+  total_amount DECIMAL(10, 2) NOT NULL,
+  status VARCHAR(30) NOT NULL DEFAULT 'PLACED',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_order_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_order_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE RESTRICT
+) ENGINE=InnoDB;`;
+      break;
+    case 'proj-5':
+      thirdTableSql = `
+CREATE TABLE IF NOT EXISTS applications (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  job_id BIGINT NOT NULL,
+  status VARCHAR(30) NOT NULL DEFAULT 'APPLIED',
+  applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_job_candidate (job_id, user_id),
+  CONSTRAINT fk_app_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_app_job FOREIGN KEY (job_id) REFERENCES job_postings(id) ON DELETE CASCADE
+) ENGINE=InnoDB;`;
+      break;
+    case 'proj-6':
+      thirdTableSql = `
+CREATE TABLE IF NOT EXISTS enrollments (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  course_id BIGINT NOT NULL,
+  progress_pct INT NOT NULL DEFAULT 0,
+  enrolled_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_user_course (user_id, course_id),
+  CONSTRAINT fk_enroll_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_enroll_course FOREIGN KEY (course_id) REFERENCES lms_courses(id) ON DELETE CASCADE
+) ENGINE=InnoDB;`;
+      break;
+    default:
+      thirdTableSql = `
+CREATE TABLE IF NOT EXISTS appointments (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  doctor_id BIGINT NOT NULL,
+  patient_id BIGINT NOT NULL,
+  slot_time DATETIME NOT NULL,
+  status VARCHAR(30) NOT NULL DEFAULT 'BOOKED',
+  UNIQUE KEY uq_doctor_slot (doctor_id, slot_time),
+  CONSTRAINT fk_appt_doctor FOREIGN KEY (doctor_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_appt_patient FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE CASCADE
+) ENGINE=InnoDB;`;
+      break;
+  }
+
+  const managedByCol = meta.id === 'proj-2' ? '\n  managed_by BIGINT NULL,' : '';
+  const managedByFk =
+    meta.id === 'proj-2'
+      ? ',\n  CONSTRAINT fk_employees_manager FOREIGN KEY (managed_by) REFERENCES users(id) ON DELETE SET NULL'
+      : '';
+
+  return `${baseHeader}
+
+CREATE TABLE IF NOT EXISTS ${meta.tableName} (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  reference_code VARCHAR(40) NOT NULL UNIQUE,
+  title VARCHAR(160) NOT NULL,
+  category VARCHAR(80) NOT NULL,
+  status_label VARCHAR(40) NOT NULL DEFAULT 'ACTIVE',${managedByCol}
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_${meta.tableName}_title (title),
+  INDEX idx_${meta.tableName}_category (category)${managedByFk}
+) ENGINE=InnoDB;
+${thirdTableSql}
+
+INSERT IGNORE INTO ${meta.tableName} (reference_code, title, category, status_label)
+VALUES ('${meta.sampleCode}', '${meta.sampleTitle}', '${meta.sampleCategory}', 'ACTIVE');`;
+}
+
 function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: string): {
   ideName: string;
   whereToCode: string;
@@ -347,70 +692,212 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
   testingGuide: string;
 } {
   const e = meta.entityName;
-  const eLow = e.charAt(0).toLowerCase() + e.slice(1);
   const p = meta.pkg;
   const dbName = `${p}_db`;
 
   switch (stepNumber) {
     case 1:
-    case 2:
-    case 3:
-    case 4:
-    case 5:
-    case 6: {
-      const docName =
-        stepNumber === 1
-          ? 'README.md'
-          : stepNumber === 6
-            ? 'docs/tech-stack.json'
-            : `docs/${meta.slug}-specs.json`;
-      const docContent =
-        stepNumber === 1
-          ? `{\n  "project": "${meta.title}",\n  "goal": "${meta.tagline}",\n  "backendPort": 8080,\n  "frontendPort": 5173,\n  "database": "MySQL 8 (${dbName})"\n}`
-          : stepNumber === 6
-            ? JSON.stringify(
-                {
-                  project: meta.title,
-                  ideBackend: 'IntelliJ IDEA Community (or Spring Tool Suite)',
-                  ideFrontend: 'Visual Studio Code (VS Code)',
-                  ideDatabase: 'MySQL Workbench 8',
-                  backend: ['Java 21 LTS', 'Spring Boot 3.4', 'Spring Data JPA', 'Spring Security + JJWT'],
-                  frontend: ['React 19', 'TypeScript', 'Vite', 'Axios', 'Tailwind CSS'],
-                  database: 'MySQL 8 InnoDB',
-                },
-                null,
-                2
-              )
-            : JSON.stringify(
-                {
-                  project: meta.title,
-                  step: stepTitle,
-                  problemStatement: meta.problemStatement,
-                  functionalRequirements: meta.functionalRequirements,
-                  nonFunctionalRequirements: meta.nonFunctionalRequirements,
-                },
-                null,
-                2
-              );
       return {
         ideName: 'VS Code / Docs Workspace',
-        whereToCode: `Create root project folder ${meta.slug}/ and open it in VS Code`,
-        technologiesUsed: ['Markdown / JSON Specs', 'System Architecture', 'REST Contract Planning'],
-        whatBuilding: `${stepTitle} blueprint for ${meta.title}.`,
+        whereToCode: `Create root folder ${meta.slug}/ and add README.md`,
+        technologiesUsed: ['Markdown Docs', 'System Scope', 'Port Mapping'],
+        whatBuilding: `Project Overview & Engineering README for ${meta.title}.`,
         whyBuilding:
-          'Before writing Java or React code, every engineer maps what the user does, which stack handles each layer, and how endpoints match database tables.',
+          'A clear README establishes exact local ports (React :5173, Spring Boot :8080, MySQL :3306), core modules, and verification criteria from day one.',
         howToDoIt: [
-          `Create an empty parent folder named ${meta.slug}/ with two subfolders: backend/ and frontend/.`,
-          `Open ${meta.slug}/ in VS Code and create ${docName} to document ${stepTitle.toLowerCase()}.`,
-          'Confirm every functional flow maps cleanly to a REST endpoint and MySQL table before starting coding.',
+          `Create an empty project workspace folder named ${meta.slug}/ with backend/ and frontend/ directories.`,
+          'Add README.md inside the root folder documenting architecture overview, ports, and features.',
+          'Review all 33 steps in the left sidebar to understand how database, API, security, and UI fit together.',
         ],
-        files: [{ path: docName, language: 'json', content: docContent }],
-        codeExplanation: `Captures ${stepTitle} inside ${docName} so your backend APIs and React UI stay aligned across all 33 steps.`,
+        files: [
+          {
+            path: 'README.md',
+            language: 'md',
+            content: `# ${meta.title}\n\n> ${meta.tagline}\n\n## Core Stack\n- **Backend:** Java 21 + Spring Boot 3.4 + Spring Data JPA + Spring Security (JWT)\n- **Database:** MySQL 8 (\`${dbName}\` on port \`3306\`)\n- **Frontend:** React 19 + TypeScript + Vite + Tailwind CSS (\`http://localhost:5173\`)\n\n## API Surface\n- \`POST /api/auth/register\` & \`POST /api/auth/login\`\n- \`GET | POST | PUT | DELETE ${meta.endpoint}\`\n\n## Quick Run Order\n1. Execute \`backend/src/main/resources/db/schema_${meta.tableName}.sql\` in MySQL 8.\n2. Start Spring Boot backend (\`cd backend && mvn spring-boot:run\`) on port \`8080\`.\n3. Start React frontend (\`cd frontend && npm run dev\`) on port \`5173\`.`,
+          },
+        ],
+        codeExplanation:
+          'Documents the project scope, ports, API endpoints, and startup order in clean Markdown.',
         runCommand: `mkdir -p ${meta.slug}/backend ${meta.slug}/frontend ${meta.slug}/docs`,
-        expectedOutput: `Workspace ready: ${meta.slug}/docs/, ${meta.slug}/backend/, ${meta.slug}/frontend/`,
-        testingGuide: `Review ${docName} and verify all ${meta.functionalRequirements.length} core flows are covered.`,
+        expectedOutput: `Workspace folders created: ${meta.slug}/docs/, backend/, frontend/`,
+        testingGuide: `Verify README.md renders cleanly in VS Code Markdown Preview (Cmd/Ctrl+Shift+V).`,
       };
-    }
+
+    case 2:
+      return {
+        ideName: 'VS Code / Docs Workspace',
+        whereToCode: `docs/problem-statement.md`,
+        technologiesUsed: ['Product Discovery', 'Domain Modeling', 'Persona Analysis'],
+        whatBuilding: `Real-world problem definition and target user personas for ${meta.title}.`,
+        whyBuilding:
+          'Defining the exact failure modes of legacy manual workflows ensures every validation rule, index, and RBAC permission solves a real engineering pain point.',
+        howToDoIt: [
+          `Create docs/problem-statement.md inside ${meta.slug}/.`,
+          'List current bottlenecks (duplicate records, unauthenticated spreadsheets, missing audit trails).',
+          'Map each user persona to its allowed Spring Security role.',
+        ],
+        files: [
+          {
+            path: 'docs/problem-statement.md',
+            language: 'md',
+            content: `# Problem Statement — ${meta.title}\n\n## Real-World Bottleneck\n${meta.problemStatement}\n\n## Pain Points Solved\n1. **Data Integrity:** Enforces unique \`${meta.codeLabel}\` constraints at both Java DTO and MySQL \`UNIQUE\` index levels.\n2. **Access Control:** Replaces shared spreadsheets with stateless JWT authentication and \`@PreAuthorize\` RBAC guards.\n3. **Query Speed:** Eliminates full-table scans via indexed search + Spring \`Pageable\` pagination.\n\n## Sample Seed Domain Record\n- **${meta.codeLabel}:** \`${meta.sampleCode}\`\n- **${meta.titleLabel}:** \`${meta.sampleTitle}\`\n- **${meta.categoryLabel}:** \`${meta.sampleCategory}\``,
+          },
+        ],
+        codeExplanation:
+          'Translates the domain challenge into concrete database uniqueness, role security, and pagination requirements.',
+        expectedOutput: `Saved docs/problem-statement.md with personas & domain constraints.`,
+        testingGuide: 'Confirm every pain point maps directly to a concrete feature in Steps 10–26.',
+      };
+
+    case 3:
+      return {
+        ideName: 'VS Code / Docs Workspace',
+        whereToCode: 'docs/requirements-gathering.json',
+        technologiesUsed: ['REST Contract Planning', 'User Stories', 'RBAC Matrix'],
+        whatBuilding: `Structured user stories and API contract plan for ${meta.title}.`,
+        whyBuilding:
+          'Aligning endpoint paths, HTTP methods, and auth roles before coding avoids frontend/backend mismatches later.',
+        howToDoIt: [
+          'Create docs/requirements-gathering.json.',
+          'Verify public endpoints (/api/auth/**) vs authenticated endpoints.',
+          'Confirm role permissions for Admin-only DELETE operations.',
+        ],
+        files: [
+          {
+            path: 'docs/requirements-gathering.json',
+            language: 'json',
+            content: JSON.stringify(
+              {
+                project: meta.title,
+                actors: ['ROLE_STUDENT / Standard User', 'ROLE_ADMIN'],
+                endpoints: [
+                  { method: 'POST', path: '/api/auth/register', auth: 'Public', purpose: 'Register account + return JWT' },
+                  { method: 'POST', path: '/api/auth/login', auth: 'Public', purpose: 'Authenticate + return JWT' },
+                  { method: 'GET', path: `${meta.endpoint}?q=&page=0&size=20`, auth: 'Bearer JWT', purpose: 'Paginated search' },
+                  { method: 'POST', path: meta.endpoint, auth: 'Bearer JWT', purpose: `Create ${meta.entityName}` },
+                  { method: 'PUT', path: `${meta.endpoint}/{id}`, auth: 'Bearer JWT', purpose: `Update ${meta.entityName}` },
+                  { method: 'DELETE', path: `${meta.endpoint}/{id}`, auth: 'ROLE_ADMIN', purpose: `Delete ${meta.entityName}` },
+                ],
+              },
+              null,
+              2
+            ),
+          },
+        ],
+        codeExplanation:
+          'Defines every HTTP route, required authorization level, and domain purpose before writing Java controllers.',
+        expectedOutput: 'Complete 6-route REST contract documented in docs/requirements-gathering.json.',
+        testingGuide: 'Cross-check endpoint URLs against Step 16 Controller and Step 26 React Axios calls.',
+      };
+
+    case 4:
+      return {
+        ideName: 'VS Code / Docs Workspace',
+        whereToCode: 'docs/functional-requirements.json',
+        technologiesUsed: ['Functional Specs', 'Acceptance Criteria', 'CRUD Matrix'],
+        whatBuilding: `Functional requirements & acceptance criteria specification for ${meta.title}.`,
+        whyBuilding:
+          'Each functional requirement acts as a checklist item you will verify in Postman (Step 28) and React UI (Step 26).',
+        howToDoIt: [
+          'Create docs/functional-requirements.json.',
+          'Trace each functional item to its exact Spring Boot service method and React handler.',
+        ],
+        files: [
+          {
+            path: 'docs/functional-requirements.json',
+            language: 'json',
+            content: JSON.stringify(
+              {
+                project: meta.title,
+                functionalRequirements: meta.functionalRequirements.map((req, idx) => ({
+                  id: `FR-${String(idx + 1).padStart(2, '0')}`,
+                  requirement: req,
+                  verifiedInStep: idx === 0 ? 'Step 17 & 22 (JWT)' : idx === 1 ? 'Step 16 & 26 (CRUD)' : 'Step 14 & 15 (Pageable)',
+                })),
+              },
+              null,
+              2
+            ),
+          },
+        ],
+        codeExplanation:
+          'Maps each functional specification to the exact implementation step where it is built and tested.',
+        expectedOutput: `${meta.functionalRequirements.length} Functional Requirements tracked with FR IDs.`,
+        testingGuide: 'Review all FR items and ensure none are missing from your Sprint backlog.',
+      };
+
+    case 5:
+      return {
+        ideName: 'VS Code / Docs Workspace',
+        whereToCode: 'docs/non-functional-requirements.json',
+        technologiesUsed: ['Security Standards', 'Latency SLAs', 'Validation Guarantees'],
+        whatBuilding: `Non-functional quality, security, and performance SLAs for ${meta.title}.`,
+        whyBuilding:
+          'Production interviews always probe NFRs: password hashing cost, SQL injection protection, DTO encapsulation, and index performance.',
+        howToDoIt: [
+          'Create docs/non-functional-requirements.json.',
+          'Note BCrypt cost factor 12, B-Tree indexes on search columns, and stateless JWT expiry.',
+        ],
+        files: [
+          {
+            path: 'docs/non-functional-requirements.json',
+            language: 'json',
+            content: JSON.stringify(
+              {
+                project: meta.title,
+                nonFunctionalRequirements: meta.nonFunctionalRequirements.map((nfr, idx) => ({
+                  id: `NFR-${String(idx + 1).padStart(2, '0')}`,
+                  specification: nfr,
+                  enforcementLayer: idx === 0 ? 'Spring Security BCrypt(12)' : idx === 1 ? 'MySQL InnoDB B-Tree Index' : 'React + @Valid DTO',
+                })),
+              },
+              null,
+              2
+            ),
+          },
+        ],
+        codeExplanation:
+          'Documents the exact security and performance safeguards enforced across backend, database, and UI layers.',
+        expectedOutput: `${meta.nonFunctionalRequirements.length} Non-Functional SLAs documented.`,
+        testingGuide: 'Keep these exact numbers ready for System Design and Project Viva questions.',
+      };
+
+    case 6:
+      return {
+        ideName: 'VS Code / Docs Workspace',
+        whereToCode: 'docs/tech-stack.json',
+        technologiesUsed: ['Java 21 LTS', 'Spring Boot 3.4', 'React 19 + Vite', 'MySQL 8'],
+        whatBuilding: `Approved technology stack & IDE assignment for ${meta.title}.`,
+        whyBuilding:
+          'Standardizing exact framework versions prevents compatibility issues (such as Spring Boot 3.4 + Jakarta EE 10 imports vs legacy javax.*).',
+        howToDoIt: [
+          'Create docs/tech-stack.json in your workspace.',
+          'Confirm IntelliJ IDEA handles backend/, VS Code handles frontend/, and MySQL Workbench handles schema scripts.',
+        ],
+        files: [
+          {
+            path: 'docs/tech-stack.json',
+            language: 'json',
+            content: JSON.stringify(
+              {
+                project: meta.title,
+                ideBackend: 'IntelliJ IDEA Community (or Spring Tool Suite)',
+                ideFrontend: 'Visual Studio Code (VS Code)',
+                ideDatabase: 'MySQL Workbench 8',
+                backend: ['Java 21 LTS', 'Spring Boot 3.4.0', 'Spring Data JPA (Hibernate 6)', 'Spring Security 6 + JJWT 0.12.6'],
+                frontend: ['React 19', 'TypeScript 5.7', 'Vite 6', 'Axios 1.7', 'Tailwind CSS v4'],
+                database: 'MySQL 8 InnoDB (utf8mb4_unicode_ci)',
+              },
+              null,
+              2
+            ),
+          },
+        ],
+        codeExplanation:
+          'Locks down compatible versions of Java, Spring Boot, JJWT, React, Tailwind v4, and MySQL 8.',
+        expectedOutput: 'Technology stack matrix saved in docs/tech-stack.json.',
+        testingGuide: 'Ensure all local SDKs (JDK 21, Node 20+, MySQL 8) match the declared versions.',
+      };
 
     case 7:
       return {
@@ -419,7 +906,7 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
         technologiesUsed: ['JDK 21', 'Apache Maven 3.9+', 'Node.js 20+', 'Spring Boot 3.4', 'React 19 + Vite'],
         whatBuilding: 'Complete Maven backend dependencies (pom.xml) and React Vite frontend setup (package.json).',
         whyBuilding:
-          'IntelliJ IDEA reads pom.xml to download Spring Boot, JPA, Security, JWT, and MySQL drivers automatically, while VS Code uses package.json to install React, Axios, Router, and Tailwind.',
+          'IntelliJ IDEA reads pom.xml to download Spring Boot, JPA, Security, JWT, and MySQL drivers automatically, while VS Code uses package.json to install React, Vite React plugin, Axios, Router, and Tailwind.',
         howToDoIt: [
           'Install JDK 21, Node.js 20 LTS, MySQL 8, IntelliJ IDEA Community, and VS Code.',
           'Create backend/pom.xml with the XML below, then open the backend/ folder in IntelliJ IDEA (wait for Maven sync to finish).',
@@ -482,6 +969,7 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
                   '@tailwindcss/vite': '^4.0.0',
                   '@types/react': '^19.0.0',
                   '@types/react-dom': '^19.0.0',
+                  '@vitejs/plugin-react': '^4.3.4',
                   tailwindcss: '^4.0.0',
                   typescript: '^5.7.0',
                   vite: '^6.0.0',
@@ -493,25 +981,24 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
           },
         ],
         codeExplanation:
-          'pom.xml provisions Spring MVC, Spring Data JPA, Spring Security, Bean Validation, MySQL JDBC, and JJWT. package.json installs React 19, Axios, React Router, and Tailwind CSS v4.',
+          'pom.xml provisions Spring MVC, Spring Data JPA, Spring Security, Bean Validation, MySQL JDBC, and JJWT. package.json installs React 19, @vitejs/plugin-react, Axios, React Router, and Tailwind CSS v4.',
         runCommand: 'java -version && mvn -v && node -v && cd frontend && npm install',
         expectedOutput: 'openjdk version "21" | Apache Maven 3.9 | v20.x | added packages in frontend/node_modules',
         testingGuide: 'Confirm IntelliJ IDEA shows zero red Maven errors in the Maven panel and frontend/node_modules exists.',
       };
 
     case 8:
-    case 9:
       return {
-        ideName: 'IntelliJ IDEA (backend/) + VS Code (frontend/)',
-        whereToCode: `backend/src/main/resources/application.yml & frontend/.env`,
-        technologiesUsed: ['Spring Boot YAML Config', 'HikariCP', 'Vite Env Variables', '@SpringBootApplication'],
-        whatBuilding: `${stepTitle}: Spring Boot application.yml, main Application entry class, and React .env connection URL.`,
+        ideName: 'IntelliJ IDEA Community',
+        whereToCode: `backend/src/main/resources/application.yml & ${e}Application.java`,
+        technologiesUsed: ['Spring Boot YAML Config', 'HikariCP', '@SpringBootApplication'],
+        whatBuilding: `Layered request-flow configuration (application.yml) and ${e}Application.java entry point.`,
         whyBuilding:
-          'Spring Boot listens on port 8080 and connects to MySQL using environment variables, while React Vite runs on port 5173 and points Axios to http://localhost:8080/api.',
+          'Spring Boot listens on port 8080, manages a HikariCP MySQL connection pool, and injects secrets via environment variables rather than hardcoding credentials.',
         howToDoIt: [
           'In IntelliJ IDEA, create backend/src/main/resources/application.yml.',
-          `Create the Spring Boot entry class ${e}Application.java inside package com.javamastery.${p}.`,
-          'In VS Code, create frontend/.env and add VITE_API_BASE_URL=http://localhost:8080/api (never commit real DB passwords to Git).',
+          `Create ${e}Application.java inside package com.javamastery.${p}.`,
+          'Configure DB_USERNAME, DB_PASSWORD, and JWT_SECRET in IntelliJ Run Configurations.',
         ],
         files: [
           {
@@ -524,6 +1011,32 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
             language: 'java',
             content: `package com.javamastery.${p};\n\nimport org.springframework.boot.SpringApplication;\nimport org.springframework.boot.autoconfigure.SpringBootApplication;\n\n@SpringBootApplication\npublic class ${e}Application {\n    public static void main(String[] args) {\n        SpringApplication.run(${e}Application.class, args);\n    }\n}`,
           },
+        ],
+        codeExplanation:
+          'Binds Spring Boot to port 8080, connects Hibernate/HikariCP to MySQL 8, enables CORS origins, and declares the @SpringBootApplication entry class.',
+        runCommand: 'export DB_USERNAME=root DB_PASSWORD=your_mysql_password JWT_SECRET=change-this-32-char-secret-key-1234',
+        expectedOutput: 'Backend configured on :8080 targeting jdbc:mysql://localhost:3306/' + dbName,
+        testingGuide: 'Verify IntelliJ Run Configuration includes DB_PASSWORD and a 32+ char JWT_SECRET.',
+      };
+
+    case 9:
+      return {
+        ideName: 'IntelliJ IDEA (backend/) + VS Code (frontend/)',
+        whereToCode: 'docs/folder-structure.md & frontend/.env.example',
+        technologiesUsed: ['Layered Spring Architecture', 'Vite Environment Variables', 'Clean Package Layout'],
+        whatBuilding: `Standardized backend & frontend directory tree and React .env template for ${meta.title}.`,
+        whyBuilding:
+          'Organizing classes into entity, repository, service, controller, dto, exception, config, and security packages keeps business rules decoupled from HTTP and SQL.',
+        howToDoIt: [
+          `Create the subpackages under backend/src/main/java/com/javamastery/${p}/ shown in docs/folder-structure.md.`,
+          'In VS Code, create frontend/.env.example and copy it to frontend/.env with VITE_API_BASE_URL=http://localhost:8080/api.',
+        ],
+        files: [
+          {
+            path: 'docs/folder-structure.md',
+            language: 'md',
+            content: `# Folder Structure — ${meta.title}\n\n\`\`\`text\n${meta.slug}/\n├── backend/                            # Open in IntelliJ IDEA\n│   ├── pom.xml\n│   └── src/main/\n│       ├── java/com/javamastery/${p}/\n│       │   ├── ${e}Application.java\n│       │   ├── config/SecurityConfig.java\n│       │   ├── security/{JwtService,JwtAuthenticationFilter}.java\n│       │   ├── entity/{User,${e}}.java\n│       │   ├── repository/{User,${e}}Repository.java\n│       │   ├── dto/{AuthDtos,${e}Dto,${e}Request}.java\n│       │   ├── service/${e}Service.java\n│       │   ├── controller/{Auth,${e}}Controller.java\n│       │   └── exception/GlobalExceptionHandler.java\n│       └── resources/\n│           ├── application.yml\n│           └── db/schema_${meta.tableName}.sql\n└── frontend/                           # Open in VS Code\n    ├── package.json\n    ├── vite.config.ts\n    ├── .env\n    └── src/\n        ├── main.tsx & App.tsx\n        ├── services/api.ts\n        └── pages/${e}Page.tsx\n\`\`\``,
+          },
           {
             path: 'frontend/.env.example',
             language: 'env',
@@ -531,38 +1044,90 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
           },
         ],
         codeExplanation:
-          'Binds Spring Boot to port 8080, configures MySQL + JPA, declares allowed frontend origins for CORS, and exposes the main @SpringBootApplication launcher.',
-        runCommand: 'export DB_USERNAME=root DB_PASSWORD=your_mysql_password JWT_SECRET=change-this-32-char-secret-key-1234',
-        expectedOutput: 'Environment variables exported & folder tree ready for backend + frontend.',
-        testingGuide: 'Verify IntelliJ Run Configuration includes DB_PASSWORD and JWT_SECRET env vars.',
+          'Establishes the exact package boundaries for Spring Boot and folder structure for React Vite.',
+        runCommand: `cp frontend/.env.example frontend/.env`,
+        expectedOutput: 'All backend Java packages and frontend/.env initialized.',
+        testingGuide: 'Confirm frontend/.env is listed in .gitignore so local overrides stay untracked.',
       };
 
     case 10:
+      return {
+        ideName: 'MySQL Workbench / Architecture Docs',
+        whereToCode: `docs/database-design-${meta.tableName}.md`,
+        technologiesUsed: ['3NF Normalization', 'InnoDB Engine', 'B-Tree Indexing', 'Foreign Key Constraints'],
+        whatBuilding: `3-Table Relational Database Design & Normalization Spec for ${dbName}.`,
+        whyBuilding:
+          'Designing 1NF/2NF/3NF tables, unique keys, and B-Tree indexes before running DDL prevents data anomalies and slow wildcard queries.',
+        howToDoIt: [
+          'Review the 3 tables in this schema: users, ' + meta.tableName + ', and ' + (meta.erEntities[2]?.name ?? 'relations') + '.',
+          'Verify every natural unique identifier (email, reference_code) has a UNIQUE constraint.',
+          'Verify search columns (title, category) carry B-Tree indexes for sub-50ms paginated queries.',
+        ],
+        files: [
+          {
+            path: `docs/database-design-${meta.tableName}.md`,
+            language: 'md',
+            content: `# Database Design — ${dbName} (MySQL 8 InnoDB)\n\n## Normalization Checklist (3NF)\n- **1NF:** Atomic columns across \`users\`, \`${meta.tableName}\`, and \`${meta.erEntities[2]?.name ?? 'relations'}\`.\n- **2NF:** Surrogate \`BIGINT AUTO_INCREMENT PRIMARY KEY\` on every table; no partial key dependencies.\n- **3NF:** Transitive attributes extracted into dedicated relational tables connected via Foreign Keys.\n\n## Table Summary\n${meta.erEntities
+              .map((ent) => `### \`${ent.name}\`\n- **Columns:** ${ent.columns.join(', ')}\n- **Purpose / Relations:** ${ent.relations}`)
+              .join('\n\n')}`,
+          },
+        ],
+        codeExplanation:
+          'Documents Third Normal Form (3NF) design decisions, primary/unique constraints, and B-Tree indexes for all 3 project tables.',
+        expectedOutput: `3-table normalized schema specification verified for ${dbName}.`,
+        testingGuide: 'Cross-check column names against the ER Diagram in Step 11 and SQL script in Step 12.',
+      };
+
     case 11:
+      return {
+        ideName: 'DevSpace ER Visualizer + Mermaid',
+        whereToCode: `docs/er-diagram-${meta.slug}.mmd`,
+        technologiesUsed: ['Entity-Relationship Modeling', 'Crow’s-Foot Cardinality', 'Mermaid erDiagram', 'Foreign Keys'],
+        whatBuilding: `Visual & Mermaid Entity-Relationship Diagram linking users, ${meta.tableName}, and ${meta.erEntities[2]?.name ?? 'relations'}.`,
+        whyBuilding:
+          'An ER diagram makes cardinality (1:N), primary keys (PK), foreign keys (FK), and unique constraints (UK) crystal clear before executing SQL DDL.',
+        howToDoIt: [
+          'Inspect the interactive ER diagram rendered above: click any table card to highlight its foreign-key relationships.',
+          `Save docs/er-diagram-${meta.slug}.mmd in your repo so GitHub automatically renders the diagram in Markdown/Mermaid.`,
+          'Proceed to Step 12 to execute the matching 3-table MySQL CREATE TABLE script.',
+        ],
+        files: [
+          {
+            path: `docs/er-diagram-${meta.slug}.mmd`,
+            language: 'mermaid',
+            content: buildMermaidErDiagram(meta),
+          },
+        ],
+        codeExplanation:
+          'Models the 3 relational entities and their exact PK/FK/UK cardinality connectors matching the MySQL schema in Step 12.',
+        expectedOutput: `ER diagram verified: ${meta.erEntities.map((ent) => ent.name).join(' <-> ')}`,
+        testingGuide: 'Click each entity card in the interactive ER diagram above to verify every FK column and cardinality.',
+      };
+
     case 12:
       return {
         ideName: 'MySQL Workbench / MySQL 8 CLI',
         whereToCode: `backend/src/main/resources/db/schema_${meta.tableName}.sql`,
-        technologiesUsed: ['MySQL 8', 'InnoDB Engine', 'B-Tree Indexes', 'SQL DDL + Seed Data'],
-        whatBuilding: `Normalized MySQL 8 database (${dbName}), users auth table, ${meta.tableName} table, and starter rows.`,
+        technologiesUsed: ['MySQL 8', 'InnoDB Engine', 'FOREIGN KEY Constraints', 'SQL DDL + Seed Data'],
+        whatBuilding: `Complete 3-table MySQL 8 schema (${dbName}), foreign keys, indexes, and starter seed rows.`,
         whyBuilding:
-          'Creating the database and tables first lets you inspect real rows in MySQL Workbench and guarantees Spring Data JPA maps to clean, indexed columns.',
+          'Running the DDL script first creates all 3 relational tables with real foreign-key enforcement and lets you verify sample rows in MySQL Workbench.',
         howToDoIt: [
           'Open MySQL Workbench (or run mysql -u root -p in terminal).',
-          `Copy schema_${meta.tableName}.sql and execute the entire script (Lightning bolt icon in Workbench).`,
-          `Run SELECT * FROM ${dbName}.${meta.tableName}; to verify the seeded sample row appears.`,
+          `Execute schema_${meta.tableName}.sql to create ${dbName}, users, ${meta.tableName}, and ${meta.erEntities[2]?.name ?? 'relations'}.`,
+          `Run SHOW TABLES; and SELECT * FROM ${dbName}.${meta.tableName}; to verify the seeded sample row.`,
         ],
         files: [
           {
             path: `backend/src/main/resources/db/schema_${meta.tableName}.sql`,
             language: 'sql',
-            content: `CREATE DATABASE IF NOT EXISTS ${dbName}\n  CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\nUSE ${dbName};\n\nCREATE TABLE IF NOT EXISTS users (\n  id BIGINT AUTO_INCREMENT PRIMARY KEY,\n  full_name VARCHAR(120) NOT NULL,\n  email VARCHAR(160) NOT NULL UNIQUE,\n  password_hash VARCHAR(255) NOT NULL,\n  role VARCHAR(30) NOT NULL DEFAULT 'ROLE_STUDENT',\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP\n) ENGINE=InnoDB;\n\nCREATE TABLE IF NOT EXISTS ${meta.tableName} (\n  id BIGINT AUTO_INCREMENT PRIMARY KEY,\n  reference_code VARCHAR(40) NOT NULL UNIQUE,\n  title VARCHAR(160) NOT NULL,\n  category VARCHAR(80) NOT NULL,\n  status_label VARCHAR(40) NOT NULL DEFAULT 'ACTIVE',\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  INDEX idx_${meta.tableName}_title (title),\n  INDEX idx_${meta.tableName}_category (category)\n) ENGINE=InnoDB;\n\nINSERT IGNORE INTO ${meta.tableName} (reference_code, title, category, status_label)\nVALUES ('${meta.sampleCode}', '${meta.sampleTitle}', '${meta.sampleCategory}', 'ACTIVE');`,
+            content: buildFullSqlSchema(meta, dbName),
           },
         ],
         codeExplanation:
-          'Creates the InnoDB database with UTF-8MB4 encoding, users table for JWT login, main indexed domain table, and one initial seed record.',
+          `Creates the ${dbName} InnoDB database with UTF-8MB4 encoding, all 3 relational tables with FOREIGN KEY constraints, B-Tree search indexes, and starter seed data.`,
         runCommand: `mysql -u root -p < backend/src/main/resources/db/schema_${meta.tableName}.sql`,
-        expectedOutput: `Database ${dbName} created | Tables: users, ${meta.tableName} | 1 seed row inserted`,
+        expectedOutput: `Database ${dbName} created | Tables: ${meta.erEntities.map((ent) => ent.name).join(', ')}`,
         dbResult: `| id | reference_code | title | category | status_label |\n| 1 | ${meta.sampleCode} | ${meta.sampleTitle} | ${meta.sampleCategory} | ACTIVE |`,
         testingGuide: `In MySQL Workbench run: USE ${dbName}; SHOW TABLES; SELECT * FROM ${meta.tableName};`,
       };
@@ -653,22 +1218,20 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
         codeExplanation:
           'Enforces unique code checks before insert, converts entities into immutable DTOs, and wraps writes in ACID transactions.',
         expectedOutput: `${e}Service compiled and wired via constructor injection.`,
-        testingGuide: 'Confirm create() throws IllegalStateException on duplicate codes so GlobalExceptionHandler returns HTTP 409/400.',
+        testingGuide: 'Confirm create() throws IllegalStateException on duplicate codes so GlobalExceptionHandler returns HTTP 409 Conflict.',
       };
 
     case 16:
-    case 17:
       return {
         ideName: 'IntelliJ IDEA Community',
-        whereToCode: `backend/src/main/java/com/javamastery/${p}/controller/`,
+        whereToCode: `backend/src/main/java/com/javamastery/${p}/controller/${e}Controller.java`,
         technologiesUsed: ['Spring Web MVC', '@RestController', 'ResponseEntity', '@PreAuthorize'],
-        whatBuilding: `${e}Controller.java (${meta.endpoint}) and AuthController.java (/api/auth/register, /api/auth/login).`,
+        whatBuilding: `Domain CRUD controller ${e}Controller.java mapped to ${meta.endpoint}.`,
         whyBuilding:
-          'Controllers expose JSON HTTP endpoints that React calls via Axios. AuthController issues the JWT token required by protected routes.',
+          'Separates HTTP request binding, Pageable query extraction, and method-level RBAC guards cleanly from business logic.',
         howToDoIt: [
           `Create package com.javamastery.${p}.controller in IntelliJ IDEA.`,
-          `Create ${e}Controller.java with GET, POST, PUT, and DELETE endpoints.`,
-          'Create AuthController.java to register users with BCrypt passwords and return a signed JWT on login.',
+          `Create ${e}Controller.java with GET (search + Pageable), POST, PUT, and @PreAuthorize("hasRole('ADMIN')") DELETE endpoints.`,
         ],
         files: [
           {
@@ -676,40 +1239,71 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
             language: 'java',
             content: `package com.javamastery.${p}.controller;\n\nimport com.javamastery.${p}.dto.${e}Dto;\nimport com.javamastery.${p}.dto.${e}Request;\nimport com.javamastery.${p}.service.${e}Service;\nimport jakarta.validation.Valid;\nimport lombok.RequiredArgsConstructor;\nimport org.springframework.data.domain.Page;\nimport org.springframework.data.domain.Pageable;\nimport org.springframework.http.HttpStatus;\nimport org.springframework.http.ResponseEntity;\nimport org.springframework.security.access.prepost.PreAuthorize;\nimport org.springframework.web.bind.annotation.*;\n\n@RestController\n@RequestMapping("${meta.endpoint}")\n@RequiredArgsConstructor\npublic class ${e}Controller {\n    private final ${e}Service service;\n\n    @GetMapping\n    public ResponseEntity<Page<${e}Dto>> list(\n        @RequestParam(required = false) String q,\n        Pageable pageable\n    ) {\n        return ResponseEntity.ok(service.list(q, pageable));\n    }\n\n    @PostMapping\n    public ResponseEntity<${e}Dto> create(@Valid @RequestBody ${e}Request req) {\n        return ResponseEntity.status(HttpStatus.CREATED).body(service.create(req));\n    }\n\n    @PutMapping("/{id}")\n    public ResponseEntity<${e}Dto> update(@PathVariable Long id, @Valid @RequestBody ${e}Request req) {\n        return ResponseEntity.ok(service.update(id, req));\n    }\n\n    @DeleteMapping("/{id}")\n    @PreAuthorize("hasRole('ADMIN')")\n    public ResponseEntity<Void> delete(@PathVariable Long id) {\n        service.delete(id);\n        return ResponseEntity.noContent().build();\n    }\n}`,
           },
+        ],
+        codeExplanation:
+          `Exposes paginated GET, validated POST/PUT, and ADMIN-only DELETE REST routes at ${meta.endpoint}.`,
+        expectedOutput: `Mapped routes: GET/POST/PUT/DELETE ${meta.endpoint}`,
+        apiExample: `GET http://localhost:8080${meta.endpoint}?page=0&size=10\nAuthorization: Bearer <JWT>`,
+        testingGuide: 'Keep @PreAuthorize("hasRole(\'ADMIN\')") on DELETE so non-admin accounts receive HTTP 403.',
+      };
+
+    case 17:
+      return {
+        ideName: 'IntelliJ IDEA Community',
+        whereToCode: `backend/src/main/java/com/javamastery/${p}/controller/AuthController.java`,
+        technologiesUsed: ['REST JSON Contracts', 'BCrypt PasswordEncoder', 'AuthController'],
+        whatBuilding: 'Authentication REST API endpoints (/api/auth/register & /api/auth/login) and JSON response contracts.',
+        whyBuilding:
+          'Exposing dedicated register and login endpoints lets the React client exchange credentials for a signed JWT.',
+        howToDoIt: [
+          `Create AuthController.java inside com.javamastery.${p}.controller.`,
+          'Hash passwords with passwordEncoder.encode(...) during registration and verify with passwordEncoder.matches(...) on login.',
+          'Review docs/api-contract-*.json for exact status codes (201 Created, 200 OK, 409 Conflict).',
+        ],
+        files: [
           {
             path: `backend/src/main/java/com/javamastery/${p}/controller/AuthController.java`,
             language: 'java',
             content: `package com.javamastery.${p}.controller;\n\nimport com.javamastery.${p}.dto.AuthDtos.*;\nimport com.javamastery.${p}.entity.User;\nimport com.javamastery.${p}.repository.UserRepository;\nimport com.javamastery.${p}.security.JwtService;\nimport jakarta.validation.Valid;\nimport lombok.RequiredArgsConstructor;\nimport org.springframework.http.HttpStatus;\nimport org.springframework.http.ResponseEntity;\nimport org.springframework.security.crypto.password.PasswordEncoder;\nimport org.springframework.web.bind.annotation.*;\n\n@RestController\n@RequestMapping("/api/auth")\n@RequiredArgsConstructor\npublic class AuthController {\n    private final UserRepository userRepository;\n    private final PasswordEncoder passwordEncoder;\n    private final JwtService jwtService;\n\n    @PostMapping("/register")\n    public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest req) {\n        if (userRepository.existsByEmail(req.email().trim().toLowerCase())) {\n            throw new IllegalStateException("Email already registered");\n        }\n        User user = userRepository.save(User.builder()\n            .fullName(req.fullName().trim())\n            .email(req.email().trim().toLowerCase())\n            .passwordHash(passwordEncoder.encode(req.password()))\n            .role("ROLE_STUDENT")\n            .build());\n        String token = jwtService.generateToken(user);\n        return ResponseEntity.status(HttpStatus.CREATED)\n            .body(new AuthResponse(token, user.getEmail(), user.getFullName(), user.getRole()));\n    }\n\n    @PostMapping("/login")\n    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest req) {\n        User user = userRepository.findByEmail(req.email().trim().toLowerCase())\n            .orElseThrow(() -> new IllegalArgumentException("Invalid email or password"));\n        if (!passwordEncoder.matches(req.password(), user.getPasswordHash())) {\n            throw new IllegalArgumentException("Invalid email or password");\n        }\n        String token = jwtService.generateToken(user);\n        return ResponseEntity.ok(new AuthResponse(token, user.getEmail(), user.getFullName(), user.getRole()));\n    }\n}`,
           },
+          {
+            path: `docs/api-contract-${meta.slug}.json`,
+            language: 'json',
+            content: JSON.stringify(
+              {
+                register: { method: 'POST', url: '/api/auth/register', status: 201, returns: 'AuthResponse(token, email, fullName, role)' },
+                login: { method: 'POST', url: '/api/auth/login', status: 200, returns: 'AuthResponse(token, email, fullName, role)' },
+                list: { method: 'GET', url: `${meta.endpoint}?q=&page=0&size=20`, status: 200 },
+                create: { method: 'POST', url: meta.endpoint, status: 201 },
+                update: { method: 'PUT', url: `${meta.endpoint}/{id}`, status: 200 },
+                delete: { method: 'DELETE', url: `${meta.endpoint}/{id}`, status: 204, roleRequired: 'ROLE_ADMIN' },
+              },
+              null,
+              2
+            ),
+          },
         ],
         codeExplanation:
-          'Exposes full REST CRUD at ' + meta.endpoint + ' plus /api/auth/register and /api/auth/login returning signed JWT payloads.',
-        expectedOutput: `Mapped endpoints: GET/POST/PUT/DELETE ${meta.endpoint} + POST /api/auth/login`,
-        apiExample: `GET http://localhost:8080${meta.endpoint}?page=0&size=10\nAuthorization: Bearer <JWT>`,
-        testingGuide: 'Keep @PreAuthorize("hasRole(\'ADMIN\')") on DELETE so regular students cannot delete protected records.',
+          'Implements /api/auth/register (201) and /api/auth/login (200) returning signed JWT tokens and documents all CRUD status codes.',
+        expectedOutput: 'POST /api/auth/register -> 201 Created { "token": "eyJ...", "role": "ROLE_STUDENT" }',
+        apiExample: 'POST http://localhost:8080/api/auth/login\nBody: { "email": "student@example.com", "password": "Secret@123" }',
+        testingGuide: 'Test duplicate email registration and confirm GlobalExceptionHandler returns HTTP 409.',
       };
 
     case 18:
-    case 19:
-    case 20:
       return {
         ideName: 'IntelliJ IDEA Community',
-        whereToCode: `backend/src/main/java/com/javamastery/${p}/dto/ & exception/`,
-        technologiesUsed: ['Java 21 Records', 'Jakarta Bean Validation', '@RestControllerAdvice'],
-        whatBuilding: `${e}Dto.java, ${e}Request.java, AuthDtos.java, and GlobalExceptionHandler.java.`,
+        whereToCode: `backend/src/main/java/com/javamastery/${p}/dto/`,
+        technologiesUsed: ['Java 21 Records', 'DTO Pattern', 'Entity Encapsulation'],
+        whatBuilding: `Immutable response & auth DTO records (${e}Dto.java and AuthDtos.java).`,
         whyBuilding:
-          'DTOs prevent exposing database password hashes or raw JPA objects, @Valid rejects malformed JSON before reaching the service, and @RestControllerAdvice returns clean JSON errors.',
+          'Returning JPA entities directly from controllers risks leaking password hashes and causes tight coupling with MySQL schemas.',
         howToDoIt: [
-          `Create package com.javamastery.${p}.dto and add ${e}Dto.java, ${e}Request.java, and AuthDtos.java.`,
-          `Create package com.javamastery.${p}.exception and add GlobalExceptionHandler.java.`,
-          'Notice how React reads data.error or data.fields directly from the JSON returned by GlobalExceptionHandler.',
+          `Create package com.javamastery.${p}.dto in IntelliJ IDEA.`,
+          `Create ${e}Dto.java with static fromEntity(${e}) factory mapper.`,
+          'Create AuthDtos.java defining AuthResponse, RegisterRequest, and LoginRequest records.',
         ],
         files: [
-          {
-            path: `backend/src/main/java/com/javamastery/${p}/dto/${e}Request.java`,
-            language: 'java',
-            content: `package com.javamastery.${p}.dto;\n\nimport jakarta.validation.constraints.NotBlank;\nimport jakarta.validation.constraints.Size;\n\npublic record ${e}Request(\n    @NotBlank(message = "${meta.codeLabel} is required")\n    @Size(min = 2, max = 40) String referenceCode,\n\n    @NotBlank(message = "${meta.titleLabel} is required")\n    @Size(min = 2, max = 160) String title,\n\n    @NotBlank(message = "${meta.categoryLabel} is required")\n    @Size(min = 2, max = 80) String category,\n\n    String statusLabel\n) {}`,
-          },
           {
             path: `backend/src/main/java/com/javamastery/${p}/dto/${e}Dto.java`,
             language: 'java',
@@ -718,35 +1312,81 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
           {
             path: `backend/src/main/java/com/javamastery/${p}/dto/AuthDtos.java`,
             language: 'java',
-            content: `package com.javamastery.${p}.dto;\n\nimport jakarta.validation.constraints.Email;\nimport jakarta.validation.constraints.NotBlank;\nimport jakarta.validation.constraints.Size;\n\npublic class AuthDtos {\n    public record RegisterRequest(\n        @NotBlank String fullName,\n        @Email @NotBlank String email,\n        @Size(min = 6, max = 64) String password\n    ) {}\n\n    public record LoginRequest(\n        @Email @NotBlank String email,\n        @NotBlank String password\n    ) {}\n\n    public record AuthResponse(String token, String email, String fullName, String role) {}\n}`,
-          },
-          {
-            path: `backend/src/main/java/com/javamastery/${p}/exception/GlobalExceptionHandler.java`,
-            language: 'java',
-            content: `package com.javamastery.${p}.exception;\n\nimport org.springframework.http.HttpStatus;\nimport org.springframework.http.ResponseEntity;\nimport org.springframework.web.bind.MethodArgumentNotValidException;\nimport org.springframework.web.bind.annotation.ExceptionHandler;\nimport org.springframework.web.bind.annotation.RestControllerAdvice;\nimport java.util.HashMap;\nimport java.util.Map;\n\n@RestControllerAdvice\npublic class GlobalExceptionHandler {\n    @ExceptionHandler(MethodArgumentNotValidException.class)\n    public ResponseEntity<Map<String, Object>> handleValidation(MethodArgumentNotValidException ex) {\n        Map<String, String> fields = new HashMap<>();\n        ex.getBindingResult().getFieldErrors().forEach(e -> fields.put(e.getField(), e.getDefaultMessage()));\n        return ResponseEntity.badRequest().body(Map.of("error", "Validation failed", "fields", fields));\n    }\n\n    @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})\n    public ResponseEntity<Map<String, String>> handleBusiness(RuntimeException ex) {\n        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", ex.getMessage()));\n    }\n}`,
+            content: `package com.javamastery.${p}.dto;\n\nimport jakarta.validation.constraints.Email;\nimport jakarta.validation.constraints.NotBlank;\nimport jakarta.validation.constraints.Size;\n\npublic class AuthDtos {\n    public record RegisterRequest(\n        @NotBlank(message = "Full name is required") String fullName,\n        @Email(message = "Valid email required") @NotBlank String email,\n        @Size(min = 6, max = 64, message = "Password must be 6-64 chars") String password\n    ) {}\n\n    public record LoginRequest(\n        @Email @NotBlank String email,\n        @NotBlank String password\n    ) {}\n\n    public record AuthResponse(String token, String email, String fullName, String role) {}\n}`,
           },
         ],
         codeExplanation:
-          'Combines immutable Java 21 record DTOs, Jakarta Bean Validation annotations, and a global @RestControllerAdvice JSON error mapper.',
-        expectedOutput: 'HTTP 400 Bad Request -> { "error": "Validation failed", "fields": { "title": "..." } }',
+          'Uses immutable Java 21 records as strict API contracts, hiding internal JPA entities and password hashes.',
+        expectedOutput: `DTO records compiled cleanly with zero entity exposure.`,
+        testingGuide: 'Verify AuthResponse only returns token, email, fullName, and role—never passwordHash.',
+      };
+
+    case 19:
+      return {
+        ideName: 'IntelliJ IDEA Community',
+        whereToCode: `backend/src/main/java/com/javamastery/${p}/dto/${e}Request.java`,
+        technologiesUsed: ['Jakarta Bean Validation', '@NotBlank', '@Size', '@Valid'],
+        whatBuilding: `Input validation DTO (${e}Request.java) enforcing field constraints before service execution.`,
+        whyBuilding:
+          'Validating request payloads at the controller boundary with @Valid rejects malformed JSON before touching the database.',
+        howToDoIt: [
+          `Add ${e}Request.java to com.javamastery.${p}.dto.`,
+          'Ensure controller POST and PUT methods annotate @Valid @RequestBody.',
+          'Test sending empty strings to confirm MethodArgumentNotValidException triggers.',
+        ],
+        files: [
+          {
+            path: `backend/src/main/java/com/javamastery/${p}/dto/${e}Request.java`,
+            language: 'java',
+            content: `package com.javamastery.${p}.dto;\n\nimport jakarta.validation.constraints.NotBlank;\nimport jakarta.validation.constraints.Size;\n\npublic record ${e}Request(\n    @NotBlank(message = "${meta.codeLabel} is required")\n    @Size(min = 2, max = 40, message = "${meta.codeLabel} must be 2-40 characters")\n    String referenceCode,\n\n    @NotBlank(message = "${meta.titleLabel} is required")\n    @Size(min = 2, max = 160, message = "${meta.titleLabel} must be 2-160 characters")\n    String title,\n\n    @NotBlank(message = "${meta.categoryLabel} is required")\n    @Size(min = 2, max = 80, message = "${meta.categoryLabel} must be 2-80 characters")\n    String category,\n\n    String statusLabel\n) {}`,
+          },
+        ],
+        codeExplanation:
+          'Applies Jakarta @NotBlank and @Size rules so invalid requests fail immediately with descriptive field messages.',
+        expectedOutput: 'Invalid payloads fail validation before Service/JPA executes.',
         apiExample: `POST http://localhost:8080${meta.endpoint}\nBody: { "referenceCode": "", "title": "", "category": "" }`,
-        testingGuide: 'Send blank fields in Postman and confirm HTTP 400 returns structured field messages instead of a 500 stack trace.',
+        testingGuide: 'Send blank referenceCode or short title in Postman and confirm field-level error keys return.',
+      };
+
+    case 20:
+      return {
+        ideName: 'IntelliJ IDEA Community',
+        whereToCode: `backend/src/main/java/com/javamastery/${p}/exception/GlobalExceptionHandler.java`,
+        technologiesUsed: ['@RestControllerAdvice', 'HttpStatus 400/403/409', 'Uniform JSON Errors'],
+        whatBuilding: 'Centralized GlobalExceptionHandler.java mapping validation, duplicate, and RBAC errors to clean JSON.',
+        whyBuilding:
+          'Without @RestControllerAdvice, exceptions bubble up as raw Spring Whitelabel 500 pages instead of structured JSON that React can display cleanly.',
+        howToDoIt: [
+          `Create package com.javamastery.${p}.exception and add GlobalExceptionHandler.java.`,
+          'Map MethodArgumentNotValidException & IllegalArgumentException -> 400 Bad Request.',
+          'Map IllegalStateException & DataIntegrityViolationException -> 409 Conflict, and AccessDeniedException -> 403 Forbidden.',
+        ],
+        files: [
+          {
+            path: `backend/src/main/java/com/javamastery/${p}/exception/GlobalExceptionHandler.java`,
+            language: 'java',
+            content: `package com.javamastery.${p}.exception;\n\nimport org.springframework.dao.DataIntegrityViolationException;\nimport org.springframework.http.HttpStatus;\nimport org.springframework.http.ResponseEntity;\nimport org.springframework.security.access.AccessDeniedException;\nimport org.springframework.web.bind.MethodArgumentNotValidException;\nimport org.springframework.web.bind.annotation.ExceptionHandler;\nimport org.springframework.web.bind.annotation.RestControllerAdvice;\nimport java.util.HashMap;\nimport java.util.Map;\n\n@RestControllerAdvice\npublic class GlobalExceptionHandler {\n    @ExceptionHandler(MethodArgumentNotValidException.class)\n    public ResponseEntity<Map<String, Object>> handleValidation(MethodArgumentNotValidException ex) {\n        Map<String, String> fields = new HashMap<>();\n        ex.getBindingResult().getFieldErrors().forEach(e -> fields.put(e.getField(), e.getDefaultMessage()));\n        return ResponseEntity.badRequest().body(Map.of("error", "Validation failed", "fields", fields));\n    }\n\n    @ExceptionHandler(IllegalArgumentException.class)\n    public ResponseEntity<Map<String, String>> handleBadRequest(IllegalArgumentException ex) {\n        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", ex.getMessage()));\n    }\n\n    @ExceptionHandler({IllegalStateException.class, DataIntegrityViolationException.class})\n    public ResponseEntity<Map<String, String>> handleConflict(Exception ex) {\n        String msg = ex instanceof IllegalStateException ? ex.getMessage() : "Duplicate or conflicting record in database";\n        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", msg));\n    }\n\n    @ExceptionHandler(AccessDeniedException.class)\n    public ResponseEntity<Map<String, String>> handleForbidden(AccessDeniedException ex) {\n        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Insufficient role permissions"));\n    }\n}`,
+          },
+        ],
+        codeExplanation:
+          'Translates validation failures (400), duplicate constraints (409), and @PreAuthorize rejections (403) into uniform JSON objects.',
+        expectedOutput: 'HTTP 400 / 403 / 409 JSON payloads with { "error": "..." }',
+        apiExample: `POST duplicate code -> HTTP 409 Conflict { "error": "Duplicate code: ${meta.sampleCode}" }`,
+        testingGuide: 'Submit duplicate referenceCode twice and confirm HTTP 409 Conflict returns instead of HTTP 500.',
       };
 
     case 21:
-    case 22:
       return {
         ideName: 'IntelliJ IDEA Community',
-        whereToCode: `backend/src/main/java/com/javamastery/${p}/config/ & security/`,
-        technologiesUsed: ['Spring Security 6', 'CORS Configuration', 'JJWT 0.12', 'BCryptPasswordEncoder'],
-        whatBuilding:
-          'SecurityConfig.java (WITH CORS enabled for React localhost:5173), JwtService.java, and JwtAuthenticationFilter.java.',
+        whereToCode: `backend/src/main/java/com/javamastery/${p}/config/SecurityConfig.java`,
+        technologiesUsed: ['Spring Security 6', 'CORS Configuration', 'BCryptPasswordEncoder(12)', 'Stateless Sessions'],
+        whatBuilding: 'SecurityConfig.java enabling stateless JWT filter chain, BCrypt hashing, and CORS for React localhost:5173.',
         whyBuilding:
-          'This is the Backend half of the Frontend <-> Backend bridge: browsers block requests from port 5173 to port 8080 unless CorsConfigurationSource explicitly allows http://localhost:5173 and Authorization headers!',
+          'Browsers block API requests from React (:5173) to Spring Boot (:8080) unless CorsConfigurationSource explicitly permits http://localhost:5173 and Authorization headers.',
         howToDoIt: [
-          `Create SecurityConfig.java in com.javamastery.${p}.config (notice .cors(Customizer.withDefaults()) + CorsConfigurationSource bean).`,
-          `Create JwtService.java and JwtAuthenticationFilter.java in com.javamastery.${p}.security.`,
-          'Make sure JWT_SECRET environment variable is at least 32 characters long before starting Spring Boot.',
+          `Create package com.javamastery.${p}.config and add SecurityConfig.java.`,
+          'Notice .cors(Customizer.withDefaults()) paired with the CorsConfigurationSource bean.',
+          'Ensure /api/auth/** is permitAll() while all other endpoints require authentication.',
         ],
         files: [
           {
@@ -754,6 +1394,27 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
             language: 'java',
             content: `package com.javamastery.${p}.config;\n\nimport com.javamastery.${p}.security.JwtAuthenticationFilter;\nimport lombok.RequiredArgsConstructor;\nimport org.springframework.beans.factory.annotation.Value;\nimport org.springframework.context.annotation.Bean;\nimport org.springframework.context.annotation.Configuration;\nimport org.springframework.security.config.Customizer;\nimport org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;\nimport org.springframework.security.config.annotation.web.builders.HttpSecurity;\nimport org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;\nimport org.springframework.security.config.http.SessionCreationPolicy;\nimport org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;\nimport org.springframework.security.crypto.password.PasswordEncoder;\nimport org.springframework.security.web.SecurityFilterChain;\nimport org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;\nimport org.springframework.web.cors.CorsConfiguration;\nimport org.springframework.web.cors.CorsConfigurationSource;\nimport org.springframework.web.cors.UrlBasedCorsConfigurationSource;\nimport java.util.Arrays;\nimport java.util.List;\n\n@Configuration\n@EnableMethodSecurity\n@RequiredArgsConstructor\npublic class SecurityConfig {\n    private final JwtAuthenticationFilter jwtFilter;\n\n    @Value("\${app.cors.allowed-origins:http://localhost:5173}")\n    private String allowedOrigins;\n\n    @Bean\n    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {\n        return http\n            .cors(Customizer.withDefaults())\n            .csrf(AbstractHttpConfigurer::disable)\n            .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))\n            .authorizeHttpRequests(auth -> auth\n                .requestMatchers("/api/auth/**").permitAll()\n                .anyRequest().authenticated())\n            .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)\n            .build();\n    }\n\n    @Bean\n    public CorsConfigurationSource corsConfigurationSource() {\n        CorsConfiguration cfg = new CorsConfiguration();\n        cfg.setAllowedOrigins(Arrays.asList(allowedOrigins.split(",")));\n        cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));\n        cfg.setAllowedHeaders(List.of("Authorization", "Content-Type"));\n        cfg.setAllowCredentials(true);\n        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();\n        source.registerCorsConfiguration("/**", cfg);\n        return source;\n    }\n\n    @Bean\n    public PasswordEncoder passwordEncoder() {\n        return new BCryptPasswordEncoder(12);\n    }\n}`,
           },
+        ],
+        codeExplanation:
+          'Configures stateless HTTP security, CORS origin rules for Vite (:5173), method-level @PreAuthorize support, and BCrypt cost-12 password hashing.',
+        runCommand: 'cd backend && mvn spring-boot:run',
+        expectedOutput: 'Tomcat started on port 8080 | SecurityFilterChain initialized with stateless policy.',
+        testingGuide: `Call GET http://localhost:8080${meta.endpoint} without a token and confirm HTTP 403 Forbidden.`,
+      };
+
+    case 22:
+      return {
+        ideName: 'IntelliJ IDEA Community',
+        whereToCode: `backend/src/main/java/com/javamastery/${p}/security/`,
+        technologiesUsed: ['JJWT 0.12.6', 'HMAC-SHA256', 'OncePerRequestFilter', 'SecurityContextHolder'],
+        whatBuilding: 'JwtService.java (token signing & verification) and JwtAuthenticationFilter.java.',
+        whyBuilding:
+          'Stateless JWT authentication lets Spring Boot verify user identity and role on every request without storing server-side sessions.',
+        howToDoIt: [
+          `Create package com.javamastery.${p}.security and add JwtService.java + JwtAuthenticationFilter.java.`,
+          'Ensure JWT_SECRET is at least 32 UTF-8 bytes so HMAC-SHA256 key creation succeeds.',
+        ],
+        files: [
           {
             path: `backend/src/main/java/com/javamastery/${p}/security/JwtService.java`,
             language: 'java',
@@ -766,26 +1427,24 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
           },
         ],
         codeExplanation:
-          'Allows React requests from http://localhost:5173 via CorsConfigurationSource, hashes passwords with BCrypt, and authenticates incoming Authorization: Bearer <JWT> headers.',
-        runCommand: 'cd backend && mvn spring-boot:run',
-        expectedOutput: 'Tomcat started on port 8080 (http) | SecurityFilterChain initialized.',
+          'Signs JWTs with HMAC-SHA256, extracts email & role claims on incoming Bearer headers, and populates Spring SecurityContextHolder.',
+        expectedOutput: 'Authorized requests with Bearer <JWT> resolve SecurityContext principal & role.',
         apiExample: 'POST http://localhost:8080/api/auth/login -> 200 OK { "token": "eyJhbG...", "role": "ROLE_STUDENT" }',
-        testingGuide: `Call GET http://localhost:8080${meta.endpoint} without a token -> verify 403; attach Bearer token -> verify 200.`,
+        testingGuide: `Attach Authorization: Bearer <token> to GET http://localhost:8080${meta.endpoint} and verify 200 OK.`,
       };
 
     case 23:
-    case 24:
       return {
         ideName: 'Visual Studio Code (VS Code)',
-        whereToCode: 'frontend/src/main.tsx, frontend/src/index.css & frontend/src/App.tsx',
-        technologiesUsed: ['React 19', 'TypeScript', 'React Router v7', 'Tailwind CSS v4'],
-        whatBuilding: 'React SPA entry point, Tailwind CSS setup, and client-side routing shell.',
+        whereToCode: 'frontend/src/main.tsx, frontend/src/index.css & frontend/src/vite-env.d.ts',
+        technologiesUsed: ['React 19', 'TypeScript', 'Tailwind CSS v4', 'Vite Client Types'],
+        whatBuilding: 'React SPA bootstrap entry point, Tailwind CSS v4 import, and Vite TypeScript env declarations.',
         whyBuilding:
-          'Separating routing and layout in VS Code keeps pages modular while holding the JWT auth token cleanly in React state.',
+          'Adding vite-env.d.ts ensures TypeScript recognizes import.meta.env.VITE_API_BASE_URL without build errors during tsc -b.',
         howToDoIt: [
           'Open the frontend/ folder in VS Code.',
+          'Create frontend/src/vite-env.d.ts with /// <reference types="vite/client" />.',
           'Create frontend/src/index.css with @import "tailwindcss"; and frontend/src/main.tsx.',
-          'Create frontend/src/App.tsx wiring BrowserRouter routes for Login/Register and the main dashboard.',
         ],
         files: [
           {
@@ -794,16 +1453,46 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
             content: `import { StrictMode } from 'react';\nimport { createRoot } from 'react-dom/client';\nimport { BrowserRouter } from 'react-router-dom';\nimport App from './App';\nimport './index.css';\n\ncreateRoot(document.getElementById('root')!).render(\n  <StrictMode>\n    <BrowserRouter>\n      <App />\n    </BrowserRouter>\n  </StrictMode>\n);`,
           },
           {
+            path: 'frontend/src/index.css',
+            language: 'css',
+            content: `@import "tailwindcss";`,
+          },
+          {
+            path: 'frontend/src/vite-env.d.ts',
+            language: 'ts',
+            content: `/// <reference types="vite/client" />`,
+          },
+        ],
+        codeExplanation:
+          'Mounts the React 19 root inside BrowserRouter, loads Tailwind CSS v4, and types Vite environment variables.',
+        expectedOutput: 'TypeScript recognizes import.meta.env cleanly and Tailwind utilities load.',
+        testingGuide: 'Run npx tsc --noEmit inside frontend/ to confirm zero type errors.',
+      };
+
+    case 24:
+      return {
+        ideName: 'Visual Studio Code (VS Code)',
+        whereToCode: 'frontend/src/App.tsx',
+        technologiesUsed: ['React Router v7', 'Session JWT State', 'SPA Route Guards'],
+        whatBuilding: `Client-side routing and JWT session state management in App.tsx for ${meta.title}.`,
+        whyBuilding:
+          'Centralizing token persistence inside App.tsx ensures page reloads preserve your active JWT session and redirect unknown paths cleanly.',
+        howToDoIt: [
+          'Create frontend/src/App.tsx in VS Code.',
+          'Store the active JWT inside sessionStorage and pass onLogin / onLogout handlers down to pages.',
+        ],
+        files: [
+          {
             path: 'frontend/src/App.tsx',
             language: 'tsx',
             content: `import { useState } from 'react';\nimport { Navigate, Route, Routes } from 'react-router-dom';\nimport { ${e}Page } from './pages/${e}Page';\n\nexport default function App() {\n  const [token, setToken] = useState<string>(() => sessionStorage.getItem('jwt') ?? '');\n\n  const handleLogin = (jwt: string) => {\n    sessionStorage.setItem('jwt', jwt);\n    setToken(jwt);\n  };\n\n  const handleLogout = () => {\n    sessionStorage.removeItem('jwt');\n    setToken('');\n  };\n\n  return (\n    <div className="min-h-screen bg-slate-950 text-slate-100">\n      <Routes>\n        <Route path="/" element={<${e}Page token={token} onLogin={handleLogin} onLogout={handleLogout} />} />\n        <Route path="*" element={<Navigate to="/" replace />} />\n      </Routes>\n    </div>\n  );\n}`,
           },
         ],
         codeExplanation:
-          'Mounts React 19 with BrowserRouter and manages the active JWT session cleanly across refreshes inside sessionStorage.',
+          'Wires React Router v7 routes and synchronizes the active JWT across component mounts via sessionStorage.',
         runCommand: 'cd frontend && npm run dev',
         expectedOutput: 'VITE v6 ready | Local: http://localhost:5173/',
-        testingGuide: 'Open http://localhost:5173 in your browser and confirm the page renders without console errors.',
+        testingGuide: 'Navigate to an unknown route like /random and verify <Navigate to="/" replace /> redirects cleanly.',
       };
 
     case 25:
@@ -813,11 +1502,11 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
         technologiesUsed: ['Axios', 'Vite Dev Proxy', 'Bearer JWT Interceptor', 'CORS'],
         whatBuilding: 'The Frontend <-> Backend connector: Axios HTTP client + automatic JWT header + Vite proxy.',
         whyBuilding:
-          'This file is how React talks to Spring Boot. Every request goes from http://localhost:5173 -> Axios -> http://localhost:8080/api with Authorization: Bearer <token> attached automatically.',
+          'Every request flows from http://localhost:5173 -> Axios -> http://localhost:8080/api with Authorization: Bearer <token> attached automatically.',
         howToDoIt: [
           'In VS Code, create frontend/.env containing VITE_API_BASE_URL=http://localhost:8080/api.',
           'Create frontend/src/services/api.ts using axios.create({ baseURL }) and an interceptor that reads the JWT.',
-          'Configure frontend/vite.config.ts with a /api proxy so relative API calls also forward cleanly to localhost:8080.',
+          'Configure frontend/vite.config.ts with a /api proxy so relative API calls forward cleanly to localhost:8080.',
         ],
         files: [
           {
@@ -832,26 +1521,25 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
           },
         ],
         codeExplanation:
-          'Connects React on port 5173 to Spring Boot on port 8080 using VITE_API_BASE_URL + Axios request interceptor + optional Vite /api proxy.',
+          'Connects React on port 5173 to Spring Boot on port 8080 using VITE_API_BASE_URL + Axios request interceptor + Vite /api proxy.',
         expectedOutput: 'Browser Network tab shows Request URL: http://localhost:8080/api/... -> 200 OK',
         apiExample: `Frontend (5173) -> api.get('${meta.endpoint.replace('/api', '')}') -> Spring Boot (8080) -> MySQL (3306)`,
         testingGuide: 'Inspect Network tab in Chrome DevTools and confirm Authorization: Bearer ... is sent on every API call.',
       };
 
-    case 26:
-    case 27: {
+    case 26: {
       const apiPath = meta.endpoint.replace(/^\/api/, '');
       return {
-        ideName: 'VS Code + IntelliJ IDEA (Both Running)',
+        ideName: 'Visual Studio Code (VS Code)',
         whereToCode: `frontend/src/pages/${e}Page.tsx`,
-        technologiesUsed: ['React Hooks (useState, useEffect)', 'Axios CRUD', 'Spring Boot + MySQL Live Sync'],
-        whatBuilding: `Complete working ${meta.title} React UI connected live to Spring Boot (${meta.endpoint}) and MySQL.`,
+        technologiesUsed: ['React Hooks (useState, useEffect)', 'Axios Full CRUD (GET/POST/PUT/DELETE)', 'JWT Auth Form'],
+        whatBuilding: `Complete CRUD React Page (Create, Read, Update, Delete + Search) connected to ${meta.endpoint}.`,
         whyBuilding:
-          'Lets students register/login to obtain a JWT, create new rows in MySQL, search live via query params, and see instant database persistence.',
+          'Implementing all four CRUD operations—including inline Edit (PUT) and Delete (DELETE)—exercises every endpoint built in Spring Boot Step 16.',
         howToDoIt: [
-          `Terminal 1 (IntelliJ IDEA): Start backend on port 8080 (mvn spring-boot:run).`,
-          `Terminal 2 (VS Code): Create frontend/src/pages/${e}Page.tsx with the code below and run npm run dev.`,
-          'Open http://localhost:5173 -> Register an account -> Add a new record -> Refresh page to verify MySQL persistence!',
+          `Create frontend/src/pages/${e}Page.tsx in VS Code.`,
+          'Notice handleCreate (POST), fetchRows (GET), handleUpdate (PUT), and handleDelete (DELETE) all share the Axios client.',
+          'Note: DELETE requires ROLE_ADMIN in Spring Security—normal student accounts will cleanly display the 403 error message returned by GlobalExceptionHandler.',
         ],
         files: [
           {
@@ -884,6 +1572,7 @@ export function ${e}Page({
   const [fullName, setFullName] = useState('Demo Student');
   const [isRegister, setIsRegister] = useState(true);
 
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [referenceCode, setReferenceCode] = useState('${meta.sampleCode}-2');
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('${meta.sampleCategory}');
@@ -921,15 +1610,37 @@ export function ${e}Page({
     }
   };
 
-  const handleCreate = async (ev: FormEvent) => {
+  const handleSubmit = async (ev: FormEvent) => {
     ev.preventDefault();
     setError('');
     try {
-      await api.post('${apiPath}', { referenceCode, title, category, statusLabel: 'ACTIVE' });
+      if (editingId !== null) {
+        await api.put(\`${apiPath}/\${editingId}\`, { referenceCode, title, category, statusLabel: 'ACTIVE' });
+        setEditingId(null);
+      } else {
+        await api.post('${apiPath}', { referenceCode, title, category, statusLabel: 'ACTIVE' });
+      }
       setTitle('');
       fetchRows(search);
     } catch (err: any) {
-      setError(err?.response?.data?.error || 'Could not create record');
+      setError(err?.response?.data?.error || 'Could not save record');
+    }
+  };
+
+  const startEdit = (row: ${e}Record) => {
+    setEditingId(row.id);
+    setReferenceCode(row.referenceCode);
+    setTitle(row.title);
+    setCategory(row.category);
+  };
+
+  const handleDelete = async (id: number) => {
+    setError('');
+    try {
+      await api.delete(\`${apiPath}/\${id}\`);
+      fetchRows(search);
+    } catch (err: any) {
+      setError(err?.response?.data?.error || 'Delete requires ROLE_ADMIN permissions');
     }
   };
 
@@ -965,14 +1676,16 @@ export function ${e}Page({
         <button onClick={onLogout} className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300">Logout</button>
       </div>
       {error && <p className="rounded-lg border border-red-500/40 bg-red-950/40 p-3 text-sm text-red-300">{error}</p>}
-      <form onSubmit={handleCreate} className="grid grid-cols-1 sm:grid-cols-4 gap-3 rounded-xl border border-slate-800 bg-slate-900 p-4">
+      <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-4 gap-3 rounded-xl border border-slate-800 bg-slate-900 p-4">
         <input value={referenceCode} onChange={(e) => setReferenceCode(e.target.value)} placeholder="${meta.codeLabel}"
-          className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" required />
+          disabled={editingId !== null} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm disabled:opacity-60" required />
         <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="${meta.titleLabel}"
           className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" required />
         <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="${meta.categoryLabel}"
           className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" required />
-        <button type="submit" className="rounded-lg bg-lime-400 px-4 py-2 text-sm font-semibold text-slate-950">Add Record</button>
+        <button type="submit" className="rounded-lg bg-lime-400 px-4 py-2 text-sm font-semibold text-slate-950">
+          {editingId !== null ? 'Update Record' : 'Add Record'}
+        </button>
       </form>
       <div className="flex gap-2">
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search..."
@@ -982,9 +1695,13 @@ export function ${e}Page({
       {loading ? <p className="text-sm text-slate-400">Loading from MySQL...</p> : (
         <div className="space-y-2">
           {rows.map((r) => (
-            <div key={r.id} className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 text-sm">
+            <div key={r.id} className="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 text-sm">
               <div><span className="font-mono text-lime-400 mr-3">{r.referenceCode}</span><strong className="text-white">{r.title}</strong></div>
-              <span className="text-slate-400">{r.category}</span>
+              <div className="flex items-center gap-3">
+                <span className="text-slate-400">{r.category}</span>
+                <button type="button" onClick={() => startEdit(r)} className="text-xs text-sky-400 hover:underline">Edit</button>
+                <button type="button" onClick={() => handleDelete(r.id)} className="text-xs text-rose-400 hover:underline">Delete</button>
+              </div>
             </div>
           ))}
         </div>
@@ -994,37 +1711,64 @@ export function ${e}Page({
 }`,
           },
         ],
-        codeExplanation: `Full working React UI that registers/logs in against Spring Boot /api/auth, stores the JWT, fetches paginated rows from ${meta.endpoint}, and inserts new rows into MySQL 8.`,
-        runCommand: 'Terminal 1: cd backend && mvn spring-boot:run   |   Terminal 2: cd frontend && npm run dev',
-        expectedOutput: `React UI on http://localhost:5173 loads live rows from Spring Boot (8080) + MySQL (${dbName}).`,
-        apiExample: `POST http://localhost:8080${meta.endpoint}\nAuthorization: Bearer <JWT>\nBody: { "referenceCode": "${meta.sampleCode}-2", "title": "New Entry", "category": "${meta.sampleCategory}" }`,
-        testingGuide: 'Create a record in the React form, reload the browser, and confirm the row persists in MySQL.',
+        codeExplanation: `Implements complete Create (POST), Read/Search (GET), Update (PUT), and Admin-guarded Delete (DELETE) against ${meta.endpoint}.`,
+        expectedOutput: 'All 4 CRUD actions execute live via Axios and refresh MySQL state.',
+        apiExample: `PUT http://localhost:8080${meta.endpoint}/1\nAuthorization: Bearer <JWT>`,
+        testingGuide: 'Create a row, click Edit to modify its title via PUT, reload browser, and verify persistence.',
       };
     }
+
+    case 27:
+      return {
+        ideName: 'VS Code + IntelliJ IDEA + MySQL Workbench (All 3 Running)',
+        whereToCode: `docs/integration-checklist-${meta.slug}.md`,
+        technologiesUsed: ['Full-Stack Handshake', 'CORS Preflight (OPTIONS)', 'JWT Flow', 'MySQL Persistence'],
+        whatBuilding: `End-to-end Frontend <-> Backend <-> MySQL live integration verification for ${meta.title}.`,
+        whyBuilding:
+          'Running all 3 tiers simultaneously validates that CORS preflight, JWT forwarding, JPA entity persistence, and React state refresh work seamlessly together.',
+        howToDoIt: [
+          `Terminal 1 (MySQL 8): Verify ${dbName} has tables from Step 12.`,
+          'Terminal 2 (IntelliJ / backend): Run mvn spring-boot:run (confirm Tomcat started on 8080).',
+          'Terminal 3 (VS Code / frontend): Run npm run dev, open http://localhost:5173, register, create & edit a row, then verify in MySQL Workbench.',
+        ],
+        files: [
+          {
+            path: `docs/integration-checklist-${meta.slug}.md`,
+            language: 'md',
+            content: `# End-to-End Integration Verification — ${meta.title}\n\n1. **MySQL (:3306):** \`SELECT * FROM ${dbName}.${meta.tableName};\` returns starter row.\n2. **Spring Boot (:8080):** Startup log prints \`Tomcat started on port 8080\`.\n3. **React Vite (:5173):** Register on \`http://localhost:5173\` -> Chrome DevTools Network shows \`POST /api/auth/register -> 201\`.\n4. **CORS + JWT:** \`GET ${meta.endpoint}\` carries \`Authorization: Bearer <token>\` -> \`200 OK\`.\n5. **Reload Persistence:** Hard-refresh browser (\`Ctrl/Cmd+Shift+R\`); newly created rows remain visible from MySQL.`,
+          },
+        ],
+        codeExplanation:
+          'Walks through verifying the live data pipeline across React (5173), Spring Boot (8080), and MySQL (3306).',
+        runCommand: 'Terminal 1: cd backend && mvn spring-boot:run   |   Terminal 2: cd frontend && npm run dev',
+        expectedOutput: `React UI on http://localhost:5173 loads & mutates live rows in MySQL (${dbName}).`,
+        apiExample: `POST http://localhost:8080${meta.endpoint}\nAuthorization: Bearer <JWT>`,
+        testingGuide: 'Create a record in the React UI, hard-reload the page, and confirm the row persists from MySQL.',
+      };
 
     case 28:
       return {
         ideName: 'Postman / Terminal curl',
-        whereToCode: `Postman Workspace or Terminal`,
+        whereToCode: `scripts/test-api-${meta.slug}.sh`,
         technologiesUsed: ['Postman', 'curl', 'REST JSON Contracts'],
-        whatBuilding: `Automated Postman / curl API smoke test verifying Register -> Login -> Create -> Search for ${meta.title}.`,
+        whatBuilding: `Automated Postman / curl API smoke test verifying Register -> GET -> POST -> PUT for ${meta.title}.`,
         whyBuilding:
-          'Testing the Spring Boot backend independently proves your database, DTO validation, and JWT security work even before debugging React.',
+          'Testing the Spring Boot backend independently proves your database, DTO validation, and JWT security work before debugging React.',
         howToDoIt: [
           'Keep Spring Boot running on http://localhost:8080.',
-          'Run the curl script below (or create matching requests in Postman).',
-          'Confirm POST /api/auth/login returns a JWT token and GET/POST endpoints return HTTP 200 / 201.',
+          'Run the curl script below (or import matching requests into Postman).',
+          'Confirm unauthenticated GET returns 403 and authenticated POST/PUT returns 201/200.',
         ],
         files: [
           {
             path: `scripts/test-api-${meta.slug}.sh`,
             language: 'bash',
-            content: `# 1. Register user & grab JWT token\nTOKEN=$(curl -s -X POST http://localhost:8080/api/auth/register \\\n  -H "Content-Type: application/json" \\\n  -d '{"fullName":"Test Student","email":"qa@example.com","password":"Password@123"}' | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log(d.token||'')")\n\n# 2. List existing rows from MySQL\ncurl -s -H "Authorization: Bearer $TOKEN" "http://localhost:8080${meta.endpoint}?page=0&size=10"\n\n# 3. Create a new row\ncurl -s -X POST "http://localhost:8080${meta.endpoint}" \\\n  -H "Authorization: Bearer $TOKEN" \\\n  -H "Content-Type: application/json" \\\n  -d '{"referenceCode":"QA-101","title":"Verified Item","category":"Core"}'`,
+            content: `# 1. Confirm unauthenticated request is blocked (expect 403)\ncurl -s -o /dev/null -w "Unauth GET status: %{http_code}\\n" "http://localhost:8080${meta.endpoint}"\n\n# 2. Register user & grab JWT token\nTOKEN=$(curl -s -X POST http://localhost:8080/api/auth/register \\\n  -H "Content-Type: application/json" \\\n  -d '{"fullName":"Test Student","email":"qa@example.com","password":"Password@123"}' | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log(d.token||'')")\n\n# 3. List existing rows from MySQL\ncurl -s -H "Authorization: Bearer $TOKEN" "http://localhost:8080${meta.endpoint}?page=0&size=10"\n\n# 4. Create a new row\ncurl -s -X POST "http://localhost:8080${meta.endpoint}" \\\n  -H "Authorization: Bearer $TOKEN" \\\n  -H "Content-Type: application/json" \\\n  -d '{"referenceCode":"QA-101","title":"Verified Item","category":"Core"}'\n\n# 5. Update row #1\ncurl -s -X PUT "http://localhost:8080${meta.endpoint}/1" \\\n  -H "Authorization: Bearer $TOKEN" \\\n  -H "Content-Type: application/json" \\\n  -d '{"referenceCode":"${meta.sampleCode}","title":"Updated Title","category":"${meta.sampleCategory}"}'`,
           },
         ],
-        codeExplanation: 'Executes an authenticated end-to-end API flow capturing the JWT from /api/auth/register and passing it as Bearer authorization.',
+        codeExplanation: 'Executes an authenticated end-to-end API flow capturing the JWT from /api/auth/register and verifying GET, POST, and PUT.',
         runCommand: `bash scripts/test-api-${meta.slug}.sh`,
-        expectedOutput: `HTTP 201 Created | { "content": [ { "referenceCode": "${meta.sampleCode}", ... } ] }`,
+        expectedOutput: `Unauth GET status: 403 | HTTP 201 Created | Updated Title JSON returned`,
         apiExample: `POST http://localhost:8080${meta.endpoint}\nAuthorization: Bearer <TOKEN>`,
         testingGuide: 'Verify unauthenticated GET returns 403 and authenticated POST returns 201.',
       };
@@ -1034,7 +1778,7 @@ export function ${e}Page({
         ideName: 'IntelliJ IDEA Community',
         whereToCode: `backend/src/test/java/com/javamastery/${p}/${e}ServiceTest.java`,
         technologiesUsed: ['JUnit 5', 'Mockito', 'Maven Surefire'],
-        whatBuilding: `JUnit 5 + Mockito unit test for ${e}Service verifying duplicate rejection and paginated mapping.`,
+        whatBuilding: `JUnit 5 + Mockito unit test suite for ${e}Service verifying duplicate rejection and record creation.`,
         whyBuilding:
           'Automated unit tests catch regressions in seconds without needing a running browser or MySQL server.',
         howToDoIt: [
@@ -1045,23 +1789,23 @@ export function ${e}Page({
           {
             path: `backend/src/test/java/com/javamastery/${p}/${e}ServiceTest.java`,
             language: 'java',
-            content: `package com.javamastery.${p};\n\nimport com.javamastery.${p}.dto.${e}Request;\nimport com.javamastery.${p}.repository.${e}Repository;\nimport com.javamastery.${p}.service.${e}Service;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.InjectMocks;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\nimport static org.mockito.Mockito.when;\n\n@ExtendWith(MockitoExtension.class)\nclass ${e}ServiceTest {\n    @Mock private ${e}Repository repository;\n    @InjectMocks private ${e}Service service;\n\n    @Test\n    void rejectsDuplicateReferenceCode() {\n        when(repository.existsByReferenceCode("${meta.sampleCode}")).thenReturn(true);\n        assertThrows(IllegalStateException.class, () ->\n            service.create(new ${e}Request("${meta.sampleCode}", "${meta.sampleTitle}", "${meta.sampleCategory}", "ACTIVE")));\n    }\n}`,
+            content: `package com.javamastery.${p};\n\nimport com.javamastery.${p}.dto.${e}Request;\nimport com.javamastery.${p}.entity.${e};\nimport com.javamastery.${p}.repository.${e}Repository;\nimport com.javamastery.${p}.service.${e}Service;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.InjectMocks;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport static org.junit.jupiter.api.Assertions.*;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.Mockito.when;\n\n@ExtendWith(MockitoExtension.class)\nclass ${e}ServiceTest {\n    @Mock private ${e}Repository repository;\n    @InjectMocks private ${e}Service service;\n\n    @Test\n    void rejectsDuplicateReferenceCode() {\n        when(repository.existsByReferenceCode("${meta.sampleCode}")).thenReturn(true);\n        assertThrows(IllegalStateException.class, () ->\n            service.create(new ${e}Request("${meta.sampleCode}", "${meta.sampleTitle}", "${meta.sampleCategory}", "ACTIVE")));\n    }\n\n    @Test\n    void createsValidRecord() {\n        when(repository.existsByReferenceCode("NEW-01")).thenReturn(false);\n        when(repository.save(any(${e}.class))).thenAnswer(inv -> {\n            ${e} saved = inv.getArgument(0);\n            saved.setId(10L);\n            return saved;\n        });\n        var dto = service.create(new ${e}Request("NEW-01", "Valid Entry", "${meta.sampleCategory}", "ACTIVE"));\n        assertEquals(10L, dto.id());\n        assertEquals("NEW-01", dto.referenceCode());\n    }\n}`,
           },
         ],
-        codeExplanation: 'Mocks JpaRepository with Mockito so service business validation runs in milliseconds.',
+        codeExplanation: 'Mocks JpaRepository with Mockito so duplicate-rejection and happy-path creation logic execute in milliseconds.',
         runCommand: 'cd backend && mvn test',
-        expectedOutput: `Tests run: 1, Failures: 0, Errors: 0 — BUILD SUCCESS`,
-        testingGuide: 'Run mvn test and confirm green JUnit 5 pass status.',
+        expectedOutput: `Tests run: 2, Failures: 0, Errors: 0 — BUILD SUCCESS`,
+        testingGuide: 'Run mvn test and confirm both JUnit 5 tests pass green.',
       };
 
     case 30:
       return {
         ideName: 'Chrome DevTools + IntelliJ Console',
-        whereToCode: 'Common Student Errors & Exact Debugging Checklist',
+        whereToCode: `docs/troubleshooting-${meta.slug}.json`,
         technologiesUsed: ['CORS Headers', 'MySQL JDBC Diagnostics', 'JWT Claims Debugging'],
         whatBuilding: 'Step-by-step troubleshooting playbook for the 4 most common Full-Stack startup issues.',
         whyBuilding:
-          'Every student runs into CORS errors, MySQL password errors, or missing JWT headers—knowing how to read the exact symptom fixes blockers fast.',
+          'Every developer runs into CORS errors, MySQL password mismatches, or missing JWT headers—knowing how to read the exact symptom fixes blockers fast.',
         howToDoIt: [
           'If browser says "Blocked by CORS policy": verify SecurityConfig has .cors(Customizer.withDefaults()) and http://localhost:5173.',
           'If Spring Boot fails with "Access denied for user": check DB_USERNAME and DB_PASSWORD env vars match MySQL Workbench.',
@@ -1088,31 +1832,94 @@ export function ${e}Page({
         testingGuide: 'Check both IntelliJ Run Console and Browser DevTools -> Network -> Headers.',
       };
 
+    case 31:
+      return {
+        ideName: 'VS Code Terminal (Git)',
+        whereToCode: '.gitignore & docs/git-workflow.md',
+        technologiesUsed: ['Git', 'GitHub', '.gitignore Secret Hygiene'],
+        whatBuilding: 'Secret-safe .gitignore rules and clean branch/commit workflow for GitHub.',
+        whyBuilding:
+          'Pushing .env files, node_modules, or compiled Maven target/ JARs bloats repositories and exposes local database passwords.',
+        howToDoIt: [
+          'Create .gitignore in the project root excluding .env, target/, node_modules/, and dist/.',
+          'Initialize Git, commit clean source files, and push to your GitHub portfolio repository.',
+        ],
+        files: [
+          {
+            path: '.gitignore',
+            language: 'bash',
+            content: `# Secrets & local env\n.env\nfrontend/.env\n*.local\n\n# Java / Maven / IntelliJ\nbackend/target/\n.idea/\n*.iml\n\n# Node / Vite\nfrontend/node_modules/\nfrontend/dist/`,
+          },
+          {
+            path: 'docs/git-workflow.md',
+            language: 'md',
+            content: `# Git & GitHub Workflow\n\n\`\`\`bash\ngit init\ngit status # Confirm .env and node_modules are NOT listed\ngit add .\ngit commit -m "feat: complete ${meta.title} full-stack app"\ngit branch -M main\ngit remote add origin https://github.com/<your-username>/${meta.slug}.git\ngit push -u origin main\n\`\`\``,
+          },
+        ],
+        codeExplanation:
+          'Protects secrets and build artifacts from being committed and documents clean GitHub push commands.',
+        runCommand: 'git status && git log -n 3 --oneline',
+        expectedOutput: 'Clean Git working tree with .env, target/, and node_modules/ ignored.',
+        testingGuide: 'Run git status before git add . to double-check no .env file appears.',
+      };
+
+    case 32:
+      return {
+        ideName: 'Docker + Maven + Vite Build',
+        whereToCode: 'backend/Dockerfile & docs/deployment-guide.md',
+        technologiesUsed: ['Multi-Stage Docker Build', 'Executable Spring Boot JAR', 'Vite Static Bundle'],
+        whatBuilding: `Production Dockerfile for Spring Boot backend and deployment checklist for ${meta.title}.`,
+        whyBuilding:
+          'Packaging Spring Boot as a self-contained executable JAR and building frontend/dist/ readies your app for cloud platforms like Render, Railway, or AWS.',
+        howToDoIt: [
+          'Create backend/Dockerfile using eclipse-temurin:21-jre.',
+          'Run cd backend && mvn clean package -DskipTests to generate target/*.jar.',
+          'Run cd frontend && npm run build to verify dist/ compiles with zero TypeScript errors.',
+        ],
+        files: [
+          {
+            path: 'backend/Dockerfile',
+            language: 'bash',
+            content: `FROM maven:3.9-eclipse-temurin-21 AS build\nWORKDIR /app\nCOPY pom.xml .\nCOPY src ./src\nRUN mvn clean package -DskipTests\n\nFROM eclipse-temurin:21-jre\nWORKDIR /app\nCOPY --from=build /app/target/*.jar app.jar\nEXPOSE 8080\nENTRYPOINT ["java", "-jar", "app.jar"]`,
+          },
+          {
+            path: 'docs/deployment-guide.md',
+            language: 'md',
+            content: `# Production Deployment — ${meta.title}\n\n1. **Database:** Provision managed MySQL 8 and run \`schema_${meta.tableName}.sql\`.\n2. **Backend Env Vars:** Set \`DB_USERNAME\`, \`DB_PASSWORD\`, \`JWT_SECRET\`, and \`app.cors.allowed-origins\` to your deployed frontend URL.\n3. **Frontend Env Var:** Set \`VITE_API_BASE_URL\` to your HTTPS backend API URL before \`npm run build\`.`,
+          },
+        ],
+        codeExplanation:
+          'Defines a multi-stage Maven -> JRE 21 Docker image and lists required production environment variables.',
+        runCommand: 'cd backend && mvn clean package -DskipTests && cd ../frontend && npm run build',
+        expectedOutput: 'Executable JAR created in backend/target/ | Vite built frontend/dist/ cleanly.',
+        testingGuide: 'Verify dist/index.html and target/*.jar build with zero errors.',
+      };
+
     default:
       return {
-        ideName: stepNumber === 31 ? 'VS Code Terminal (Git)' : 'IntelliJ IDEA + VS Code + Terminal',
-        whereToCode: stepNumber === 31 ? '.gitignore & Git Repository' : `scripts/verify-${meta.slug}.sh`,
-        technologiesUsed: ['Git & GitHub', 'Maven Package (JAR)', 'Vite Production Build', 'Full-Stack Run'],
-        whatBuilding: `${stepTitle} for ${meta.title}: verify backend JAR, frontend production bundle, and end-to-end live run.`,
+        ideName: 'IntelliJ IDEA + VS Code + Terminal',
+        whereToCode: `scripts/verify-${meta.slug}.sh`,
+        technologiesUsed: ['Full-Stack Demo', 'Maven Test Suite', 'Vite Production Build', 'Live Walkthrough'],
+        whatBuilding: `Final pre-demo verification script & presentation walkthrough for ${meta.title}.`,
         whyBuilding:
-          'Ensures your Git repository stays secret-free (.env ignored), compiles cleanly for deployment, and runs smoothly during live demonstrations.',
+          'Running a single automated check across MySQL, Spring Boot unit tests, and React build guarantees zero surprises during live interviews or project viva.',
         howToDoIt: [
-          'Ensure .gitignore excludes backend/target/, frontend/node_modules/, frontend/dist/, and .env.',
-          'Run cd backend && mvn clean test package to produce the executable Spring Boot JAR.',
-          'Run cd frontend && npm run build to confirm TypeScript + Vite bundle with zero errors.',
+          'Run scripts/verify-*.sh to confirm MySQL tables, JUnit 5 tests, and Vite production build all pass.',
+          'Walk an interviewer through: Register -> JWT Network header -> Create -> Edit -> Search -> MySQL Workbench query.',
+          'Switch to the Interview Q&A tab above to practice defending your architecture choices.',
         ],
         files: [
           {
             path: `scripts/verify-${meta.slug}.sh`,
             language: 'bash',
-            content: `# 1. Start MySQL 8 and verify schema\nmysql -u root -p -e "SHOW TABLES IN ${dbName};"\n\n# 2. Run Spring Boot Tests & Build JAR (IntelliJ / Terminal 1)\ncd backend && mvn clean test package\n\n# 3. Build React Production Bundle (VS Code / Terminal 2)\ncd ../frontend && npm install && npm run build\n\n# 4. Start Both Live for Demo\n# Terminal A: cd backend && mvn spring-boot:run\n# Terminal B: cd frontend && npm run dev`,
+            content: `# 1. Start MySQL 8 and verify all 3 tables exist\nmysql -u root -p -e "SHOW TABLES IN ${dbName};"\n\n# 2. Run Spring Boot Tests & Build JAR\ncd backend && mvn clean test package\n\n# 3. Build React Production Bundle\ncd ../frontend && npm install && npm run build\n\n# 4. Start Live Demo Terminals\n# Terminal A: cd backend && mvn spring-boot:run\n# Terminal B: cd frontend && npm run dev`,
           },
         ],
         codeExplanation:
-          'Validates database readiness, Maven JUnit tests + JAR packaging, and Vite production build before live demo or GitHub push.',
+          'Validates database schema, Maven JUnit 5 tests + JAR packaging, and Vite TypeScript build ahead of live demonstration.',
         runCommand: `cd backend && mvn test && cd ../frontend && npm run build`,
         expectedOutput: 'Maven BUILD SUCCESS | Vite built dist/ cleanly | Ready to demo on http://localhost:5173',
-        testingGuide: `Launch MySQL -> Spring Boot (:8080) -> React Vite (:5173) and walk through Register, Create, Search, and Persistence.`,
+        testingGuide: `Launch MySQL -> Spring Boot (:8080) -> React Vite (:5173) and walk through Register, Create, Edit, Search, and Persistence.`,
       };
   }
 }

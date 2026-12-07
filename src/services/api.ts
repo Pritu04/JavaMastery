@@ -13,7 +13,7 @@ function resolveApiBase(raw: string | undefined): string {
   return '/api';
 }
 
-const API_BASE = resolveApiBase(import.meta.env.VITE_API_BASE_URL);
+const API_BASE = resolveApiBase(import.meta.env?.VITE_API_BASE_URL);
 
 const SESSION_TOKEN_KEY = 'jm_session_token';
 const PUBLIC_AUTH_PATHS = [

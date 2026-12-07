@@ -8,6 +8,7 @@ export function DashboardSidebar() {
   const { user, isAdmin, isSuperAdmin } = useAuth();
 
   const items = [
+    { to: '/profile', label: 'My Profile', icon: User },
     { to: '/dashboard', label: 'Overview', icon: LayoutDashboard },
     { to: '/learn', label: 'My Courses', icon: BookOpen },
     { to: '/arena', label: 'BattleZone', icon: Swords },
@@ -15,7 +16,6 @@ export function DashboardSidebar() {
     { to: '/achievements', label: 'Achievements', icon: Award },
     { to: '/leaderboard', label: 'Leaderboard', icon: Trophy },
     { to: '/community', label: 'Community', icon: Users },
-    { to: '/profile', label: 'My Profile', icon: User },
   ];
 
   if (isAdmin) {

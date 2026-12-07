@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
@@ -15,39 +16,28 @@ import {
 import { DEVSPACE_PROJECTS } from './src/data/projects/devspaceProjects.ts';
 
 const PORT = Number(process.env.PORT || 3000);
-const DATA_DIR = path.resolve('.data');
+const DATA_DIR = process.env.JM_DATA_DIR ? path.resolve(process.env.JM_DATA_DIR) : path.resolve('.data');
 const STATE_FILE = path.join(DATA_DIR, 'javamastery-state.json');
-const JWT_SECRET_FILE = path.join(DATA_DIR, 'jwt-secret.key');
+let persistenceEnabled = process.env.JM_DISABLE_PERSISTENCE !== '1' && process.env.NODE_ENV !== 'test';
 
 function resolveJwtSecret(): string {
   const envSecret = process.env.JWT_SECRET?.trim();
   if (envSecret && envSecret.length >= 16) {
     return envSecret;
   }
-  try {
-    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-    if (fs.existsSync(JWT_SECRET_FILE)) {
-      const persisted = fs.readFileSync(JWT_SECRET_FILE, 'utf8').trim();
-      if (persisted.length >= 32) return persisted;
-    }
-    const generated = crypto.randomBytes(32).toString('hex');
-    fs.writeFileSync(JWT_SECRET_FILE, generated, { encoding: 'utf8', mode: 0o600 });
-    return generated;
-  } catch {
-    return crypto.randomBytes(32).toString('hex');
-  }
+  return crypto.randomBytes(32).toString('hex');
 }
 
 const JWT_SECRET = resolveJwtSecret();
 
 // --- Password & JWT Security Helpers ---
-function hashPassword(password: string): string {
+export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(password, salt, 64).toString('hex');
   return `${salt}:${hash}`;
 }
 
-function verifyPassword(password: string, stored: string): boolean {
+export function verifyPassword(password: string, stored: string): boolean {
   const [salt, originalHex] = stored.split(':');
   if (!salt || !originalHex) return false;
   const derived = crypto.scryptSync(password, salt, 64);
@@ -60,7 +50,7 @@ function base64UrlEncode(input: string | Buffer): string {
   return Buffer.from(input).toString('base64url');
 }
 
-function signJwt(payload: Record<string, unknown>, expiresInSec = 86400): string {
+export function signJwt(payload: Record<string, unknown>, expiresInSec = 86400): string {
   const header = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const now = Math.floor(Date.now() / 1000);
   const body = base64UrlEncode(JSON.stringify({ ...payload, iat: now, exp: now + expiresInSec }));
@@ -68,7 +58,7 @@ function signJwt(payload: Record<string, unknown>, expiresInSec = 86400): string
   return `${header}.${body}.${sig}`;
 }
 
-function verifyJwt(token: string): Record<string, unknown> | null {
+export function verifyJwt(token: string): Record<string, unknown> | null {
   try {
     const parts = token.split('.');
     if (parts.length !== 3) return null;
@@ -89,7 +79,7 @@ function verifyJwt(token: string): Record<string, unknown> | null {
 type ServerRole = 'ROLE_USER' | 'ROLE_STUDENT' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN';
 type AccountStatus = 'ACTIVE' | 'SUSPENDED';
 
-function normalizeRole(role: unknown): 'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN' {
+export function normalizeRole(role: unknown): 'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN' {
   if (role === 'ROLE_SUPER_ADMIN') return 'ROLE_SUPER_ADMIN';
   if (role === 'ROLE_ADMIN') return 'ROLE_ADMIN';
   return 'ROLE_USER';
@@ -103,7 +93,7 @@ function isSuperAdminRole(role: unknown): boolean {
   return role === 'ROLE_SUPER_ADMIN';
 }
 
-function safeEqualSecrets(a: string, b: string): boolean {
+export function safeEqualSecrets(a: string, b: string): boolean {
   const hashA = crypto.createHash('sha256').update(a).digest();
   const hashB = crypto.createHash('sha256').update(b).digest();
   return crypto.timingSafeEqual(hashA, hashB);
@@ -258,7 +248,7 @@ interface ServerPost {
   createdAt: string;
 }
 
-function computeLevel(xp: number): { level: number; title: string } {
+export function computeLevel(xp: number): { level: number; title: string } {
   let matched = LEVEL_THRESHOLDS[0];
   for (const t of LEVEL_THRESHOLDS) {
     if (xp >= t.minXp) matched = t;
@@ -493,6 +483,7 @@ communityPosts.push(
 
 // --- Lightweight Disk Persistence for Users, Admin/Super-Admin Claims, Audit Logs & Party Competitions ---
 function savePersistedState() {
+  if (!persistenceEnabled) return;
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
     const payload = {
@@ -542,6 +533,7 @@ function savePersistedState() {
 }
 
 function loadPersistedState() {
+  if (!persistenceEnabled) return;
   try {
     if (!fs.existsSync(STATE_FILE)) return;
     const raw = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) as any;
@@ -971,12 +963,37 @@ function countActiveSuperAdmins(): number {
   return count;
 }
 
-async function bootstrapServer() {
+export interface BootstrapServerOptions {
+  port?: number;
+  host?: string;
+  enableVite?: boolean;
+  persistState?: boolean;
+}
+
+export async function bootstrapServer(options: BootstrapServerOptions = {}) {
+  if (typeof options.persistState === 'boolean') {
+    persistenceEnabled = options.persistState;
+  }
+  const listenPort = options.port ?? PORT;
+  const listenHost = options.host ?? '0.0.0.0';
+  const allowVite = options.enableVite ?? true;
+
   const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (req.path.startsWith('/api')) {
+      res.setHeader('Cache-Control', 'no-store');
+    }
+    next();
+  });
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, status: 'UP' });
+    res.json({ ok: true, status: 'UP', uptimeSeconds: Math.round(process.uptime()) });
   });
 
   // Auth Routes
@@ -2890,10 +2907,23 @@ async function bootstrapServer() {
   const isProduction = hasDist && (process.env.NODE_ENV === 'production' || isStartScript || !isExplicitDev);
 
   if (isProduction) {
-    app.use(express.static(path.resolve('dist'), { index: false }));
+    app.use(
+      express.static(path.resolve('dist'), {
+        index: false,
+        maxAge: '7d',
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-store');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+          }
+        },
+      })
+    );
     app.get('*', (req, res) => {
       const indexPath = path.resolve('dist/index.html');
       const { roomCode, isQuizSlug } = resolveQuizInviteRequest(req);
+      res.setHeader('Cache-Control', 'no-store');
       if (isQuizSlug && fs.existsSync(indexPath)) {
         const html = fs.readFileSync(indexPath, 'utf8');
         res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send(injectQuizMetaTags(html, roomCode));
@@ -2901,7 +2931,7 @@ async function bootstrapServer() {
       }
       res.sendFile(indexPath);
     });
-  } else {
+  } else if (allowVite) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
@@ -2952,12 +2982,73 @@ async function bootstrapServer() {
     app.use(vite.middlewares);
   }
 
-  httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`JavaMastery full-stack preview running at http://localhost:${PORT}`);
+  // Clean JSON error handling without leaking stack internals
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof SyntaxError && 'body' in err) {
+      res.status(400).json({ error: 'Malformed JSON request body' });
+      return;
+    }
+    res.status(500).json({ error: 'Internal server error' });
   });
+
+  await new Promise<void>((resolve, reject) => {
+    httpServer.once('error', reject);
+    httpServer.listen(listenPort, listenHost, () => {
+      httpServer.off('error', reject);
+      resolve();
+    });
+  });
+
+  const addr = httpServer.address();
+  const actualPort = typeof addr === 'object' && addr ? addr.port : listenPort;
+
+  const close = async () => {
+    for (const timer of pendingDisconnectTimers.values()) {
+      clearTimeout(timer);
+    }
+    pendingDisconnectTimers.clear();
+    for (const comp of competitionsById.values()) {
+      if (comp.timerHandle) {
+        clearTimeout(comp.timerHandle);
+        comp.timerHandle = undefined;
+      }
+    }
+    for (const client of wss.clients) {
+      try {
+        client.terminate();
+      } catch {
+        // ignore close errors
+      }
+    }
+    await new Promise<void>((resolve) => {
+      wss.close(() => resolve());
+    });
+    httpServer.closeAllConnections?.();
+    await new Promise<void>((resolve) => {
+      httpServer.close(() => resolve());
+    });
+  };
+
+  return { app, httpServer, wss, port: actualPort, close };
 }
 
-bootstrapServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+const isDirectExecution =
+  Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectExecution) {
+  bootstrapServer()
+    .then(({ port, close }) => {
+      console.log(`JavaMastery server running at http://localhost:${port}`);
+      const shutdown = () => {
+        close()
+          .then(() => process.exit(0))
+          .catch(() => process.exit(1));
+      };
+      process.once('SIGTERM', shutdown);
+      process.once('SIGINT', shutdown);
+    })
+    .catch((err) => {
+      console.error('Failed to start server:', err);
+      process.exit(1);
+    });
+}

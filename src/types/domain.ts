@@ -99,7 +99,7 @@ export interface CourseInfo {
 
 export interface ProjectFile {
   path: string;
-  language: 'java' | 'sql' | 'tsx' | 'ts' | 'yaml' | 'xml' | 'bash' | 'json' | 'env';
+  language: 'java' | 'sql' | 'tsx' | 'ts' | 'css' | 'yaml' | 'xml' | 'bash' | 'json' | 'env' | 'md' | 'mermaid';
   content: string;
 }
 

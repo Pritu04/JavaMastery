@@ -1632,6 +1632,7 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
         const len = Math.max(0, Number(args[1]) || 0);
         return Array.from({ length: len }, (_, i) => (i < src.length ? src[i] : 0));
       }
+      if (name === 'asList') return [...args];
       if (name === 'stream') return makeStream(args[0] ?? []);
     }
     if (obj === '__Collections') {
@@ -2601,9 +2602,13 @@ export function runJavaProgram(sourceCode: string, stdinText = ''): RunResult {
           for (const r of stmt.resources) execStmt(r, tryEnv, currentCls, instance);
           execBlock(stmt.tryBlock, tryEnv, currentCls, instance);
         } catch (sig) {
-          if (sig instanceof ThrownSignal && stmt.catchBlock) {
+          if ((sig instanceof ThrownSignal || sig instanceof JavaError) && stmt.catchBlock) {
             const cEnv = new Env(env);
-            if (stmt.catchParam) cEnv.define(stmt.catchParam, sig.errorObj);
+            const caughtObj =
+              sig instanceof ThrownSignal
+                ? sig.errorObj
+                : { __type: 'Exception', message: sig.message };
+            if (stmt.catchParam) cEnv.define(stmt.catchParam, caughtObj);
             recordTimelineStep(
               stmt.line,
               'Exception Handling',

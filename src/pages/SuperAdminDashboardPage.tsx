@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRightLeft,
+  Bell,
   Crown,
   KeyRound,
   LogOut,
@@ -15,6 +16,7 @@ import { RoleAuditLog, UserProfile, UserRole } from '../types/domain';
 import { api, ensureArray, extractApiError } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { formatRoleLabel, isStandardUserRole } from '../utils/accessControl';
+import { ROLE_THEMES } from '../utils/roleTheme';
 
 interface SuperAdminStats {
   totalAccounts: number;
@@ -31,6 +33,7 @@ export function SuperAdminDashboardPage() {
   const { user, authLoading, isSuperAdmin, isAdmin, claimOrLoginSuperAdmin, loginDemoStudent, logout, notify } =
     useAuth();
   const navigate = useNavigate();
+  const theme = ROLE_THEMES['super-admin'];
 
   // Bootstrap status
   const [bootstrap, setBootstrap] = useState<{ envPasscodeConfigured: boolean; superAdminClaimed: boolean } | null>(null);
@@ -45,6 +48,7 @@ export function SuperAdminDashboardPage() {
   const [accounts, setAccounts] = useState<UserProfile[]>([]);
   const [auditLogs, setAuditLogs] = useState<RoleAuditLog[]>([]);
   const [loadingData, setLoadingData] = useState(false);
+  const [dismissedNotice, setDismissedNotice] = useState(false);
 
   // Directory filters & inline delete confirmation
   const [searchQuery, setSearchQuery] = useState('');
@@ -216,10 +220,10 @@ export function SuperAdminDashboardPage() {
   if (!isSuperAdmin) {
     const needsFirstClaim = bootstrap && !bootstrap.envPasscodeConfigured && !bootstrap.superAdminClaimed;
     return (
-      <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12">
-        <div className="w-full max-w-md rounded-2xl border border-amber-300/85 bg-gradient-to-b from-amber-50/70 via-white to-white shadow-sm dark:shadow-none dark:border-amber-500/35 dark:from-[#231909] dark:via-[#0B1120] dark:to-[#0B1120] p-6 sm:p-8 space-y-5">
+      <div data-role-theme="super-admin" className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12">
+        <div className={`w-full max-w-md rounded-2xl border shadow-sm dark:shadow-none p-6 sm:p-8 space-y-5 ${theme.gateCard}`}>
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300 text-xs font-semibold">
+            <div className={`flex items-center gap-2 text-xs font-semibold ${theme.gateEyebrow}`}>
               <Crown className="h-4 w-4" />
               <span>SUPER ADMIN GOVERNANCE</span>
             </div>
@@ -243,7 +247,7 @@ export function SuperAdminDashboardPage() {
           </p>
 
           {user && user.role !== 'ROLE_SUPER_ADMIN' && (
-            <div className="rounded-lg border border-amber-300 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-950/25 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+            <div className={`rounded-lg border px-3.5 py-2.5 text-xs ${theme.gateNotice}`}>
               Signed in as {formatRoleLabel(user.role)} <span className="font-semibold">@{user.username}</span>. Unlocking below elevates this session to Super Admin.
             </div>
           )}
@@ -308,7 +312,7 @@ export function SuperAdminDashboardPage() {
             <button
               type="submit"
               disabled={authSubmitting}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-amber-500 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
+              className={`w-full inline-flex items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-semibold disabled:opacity-50 cursor-pointer ${theme.gateButton}`}
             >
               <KeyRound className="h-4 w-4" />
               <span>
@@ -339,57 +343,57 @@ export function SuperAdminDashboardPage() {
         {
           label: 'Total Accounts',
           val: stats.totalAccounts,
-          card: 'border-slate-300/90 bg-slate-100/75 dark:border-slate-700 dark:bg-[#111726]',
-          tone: 'text-slate-900 dark:text-white',
+          card: 'border-indigo-300/90 bg-gradient-to-br from-indigo-50 to-blue-50/85 dark:border-indigo-500/40 dark:from-[#121638] dark:to-[#0E1A36]',
+          tone: 'text-indigo-700 dark:text-indigo-300',
         },
         {
           label: 'Super Admins',
           val: stats.superAdmins,
-          card: 'border-amber-300/90 bg-amber-50/75 dark:border-amber-500/35 dark:bg-[#241A08]',
-          tone: 'text-amber-800 dark:text-amber-300',
+          card: 'border-purple-300/90 bg-gradient-to-br from-purple-50 to-fuchsia-50/85 dark:border-purple-500/40 dark:from-[#230D38] dark:to-[#280D30]',
+          tone: 'text-purple-800 dark:text-fuchsia-300',
         },
         {
           label: 'Admins',
           val: stats.admins,
-          card: 'border-teal-300/90 bg-teal-50/75 dark:border-teal-500/35 dark:bg-[#082224]',
-          tone: 'text-teal-800 dark:text-teal-300',
+          card: 'border-emerald-300/90 bg-gradient-to-br from-emerald-50 to-teal-50/85 dark:border-emerald-500/40 dark:from-[#07241D] dark:to-[#082226]',
+          tone: 'text-emerald-800 dark:text-emerald-300',
         },
         {
           label: 'Users',
           val: stats.users,
-          card: 'border-sky-300/90 bg-sky-50/75 dark:border-sky-500/35 dark:bg-[#091D33]',
+          card: 'border-sky-300/90 bg-gradient-to-br from-sky-50 to-cyan-50/85 dark:border-sky-500/40 dark:from-[#082038] dark:to-[#08242E]',
           tone: 'text-sky-800 dark:text-sky-300',
         },
         {
           label: 'Pro Accounts',
           val: stats.proAccounts,
-          card: 'border-emerald-300/90 bg-emerald-50/75 dark:border-emerald-500/35 dark:bg-[#08221A]',
-          tone: 'text-emerald-800 dark:text-emerald-300',
+          card: 'border-amber-300/90 bg-gradient-to-br from-amber-50 to-orange-50/85 dark:border-amber-500/40 dark:from-[#291707] dark:to-[#27110D]',
+          tone: 'text-amber-700 dark:text-amber-300',
         },
         {
           label: 'Suspended',
           val: stats.suspendedAccounts,
-          card: 'border-rose-300/90 bg-rose-50/75 dark:border-rose-500/35 dark:bg-[#280B14]',
+          card: 'border-rose-300/90 bg-gradient-to-br from-rose-50 to-pink-50/85 dark:border-rose-500/40 dark:from-[#2A0E1B] dark:to-[#270D21]',
           tone: 'text-rose-700 dark:text-rose-300',
         },
       ]
     : [];
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
+    <div data-role-theme="super-admin" className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
       {/* Highlighted Super Admin Governance Banner */}
-      <section className="rounded-2xl border border-amber-300/90 bg-gradient-to-br from-amber-50 via-orange-50/65 to-rose-50/55 p-6 sm:p-7 shadow-sm dark:shadow-none dark:border-amber-500/40 dark:from-[#261907] dark:via-[#1E130A] dark:to-[#240D15]">
+      <section className={`rounded-2xl border p-6 sm:p-7 shadow-sm dark:shadow-none ${theme.heroSection}`}>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
-            <div className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-amber-300 bg-white/85 text-amber-700 dark:border-amber-400/35 dark:bg-[#2D1F0B] dark:text-amber-300">
+            <div className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${theme.heroIconBox}`}>
               <Crown className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+              <p className={`text-xs font-semibold ${theme.heroEyebrow}`}>
                 Super Admin Governance · @{user?.username}
               </p>
               <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">
-                Role &amp; Account Control Center
+                Welcome back, {user?.fullName || 'Super Administrator'}
               </h1>
               <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
                 Full authority over platform roles, Pro plan grants, account suspensions, and immutable privilege audit trails.
@@ -400,7 +404,7 @@ export function SuperAdminDashboardPage() {
           <div className="flex flex-wrap items-center gap-2.5">
             <Link
               to="/admin"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-teal-300 bg-white px-3.5 py-2 text-xs font-semibold text-teal-800 hover:border-teal-500 hover:bg-teal-50 dark:border-teal-500/40 dark:bg-[#0B2224] dark:text-teal-300 dark:hover:border-teal-400 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:border-emerald-500 hover:bg-emerald-50 dark:border-emerald-500/40 dark:bg-[#07241D] dark:text-emerald-300 dark:hover:border-emerald-400 transition-colors whitespace-nowrap shrink-0"
             >
               <Shield className="h-3.5 w-3.5" />
               <span>Admin Console</span>
@@ -428,6 +432,38 @@ export function SuperAdminDashboardPage() {
         </div>
       </section>
 
+      {/* Distinct Rose/Amber Security & Governance Notification Banner */}
+      {!dismissedNotice && (
+        <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs shadow-xs dark:shadow-none ${theme.notificationCard}`}>
+          <div className="flex items-center gap-3 min-w-0">
+            <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${theme.notificationIcon}`}>
+              <Bell className="h-4 w-4" />
+            </span>
+            <p className="font-medium leading-snug">
+              Governance Alert:{' '}
+              {stats && stats.suspendedAccounts > 0
+                ? `${stats.suspendedAccounts} suspended account${stats.suspendedAccounts === 1 ? '' : 's'} flagged and ${auditLogs.length} privilege audit event${auditLogs.length === 1 ? '' : 's'} logged.`
+                : `${stats?.proAccounts ?? 0} Pro accounts active across ${stats?.totalAccounts ?? accounts.length} total accounts · ${auditLogs.length} audit log events tracked.`}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <a
+              href="#audit-log"
+              className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${theme.notificationAction}`}
+            >
+              View Audit Log
+            </a>
+            <button
+              type="button"
+              onClick={() => setDismissedNotice(true)}
+              className="text-xs font-semibold opacity-75 hover:opacity-100 px-2 py-1 rounded cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Role & Platform Summary Metrics */}
       {stats && (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 font-mono tabular-nums">
@@ -441,7 +477,7 @@ export function SuperAdminDashboardPage() {
       )}
 
       {/* User & Role Directory */}
-      <section className="rounded-2xl border border-amber-200/85 bg-white shadow-xs dark:shadow-none dark:border-amber-500/25 dark:bg-[#120F0B] p-6 space-y-5">
+      <section className={`rounded-2xl border bg-white shadow-xs dark:shadow-none dark:bg-[#130C1B] p-6 space-y-5 ${theme.panelBorder}`}>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">Accounts &amp; Role Assignments</h2>
@@ -453,7 +489,7 @@ export function SuperAdminDashboardPage() {
             <button
               type="button"
               onClick={() => setShowCreateForm((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 dark:bg-amber-400 dark:hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${theme.heroPrimaryButton}`}
             >
               <UserPlus className="h-3.5 w-3.5" />
               <span>{showCreateForm ? 'Close Form' : 'Create Account'}</span>
@@ -465,7 +501,7 @@ export function SuperAdminDashboardPage() {
         {showCreateForm && (
           <form
             onSubmit={handleCreateAccount}
-            className="rounded-xl border border-emerald-300/80 bg-emerald-50/60 dark:border-emerald-500/30 dark:bg-emerald-950/20 p-5 space-y-4"
+            className="rounded-xl border border-purple-300/80 bg-purple-50/60 dark:border-purple-500/30 dark:bg-purple-950/20 p-5 space-y-4"
           >
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Provision New Account</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
@@ -572,7 +608,7 @@ export function SuperAdminDashboardPage() {
               <button
                 type="submit"
                 disabled={creatingAccount}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50 cursor-pointer"
+                className={`rounded-lg px-4 py-2 text-xs font-semibold disabled:opacity-50 cursor-pointer ${theme.heroPrimaryButton}`}
               >
                 {creatingAccount ? 'Creating...' : 'Create Account'}
               </button>
@@ -590,7 +626,7 @@ export function SuperAdminDashboardPage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search by name, @username, or email..."
-              className="w-full rounded-lg border border-slate-300 bg-slate-50 pl-9 pr-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-[#060913] dark:text-white dark:placeholder-slate-500 dark:focus:border-cyan-400"
+              className="w-full rounded-lg border border-slate-300 bg-slate-50 pl-9 pr-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-purple-500 focus:outline-none dark:border-slate-700 dark:bg-[#060913] dark:text-white dark:placeholder-slate-500 dark:focus:border-purple-400"
             />
           </div>
 
@@ -609,7 +645,7 @@ export function SuperAdminDashboardPage() {
                 onClick={() => setRoleFilter(tab.id)}
                 className={`rounded-lg px-3 py-1.5 font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   roleFilter === tab.id
-                    ? 'bg-amber-500 text-slate-950 border border-amber-500 dark:bg-amber-400 dark:text-slate-950 dark:border-amber-400'
+                    ? `${theme.filterActive} border`
                     : 'text-slate-600 border border-transparent hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                 }`}
               >
@@ -622,7 +658,7 @@ export function SuperAdminDashboardPage() {
         {/* Accounts Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-amber-200/80 bg-amber-50/70 text-amber-950 dark:border-amber-500/25 dark:bg-amber-950/20 dark:text-amber-200">
+            <thead className={`border-b ${theme.tableHeader}`}>
               <tr>
                 <th className="py-2.5 px-3">Account</th>
                 <th className="py-2.5 px-3">Role</th>
@@ -654,12 +690,12 @@ export function SuperAdminDashboardPage() {
                   const isSuspended = acc.status === 'SUSPENDED';
 
                   return (
-                    <tr key={acc.id} className="hover:bg-amber-50/40 dark:hover:bg-amber-950/15">
+                    <tr key={acc.id} className={theme.tableRowHover}>
                       <td className="py-3 px-3">
                         <div className="font-semibold text-slate-900 dark:text-white">
                           {acc.fullName}{' '}
                           <span className="font-normal text-slate-500 dark:text-slate-400">@{acc.username}</span>
-                          {isSelf && <span className="ml-2 text-amber-700 dark:text-amber-400 font-medium">(You)</span>}
+                          {isSelf && <span className="ml-2 text-purple-700 dark:text-purple-300 font-medium">(You)</span>}
                         </div>
                         <div className="text-slate-500 dark:text-slate-400 mt-0.5">{acc.email}</div>
                       </td>
@@ -757,7 +793,7 @@ export function SuperAdminDashboardPage() {
       </section>
 
       {/* Privilege Audit Log */}
-      <section className="rounded-2xl border border-rose-200/85 bg-white shadow-xs dark:shadow-none dark:border-rose-500/25 dark:bg-[#140D11] p-6 space-y-4">
+      <section id="audit-log" className="rounded-2xl border border-rose-200/85 bg-white shadow-xs dark:shadow-none dark:border-rose-500/30 dark:bg-[#160B12] p-6 space-y-4">
         <div className="flex items-center gap-2.5">
           <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/15 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300">
             <ShieldAlert className="h-4 w-4" />
@@ -772,7 +808,7 @@ export function SuperAdminDashboardPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-rose-200/80 bg-rose-50/70 text-rose-950 dark:border-rose-500/25 dark:bg-rose-950/20 dark:text-rose-200">
+              <thead className="border-b border-rose-200/80 bg-rose-50/75 text-rose-950 dark:border-rose-500/25 dark:bg-rose-950/25 dark:text-rose-200">
                 <tr>
                   <th className="py-2.5 px-3">Time</th>
                   <th className="py-2.5 px-3">Action</th>
@@ -785,12 +821,12 @@ export function SuperAdminDashboardPage() {
                   const actionTone = log.action.includes('DELETE') || log.action.includes('STATUS')
                     ? 'text-rose-700 dark:text-rose-300'
                     : log.action.includes('PLAN')
-                      ? 'text-emerald-700 dark:text-emerald-300'
+                      ? 'text-indigo-700 dark:text-indigo-300'
                       : log.action.includes('ROLE')
-                        ? 'text-indigo-700 dark:text-indigo-300'
-                        : 'text-amber-700 dark:text-amber-300';
+                        ? 'text-purple-700 dark:text-purple-300'
+                        : 'text-fuchsia-700 dark:text-fuchsia-300';
                   return (
-                    <tr key={log.id} className="hover:bg-rose-50/35 dark:hover:bg-rose-950/15">
+                    <tr key={log.id} className="hover:bg-rose-50/40 dark:hover:bg-rose-950/20">
                       <td className="py-2.5 px-3 font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
                         {new Date(log.createdAt).toLocaleString()}
                       </td>

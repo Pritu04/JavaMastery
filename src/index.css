@@ -24,6 +24,46 @@
     --jm-scroll-thumb-hover: #334155;
   }
 
+  /* Role-Scoped CSS Theme Configuration */
+  [data-role-theme='student'] {
+    --role-primary: #0284c7;
+    --role-secondary: #475569;
+    --role-surface-tint: rgba(14, 165, 233, 0.08);
+    --role-border-tint: rgba(14, 165, 233, 0.35);
+  }
+  html.dark [data-role-theme='student'] {
+    --role-primary: #38bdf8;
+    --role-secondary: #94a3b8;
+    --role-surface-tint: rgba(56, 189, 248, 0.12);
+    --role-border-tint: rgba(56, 189, 248, 0.35);
+  }
+
+  [data-role-theme='admin'] {
+    --role-primary: #059669;
+    --role-secondary: #4f46e5;
+    --role-surface-tint: rgba(16, 185, 129, 0.08);
+    --role-border-tint: rgba(16, 185, 129, 0.35);
+  }
+  html.dark [data-role-theme='admin'] {
+    --role-primary: #34d399;
+    --role-secondary: #818cf8;
+    --role-surface-tint: rgba(52, 211, 153, 0.12);
+    --role-border-tint: rgba(52, 211, 153, 0.35);
+  }
+
+  [data-role-theme='super-admin'] {
+    --role-primary: #9333ea;
+    --role-secondary: #e11d48;
+    --role-surface-tint: rgba(147, 51, 234, 0.08);
+    --role-border-tint: rgba(147, 51, 234, 0.35);
+  }
+  html.dark [data-role-theme='super-admin'] {
+    --role-primary: #c084fc;
+    --role-secondary: #fb7185;
+    --role-surface-tint: rgba(192, 132, 252, 0.12);
+    --role-border-tint: rgba(192, 132, 252, 0.35);
+  }
+
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
   }

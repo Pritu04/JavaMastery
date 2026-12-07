@@ -24,6 +24,7 @@ import {
 import { DEVSPACE_PROJECTS } from '../data/projects/devspaceProjects';
 import { CodeBlock } from '../components/CodeBlock';
 import { DeepDivePanel } from '../components/DeepDivePanel';
+import { ErDiagramView } from '../components/ErDiagramView';
 import { UpgradeModal } from '../components/UpgradeModal';
 import { buildProjectStepDeepDive } from '../utils/deepDiveBuilder';
 import { useAuth } from '../context/AuthContext';
@@ -108,7 +109,7 @@ export function DevSpacePage() {
     if (!proAccess && !isFreePreviewProjectStep(selectedProject.number, stepNumber)) {
       openProjectUpgradePrompt(
         `Continue Building ${selectedProject.title} with Pro`,
-        'Project 01 Steps 1–2 are included in the Free Preview. Upgrade to the Pro Full-Stack Pass to unlock all 33 build steps across all 6 full-stack projects.'
+        `Project 01 Steps 1–2 are included in the Free Preview. Upgrade to the Pro Full-Stack Pass to unlock all ${selectedProject.steps.length} build steps across all ${DEVSPACE_PROJECTS.length} full-stack projects.`
       );
       return;
     }
@@ -196,14 +197,14 @@ export function DevSpacePage() {
           <div className="flex items-center gap-2 text-slate-700 dark:text-slate-200">
             <Crown className="h-4 w-4 text-lime-700 dark:text-lime-400 shrink-0" />
             <span>
-              <strong className="text-lime-800 dark:text-lime-300">Free DevSpace Preview:</strong> Project 01 Steps 1 &amp; 2 + IDE Setup Guide are free to explore. Upgrade to unlock all 33 steps &amp; 6 projects.
+              <strong className="text-lime-800 dark:text-lime-300">Free DevSpace Preview:</strong> Project 01 Steps 1 &amp; 2 + IDE Setup Guide are free to explore. Upgrade to unlock all {selectedProject.steps.length} steps &amp; {DEVSPACE_PROJECTS.length} projects.
             </span>
           </div>
           <button
             type="button"
             onClick={() =>
               openProjectUpgradePrompt(
-                'Unlock All 6 DevSpace Projects',
+                `Unlock All ${DEVSPACE_PROJECTS.length} DevSpace Projects`,
                 'Get full access to every Spring Boot, MySQL, and React code file, step-by-step instructions, and Deep Dive architecture breakdowns.'
               )
             }
@@ -241,7 +242,7 @@ export function DevSpacePage() {
               }`}
             >
               <BookOpen className="h-3.5 w-3.5" />
-              <span>Step-by-Step Guide (33)</span>
+              <span>Step-by-Step Guide ({selectedProject.steps.length})</span>
             </button>
             <button
               type="button"
@@ -410,7 +411,7 @@ export function DevSpacePage() {
               onClick={() =>
                 openProjectUpgradePrompt(
                   `Unlock Project 0${selectedProject.number}: ${selectedProject.title}`,
-                  'Upgrade to the Pro Full-Stack Pass to build all 6 Spring Boot + MySQL + React projects step by step.'
+                  `Upgrade to the Pro Full-Stack Pass to build all ${DEVSPACE_PROJECTS.length} Spring Boot + MySQL + React projects step by step.`
                 )
               }
               className="inline-flex items-center gap-2 rounded-xl bg-lime-500 px-6 py-3 text-sm font-semibold text-slate-950 hover:bg-lime-400 dark:bg-lime-400 dark:text-[#07090E] dark:hover:bg-lime-300 cursor-pointer"
@@ -665,11 +666,21 @@ export function DevSpacePage() {
                 </div>
 
                 <div>
-                  <h3 className="font-semibold text-slate-900 dark:text-white mb-2 flex items-center gap-1.5">
-                    <Database className="h-3.5 w-3.5 text-lime-700 dark:text-lime-400" />
-                    <span>MySQL ER Entities</span>
-                  </h3>
-                  <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <h3 className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <Database className="h-3.5 w-3.5 text-lime-700 dark:text-lime-400" />
+                      <span>ER Diagram &amp; Entities</span>
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => jumpToStep(11)}
+                      className="text-[11px] font-semibold text-indigo-700 hover:underline dark:text-indigo-300 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Step 11 Full ER →
+                    </button>
+                  </div>
+                  <ErDiagramView key={`${selectedProject.id}-compact`} project={selectedProject} compact />
+                  <div className="space-y-2.5 mt-3">
                     {selectedProject.erEntities.map((ent) => (
                       <div key={ent.name} className="rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#07090E] p-2.5">
                         <div className="font-mono font-semibold text-lime-700 dark:text-lime-400">{ent.name}</div>
@@ -740,6 +751,11 @@ export function DevSpacePage() {
                   {step.technologiesUsed.join(' · ')}
                 </div>
               </div>
+
+              {/* Visual Interactive ER Diagram on Step 11 */}
+              {step.stepNumber === 11 && (
+                <ErDiagramView key={selectedProject.id} project={selectedProject} />
+              )}
 
               {/* File Explorer Tabs */}
               <div className="flex flex-wrap gap-2">
