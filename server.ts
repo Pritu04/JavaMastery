@@ -490,11 +490,26 @@ function savePersistedState() {
       nextUserId,
       nextCompId,
       nextAuditId,
+      nextPostId,
+      nextCommentId,
       adminClaimedHash,
       adminClaimEmail,
       superAdminClaimedHash,
       superAdminClaimEmail,
       auditLogs,
+      communityPosts: communityPosts.map((p) => ({
+        id: p.id,
+        userId: p.userId,
+        username: p.username,
+        fullName: p.fullName,
+        category: p.category,
+        topicSlug: p.topicSlug,
+        title: p.title,
+        body: p.body,
+        likedUserIds: Array.from(p.likedUserIds),
+        comments: p.comments,
+        createdAt: p.createdAt,
+      })),
       users: Array.from(usersById.values()).map((u) => ({
         ...u,
         completedTopicIds: Array.from(u.completedTopicIds),
@@ -594,6 +609,28 @@ function loadPersistedState() {
         });
       }
       if (typeof raw.nextCompId === 'number') nextCompId = raw.nextCompId;
+    }
+    if (Array.isArray(raw.communityPosts)) {
+      communityPosts.length = 0;
+      for (const p of raw.communityPosts) {
+        if (p && typeof p.title === 'string') {
+          communityPosts.push({
+            id: p.id,
+            userId: p.userId,
+            username: p.username,
+            fullName: p.fullName,
+            category: p.category,
+            topicSlug: p.topicSlug,
+            title: p.title,
+            body: p.body,
+            likedUserIds: new Set<number>(Array.isArray(p.likedUserIds) ? p.likedUserIds : []),
+            comments: Array.isArray(p.comments) ? p.comments : [],
+            createdAt: p.createdAt,
+          });
+        }
+      }
+      if (typeof raw.nextPostId === 'number') nextPostId = raw.nextPostId;
+      if (typeof raw.nextCommentId === 'number') nextCommentId = raw.nextCommentId;
     }
   } catch {
     // Ignore corrupted state file and use clean seed data
@@ -2713,10 +2750,20 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       createdAt: new Date().toISOString(),
     };
     communityPosts.unshift(post);
+    savePersistedState();
     res.status(201).json({
-      ...post,
+      id: post.id,
+      userId: post.userId,
+      username: post.username,
+      fullName: post.fullName,
+      category: post.category,
+      topicSlug: post.topicSlug,
+      title: post.title,
+      body: post.body,
       likesCount: 0,
       likedByMe: false,
+      comments: [],
+      createdAt: post.createdAt,
     });
   });
 
@@ -2732,6 +2779,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     } else {
       post.likedUserIds.add(uid);
     }
+    savePersistedState();
     res.json({ likesCount: post.likedUserIds.size, likedByMe: post.likedUserIds.has(uid) });
   });
 
@@ -2756,7 +2804,27 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       createdAt: new Date().toISOString(),
     };
     post.comments.push(comment);
+    savePersistedState();
     res.status(201).json(comment);
+  });
+
+  app.delete('/api/community/posts/:id', requireAuth, (req: AuthedRequest, res) => {
+    const postId = Number(req.params.id);
+    const idx = communityPosts.findIndex((p) => p.id === postId);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Post not found' });
+      return;
+    }
+    const actor = req.user!;
+    const post = communityPosts[idx];
+    const isAdminActor = actor.role === 'ROLE_ADMIN' || actor.role === 'ROLE_SUPER_ADMIN';
+    if (post.userId !== actor.id && !isAdminActor) {
+      res.status(403).json({ error: 'Only the post author or an administrator can delete this discussion' });
+      return;
+    }
+    communityPosts.splice(idx, 1);
+    savePersistedState();
+    res.json({ deleted: true, id: postId });
   });
 
   // --- Attach HTTP + WebSocket Server ---

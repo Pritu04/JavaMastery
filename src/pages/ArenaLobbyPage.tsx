@@ -211,7 +211,7 @@ export function ArenaLobbyPage() {
               </button>
 
               {/* Join by Room Code */}
-              <form onSubmit={handleJoinByCode} className="flex flex-1 min-w-[260px] max-w-md gap-2">
+              <form onSubmit={handleJoinByCode} className="flex flex-1 min-w-0 sm:min-w-[260px] max-w-md gap-2">
                 <div className="relative flex-1">
                   <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                   <input

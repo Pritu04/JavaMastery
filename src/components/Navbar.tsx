@@ -218,6 +218,7 @@ export function Navbar() {
         <div className="lg:hidden border-t border-slate-200 bg-white px-4 py-4 space-y-1 dark:border-slate-800 dark:bg-[#0B101B]">
           {(user
             ? [
+                { to: '/profile', label: 'My Profile' },
                 { to: '/dashboard', label: 'Dashboard' },
                 { to: '/learn', label: 'Course Modules' },
                 { to: '/projects', label: 'DevSpace Projects' },
@@ -226,7 +227,6 @@ export function Navbar() {
                 { to: '/leaderboard', label: 'Leaderboard' },
                 { to: '/achievements', label: 'Achievements' },
                 { to: '/community', label: 'Community' },
-                { to: '/profile', label: 'My Profile' },
                 ...(isAdmin ? [{ to: '/admin', label: 'Admin Console' }] : []),
                 ...(isSuperAdmin ? [{ to: '/super-admin', label: 'Super Admin Console' }] : []),
               ]

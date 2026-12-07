@@ -81,7 +81,7 @@ export function LeaderboardPage() {
           </h1>
         </div>
 
-        <div className="inline-flex rounded-lg border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-1">
+        <div className="flex flex-wrap rounded-lg border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-1 gap-1">
           <button
             type="button"
             onClick={() => setTab('global')}
@@ -222,7 +222,7 @@ export function LeaderboardPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {hallOfFame.length === 0 ? (
-            <div className="col-span-2 rounded-2xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-10 text-center text-sm text-slate-600 dark:text-slate-400">
+            <div className="md:col-span-2 rounded-2xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-10 text-center text-sm text-slate-600 dark:text-slate-400">
               Complete a live BattleZone match to crown the first champion!
             </div>
           ) : (

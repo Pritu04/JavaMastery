@@ -231,7 +231,7 @@ export function DevSpacePage() {
           <span className="font-mono text-xs text-emerald-700 dark:text-emerald-400 tabular-nums">
             {completedStepsForProject.size}/{selectedProject.steps.length} Steps Done
           </span>
-          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-[#07090E] p-1">
+          <div className="flex flex-wrap rounded-xl border border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-[#07090E] p-1 gap-1">
             <button
               type="button"
               onClick={() => setViewMode('steps')}
@@ -704,10 +704,17 @@ export function DevSpacePage() {
             )}
           </section>
 
-          {/* CENTER PANEL: IDE Target, Files, Code & Run Command */}
-          <section className="lg:col-span-5 space-y-4">
+          {/* RIGHT WORKSPACE AREA: Full-Width ER Diagram on Step 11 + Center & Right Panels */}
+          <div className="lg:col-span-9 space-y-5">
+            {step.stepNumber === 11 && (
+              <ErDiagramView key={selectedProject.id} project={selectedProject} />
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-9 gap-5 items-start">
+              {/* CENTER PANEL: IDE Target, Files, Code & Run Command */}
+              <section className="lg:col-span-5 space-y-4">
             <div className="rounded-2xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0D111A] p-5 space-y-4">
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                 <div>
                   <p className="text-xs font-semibold text-lime-700 dark:text-lime-400 tabular-nums">
                     Step {step.stepNumber} · {step.phaseName}
@@ -751,11 +758,6 @@ export function DevSpacePage() {
                   {step.technologiesUsed.join(' · ')}
                 </div>
               </div>
-
-              {/* Visual Interactive ER Diagram on Step 11 */}
-              {step.stepNumber === 11 && (
-                <ErDiagramView key={selectedProject.id} project={selectedProject} />
-              )}
 
               {/* File Explorer Tabs */}
               <div className="flex flex-wrap gap-2">
@@ -895,6 +897,8 @@ export function DevSpacePage() {
               compact
             />
           </aside>
+            </div>
+          </div>
         </div>
       )}
 

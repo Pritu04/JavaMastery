@@ -310,11 +310,86 @@ test('Full-stack API & WebSocket integration across Auth, RBAC, Quizzes, DevSpac
   assert.equal(stepDone.status, 200);
   assert.ok(stepDone.json.user.completedProjectSteps.includes('proj-1:1'));
 
+  const studentDash = await apiRequest(baseUrl, '/api/student/dashboard', { token: studentToken });
+  assert.equal(studentDash.status, 200);
+  assert.ok(Array.isArray(studentDash.json.missions) && studentDash.json.missions.length >= 4);
+  assert.ok(Array.isArray(studentDash.json.attempts) && studentDash.json.attempts.length >= 1);
+  assert.ok(Array.isArray(studentDash.json.achievements) && studentDash.json.achievements.length >= 8);
+
+  const attemptHist = await apiRequest(baseUrl, '/api/quiz-attempts/history', { token: studentToken });
+  assert.equal(attemptHist.status, 200);
+  assert.ok(Array.isArray(attemptHist.json) && attemptHist.json.length >= 1);
+  assert.equal(attemptHist.json[0].topicId, 'core-java-1');
+
+  const upgradeRes = await apiRequest(baseUrl, '/api/student/upgrade-plan', {
+    method: 'POST',
+    token: studentToken,
+    body: { billingCycle: 'monthly' },
+  });
+  assert.equal(upgradeRes.status, 200);
+  assert.equal(upgradeRes.json.planTier, 'PRO');
+  assert.equal(upgradeRes.json.user.planTier, 'PRO');
+
+  // Admin custom question + topic override reflected in public topics/quiz endpoints
+  const addCustomQ = await apiRequest(baseUrl, '/api/admin/questions', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      topicId: 'core-java-1',
+      prompt: 'Which JVM component executes bytecode instructions?',
+      difficulty: 'MEDIUM',
+      optionA: 'Execution Engine',
+      optionB: 'javac Parser',
+      optionC: 'Maven POM',
+      optionD: 'Servlet Filter',
+      correctLabel: 'A',
+      explanation: 'The JVM Execution Engine interprets and JIT-compiles bytecode.',
+    },
+  });
+  assert.equal(addCustomQ.status, 201);
+  assert.equal(addCustomQ.json.added, true);
+
+  const quizWithCustom = await apiRequest(baseUrl, '/api/quizzes/core-java-1', { token: studentToken });
+  assert.equal(quizWithCustom.status, 200);
+  assert.equal(quizWithCustom.json.questions.length, 6);
+  assert.equal(quizWithCustom.json.questions[5].correctOptionId, undefined);
+
+  const patchTopic = await apiRequest(baseUrl, '/api/admin/topics/core-java-1', {
+    method: 'PATCH',
+    token: adminToken,
+    body: { introduction: 'Updated JVM & JDK architecture overview verified by Admin.' },
+  });
+  assert.equal(patchTopic.status, 200);
+
+  const topicsList = await apiRequest(baseUrl, '/api/topics');
+  assert.equal(topicsList.status, 200);
+  const patched = topicsList.json.find((item: any) => item.id === 'core-java-1');
+  assert.equal(patched.introduction, 'Updated JVM & JDK architecture overview verified by Admin.');
+
   const lbRes = await apiRequest(baseUrl, '/api/leaderboard');
   assert.equal(lbRes.status, 200);
   assert.ok(Array.isArray(lbRes.json.global) && lbRes.json.global.length >= 3);
+  assert.ok(Array.isArray(lbRes.json.hallOfFame) && lbRes.json.hallOfFame.length >= 1);
 
-  // 5. BattleZone Real-Time Arena + WebSocket Lifecycle
+  // 5. BattleZone Real-Time Arena + Admin Competition + WebSocket Lifecycle
+  const adminComp = await apiRequest(baseUrl, '/api/admin/competitions', {
+    method: 'POST',
+    token: adminToken,
+    body: {
+      title: 'Admin Scheduled Core Duel',
+      topicId: 'core-java-2',
+      difficulty: 'EASY',
+      questionTimerSeconds: 15,
+      maxParticipants: 30,
+    },
+  });
+  assert.equal(adminComp.status, 201);
+  assert.ok(adminComp.json.roomCode.startsWith('JM-'));
+
+  const byCodeRes = await apiRequest(baseUrl, `/api/competitions/by-code/${adminComp.json.roomCode}`);
+  assert.equal(byCodeRes.status, 200);
+  assert.equal(byCodeRes.json.id, adminComp.json.id);
+
   const createParty = await apiRequest(baseUrl, '/api/competitions/party', {
     method: 'POST',
     body: {
@@ -416,6 +491,15 @@ test('Full-stack API & WebSocket integration across Auth, RBAC, Quizzes, DevSpac
   });
   assert.equal(dupArenaSub.status, 400);
 
+  // Host can reset live room before end, then end cleanly
+  const hostReattempt = await apiRequest(baseUrl, `/api/competitions/${compId}/reattempt`, {
+    method: 'POST',
+    token: hostToken,
+  });
+  assert.equal(hostReattempt.status, 200);
+  assert.equal(hostReattempt.json.reopened, true);
+  assert.equal(hostReattempt.json.status, 'UPCOMING');
+
   // Host ends match and results are tallied cleanly
   const hostEnd = await apiRequest(baseUrl, `/api/competitions/${compId}/end`, {
     method: 'POST',
@@ -428,6 +512,12 @@ test('Full-stack API & WebSocket integration across Auth, RBAC, Quizzes, DevSpac
   const compAfterEnd = await apiRequest(baseUrl, `/api/competitions/${compId}`);
   assert.equal(compAfterEnd.status, 200);
   assert.equal(compAfterEnd.json.status, 'ENDED');
+
+  const endedReattempt = await apiRequest(baseUrl, `/api/competitions/${compId}/reattempt`, {
+    method: 'POST',
+    token: hostToken,
+  });
+  assert.equal(endedReattempt.status, 400);
 
   // Non-host blocked from creating rematch; host creates new upcoming round
   const guestRematch = await apiRequest(baseUrl, `/api/competitions/${compId}/rematch`, {
@@ -445,7 +535,19 @@ test('Full-stack API & WebSocket integration across Auth, RBAC, Quizzes, DevSpac
 
   ws.close();
 
-  // 6. Community Posts, Likes & Comments
+  // 6. Community Full Lifecycle: List, Validation, Clean Create DTO, Like Toggle, Comments, RBAC Delete
+  const listSeed = await apiRequest(baseUrl, '/api/community/posts');
+  assert.equal(listSeed.status, 200);
+  assert.ok(Array.isArray(listSeed.json) && listSeed.json.length >= 3);
+  assert.equal(listSeed.json[0].likedUserIds, undefined, 'Seed posts must not leak likedUserIds');
+
+  const invalidPost = await apiRequest(baseUrl, '/api/community/posts', {
+    method: 'POST',
+    token: studentToken,
+    body: { category: 'Q&A', title: 'Hi', body: 'Too short title' },
+  });
+  assert.equal(invalidPost.status, 400);
+
   const postCreate = await apiRequest(baseUrl, '/api/community/posts', {
     method: 'POST',
     token: studentToken,
@@ -456,15 +558,34 @@ test('Full-stack API & WebSocket integration across Auth, RBAC, Quizzes, DevSpac
     },
   });
   assert.equal(postCreate.status, 201);
+  assert.equal(postCreate.json.likedUserIds, undefined, 'POST response must not expose internal likedUserIds');
+  assert.equal(postCreate.json.likesCount, 0);
+  assert.equal(postCreate.json.likedByMe, false);
+  assert.deepEqual(postCreate.json.comments, []);
   const postId = postCreate.json.id as number;
 
-  const likeToggle = await apiRequest(baseUrl, `/api/community/posts/${postId}/like`, {
+  const likeOn = await apiRequest(baseUrl, `/api/community/posts/${postId}/like`, {
     method: 'POST',
     token: studentToken,
   });
-  assert.equal(likeToggle.status, 200);
-  assert.equal(likeToggle.json.likesCount, 1);
-  assert.equal(likeToggle.json.likedByMe, true);
+  assert.equal(likeOn.status, 200);
+  assert.equal(likeOn.json.likesCount, 1);
+  assert.equal(likeOn.json.likedByMe, true);
+
+  const likeOff = await apiRequest(baseUrl, `/api/community/posts/${postId}/like`, {
+    method: 'POST',
+    token: studentToken,
+  });
+  assert.equal(likeOff.status, 200);
+  assert.equal(likeOff.json.likesCount, 0);
+  assert.equal(likeOff.json.likedByMe, false);
+
+  const emptyComment = await apiRequest(baseUrl, `/api/community/posts/${postId}/comments`, {
+    method: 'POST',
+    token: adminToken,
+    body: { body: '   ' },
+  });
+  assert.equal(emptyComment.status, 400);
 
   const commentRes = await apiRequest(baseUrl, `/api/community/posts/${postId}/comments`, {
     method: 'POST',
@@ -472,5 +593,53 @@ test('Full-stack API & WebSocket integration across Auth, RBAC, Quizzes, DevSpac
     body: { body: 'By default only unchecked RuntimeExceptions trigger rollback unless rollbackFor is specified.' },
   });
   assert.equal(commentRes.status, 201);
+  assert.equal(commentRes.json.username, 'mentor_admin');
+
+  const listAfterComment = await apiRequest(baseUrl, '/api/community/posts', { token: studentToken });
+  assert.equal(listAfterComment.status, 200);
+  const createdEntry = listAfterComment.json.find((p: any) => p.id === postId);
+  assert.ok(createdEntry);
+  assert.equal(createdEntry.comments.length, 1);
+
+  // Another student cannot delete someone else's post
+  const demoStudentToken = demoLogin.json.token as string;
+  const forbiddenDelete = await apiRequest(baseUrl, `/api/community/posts/${postId}`, {
+    method: 'DELETE',
+    token: demoStudentToken,
+  });
+  assert.equal(forbiddenDelete.status, 403);
+
+  // Author can delete their own post
+  const authorDelete = await apiRequest(baseUrl, `/api/community/posts/${postId}`, {
+    method: 'DELETE',
+    token: studentToken,
+  });
+  assert.equal(authorDelete.status, 200);
+  assert.equal(authorDelete.json.deleted, true);
+
+  const repeatDelete = await apiRequest(baseUrl, `/api/community/posts/${postId}`, {
+    method: 'DELETE',
+    token: studentToken,
+  });
+  assert.equal(repeatDelete.status, 404);
+
+  // Admin can moderate/delete a post authored by a student
+  const postForModeration = await apiRequest(baseUrl, '/api/community/posts', {
+    method: 'POST',
+    token: studentToken,
+    body: {
+      category: 'Discussion',
+      title: 'Off-topic thread for moderation test',
+      body: 'Testing admin moderation delete permissions on Community discussions.',
+    },
+  });
+  assert.equal(postForModeration.status, 201);
+  const modDelete = await apiRequest(baseUrl, `/api/community/posts/${postForModeration.json.id}`, {
+    method: 'DELETE',
+    token: adminToken,
+  });
+  assert.equal(modDelete.status, 200);
+  assert.equal(modDelete.json.deleted, true);
+
   assert.ok(studentId > 0);
 });
