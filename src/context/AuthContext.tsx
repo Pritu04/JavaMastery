@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { AlertTriangle, Bell, CheckCircle2, ShieldAlert, X } from 'lucide-react';
 import { UserProfile } from '../types/domain';
 import {
   api,
@@ -10,9 +11,11 @@ import {
 
 import { isAdminOrHigher, isStandardUserRole, isSuperAdminRole } from '../utils/accessControl';
 
+export type ToastType = 'success' | 'error' | 'info' | 'warning';
+
 interface ToastMessage {
   id: number;
-  type: 'success' | 'error' | 'info';
+  type: ToastType;
   text: string;
 }
 
@@ -34,7 +37,7 @@ interface AuthContextValue {
   upgradeToPro: (billingCycle: 'monthly' | 'lifetime') => Promise<UserProfile>;
   logout: () => void;
   refreshUser: () => Promise<void>;
-  notify: (text: string, type?: 'success' | 'error' | 'info') => void;
+  notify: (text: string, type?: ToastType) => void;
   toasts: ToastMessage[];
   dismissToast: (id: number) => void;
 }
@@ -46,7 +49,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authLoading, setAuthLoading] = useState<boolean>(() => Boolean(getInMemoryToken()));
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const notify = useCallback((text: string, type: 'success' | 'error' | 'info' = 'info') => {
+  const notify = useCallback((text: string, type: ToastType = 'info') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
     setToasts((prev) => [...prev.slice(-3), { id, type, text }]);
     window.setTimeout(() => {
@@ -262,29 +265,64 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       {/* Toast Notification Stack */}
       <div
         aria-live="polite"
-        className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"
+        className="fixed bottom-4 right-4 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none px-4 sm:px-0"
       >
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            className={`pointer-events-auto flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm font-medium shadow-lg backdrop-blur-md ${
-              t.type === 'success'
-                ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-950/90 dark:text-emerald-100'
-                : t.type === 'error'
-                  ? 'border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-500/40 dark:bg-rose-950/90 dark:text-rose-100'
-                  : 'border-slate-200 bg-white/95 text-slate-900 dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-100'
-            }`}
-          >
-            <span>{t.text}</span>
-            <button
-              type="button"
-              onClick={() => dismissToast(t.id)}
-              className="text-xs opacity-70 hover:opacity-100 px-1.5 py-0.5 rounded"
+        {toasts.map((t) => {
+          const styles =
+            t.type === 'success'
+              ? {
+                  card: 'border-emerald-300 bg-emerald-50 text-emerald-950 shadow-emerald-900/10 dark:border-emerald-400/50 dark:bg-[#07261D] dark:text-emerald-50',
+                  iconWrap: 'bg-emerald-500/15 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300',
+                  label: 'Success',
+                  Icon: CheckCircle2,
+                }
+              : t.type === 'error'
+                ? {
+                    card: 'border-rose-300 bg-rose-50 text-rose-950 shadow-rose-900/10 dark:border-rose-500/50 dark:bg-[#2B0B14] dark:text-rose-50',
+                    iconWrap: 'bg-rose-500/15 text-rose-700 dark:bg-rose-400/20 dark:text-rose-300',
+                    label: 'Action Required',
+                    Icon: ShieldAlert,
+                  }
+                : t.type === 'warning'
+                  ? {
+                      card: 'border-amber-300 bg-amber-50 text-amber-950 shadow-amber-900/10 dark:border-amber-400/50 dark:bg-[#271B06] dark:text-amber-50',
+                      iconWrap: 'bg-amber-500/15 text-amber-700 dark:bg-amber-400/20 dark:text-amber-300',
+                      label: 'Warning',
+                      Icon: AlertTriangle,
+                    }
+                  : {
+                      card: 'border-indigo-300 bg-indigo-50 text-indigo-950 shadow-indigo-900/10 dark:border-indigo-400/50 dark:bg-[#101836] dark:text-indigo-50',
+                      iconWrap: 'bg-indigo-500/15 text-indigo-700 dark:bg-indigo-400/20 dark:text-indigo-300',
+                      label: 'Notification',
+                      Icon: Bell,
+                    };
+          const ToastIcon = styles.Icon;
+
+          return (
+            <div
+              key={t.id}
+              className={`pointer-events-auto flex items-start justify-between gap-3 rounded-xl border px-3.5 py-3 text-sm shadow-lg backdrop-blur-md ${styles.card}`}
             >
-              Dismiss
-            </button>
-          </div>
-        ))}
+              <div className="flex items-start gap-2.5 min-w-0">
+                <span className={`mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${styles.iconWrap}`}>
+                  <ToastIcon className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider opacity-75">{styles.label}</p>
+                  <p className="text-xs sm:text-sm font-medium leading-snug mt-0.5">{t.text}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                onClick={() => dismissToast(t.id)}
+                className="rounded-lg p-1 opacity-65 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          );
+        })}
       </div>
     </AuthContext.Provider>
   );

@@ -217,9 +217,9 @@ export function SuperAdminDashboardPage() {
     const needsFirstClaim = bootstrap && !bootstrap.envPasscodeConfigured && !bootstrap.superAdminClaimed;
     return (
       <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-6 sm:p-8 space-y-5">
+        <div className="w-full max-w-md rounded-2xl border border-amber-300/85 bg-gradient-to-b from-amber-50/70 via-white to-white shadow-sm dark:shadow-none dark:border-amber-500/35 dark:from-[#231909] dark:via-[#0B1120] dark:to-[#0B1120] p-6 sm:p-8 space-y-5">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400 text-xs font-semibold">
+            <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300 text-xs font-semibold">
               <Crown className="h-4 w-4" />
               <span>SUPER ADMIN GOVERNANCE</span>
             </div>
@@ -334,67 +334,114 @@ export function SuperAdminDashboardPage() {
     }
   };
 
+  const metricCards = stats
+    ? [
+        {
+          label: 'Total Accounts',
+          val: stats.totalAccounts,
+          card: 'border-slate-300/90 bg-slate-100/75 dark:border-slate-700 dark:bg-[#111726]',
+          tone: 'text-slate-900 dark:text-white',
+        },
+        {
+          label: 'Super Admins',
+          val: stats.superAdmins,
+          card: 'border-amber-300/90 bg-amber-50/75 dark:border-amber-500/35 dark:bg-[#241A08]',
+          tone: 'text-amber-800 dark:text-amber-300',
+        },
+        {
+          label: 'Admins',
+          val: stats.admins,
+          card: 'border-teal-300/90 bg-teal-50/75 dark:border-teal-500/35 dark:bg-[#082224]',
+          tone: 'text-teal-800 dark:text-teal-300',
+        },
+        {
+          label: 'Users',
+          val: stats.users,
+          card: 'border-sky-300/90 bg-sky-50/75 dark:border-sky-500/35 dark:bg-[#091D33]',
+          tone: 'text-sky-800 dark:text-sky-300',
+        },
+        {
+          label: 'Pro Accounts',
+          val: stats.proAccounts,
+          card: 'border-emerald-300/90 bg-emerald-50/75 dark:border-emerald-500/35 dark:bg-[#08221A]',
+          tone: 'text-emerald-800 dark:text-emerald-300',
+        },
+        {
+          label: 'Suspended',
+          val: stats.suspendedAccounts,
+          card: 'border-rose-300/90 bg-rose-50/75 dark:border-rose-500/35 dark:bg-[#280B14]',
+          tone: 'text-rose-700 dark:text-rose-300',
+        },
+      ]
+    : [];
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 space-y-8">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <p className="text-xs font-medium text-amber-700 dark:text-amber-400 mb-1">
-            Super Admin Governance · @{user?.username}
-          </p>
-          <h1 className="font-display text-3xl font-bold text-slate-900 dark:text-white">Role &amp; Account Control Center</h1>
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
+      {/* Highlighted Super Admin Governance Banner */}
+      <section className="rounded-2xl border border-amber-300/90 bg-gradient-to-br from-amber-50 via-orange-50/65 to-rose-50/55 p-6 sm:p-7 shadow-sm dark:shadow-none dark:border-amber-500/40 dark:from-[#261907] dark:via-[#1E130A] dark:to-[#240D15]">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-amber-300 bg-white/85 text-amber-700 dark:border-amber-400/35 dark:bg-[#2D1F0B] dark:text-amber-300">
+              <Crown className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                Super Admin Governance · @{user?.username}
+              </p>
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-0.5">
+                Role &amp; Account Control Center
+              </h1>
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+                Full authority over platform roles, Pro plan grants, account suspensions, and immutable privilege audit trails.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              to="/admin"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-teal-300 bg-white px-3.5 py-2 text-xs font-semibold text-teal-800 hover:border-teal-500 hover:bg-teal-50 dark:border-teal-500/40 dark:bg-[#0B2224] dark:text-teal-300 dark:hover:border-teal-400 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Shield className="h-3.5 w-3.5" />
+              <span>Admin Console</span>
+            </Link>
+            <button
+              type="button"
+              onClick={handleSwitchToUser}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-white px-3.5 py-2 text-xs font-semibold text-sky-800 hover:border-sky-500 hover:bg-sky-50 dark:border-sky-500/40 dark:bg-[#0B1C2E] dark:text-sky-300 dark:hover:border-sky-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ArrowRightLeft className="h-3.5 w-3.5" />
+              <span>Switch to User View</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                logout();
+                navigate('/auth');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 dark:border-slate-700 dark:bg-[#0B1120] dark:text-slate-300 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Sign Out</span>
+            </button>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Link
-            to="/admin"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-cyan-700 hover:border-cyan-500 hover:text-cyan-800 dark:border-slate-700 dark:bg-slate-900 dark:text-cyan-300 dark:hover:border-cyan-400 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
-          >
-            <Shield className="h-3.5 w-3.5" />
-            <span>Admin Console</span>
-          </Link>
-          <button
-            type="button"
-            onClick={handleSwitchToUser}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-lime-600 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-lime-400 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <ArrowRightLeft className="h-3.5 w-3.5 text-lime-700 dark:text-lime-400" />
-            <span>Switch to User View</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              logout();
-              navigate('/auth');
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 dark:border-slate-800 dark:bg-[#0B1120] dark:text-slate-400 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            <span>Sign Out</span>
-          </button>
-        </div>
-      </div>
+      </section>
 
       {/* Role & Platform Summary Metrics */}
       {stats && (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 font-mono tabular-nums">
-          {[
-            { label: 'Total Accounts', val: stats.totalAccounts, tone: 'text-slate-900 dark:text-white' },
-            { label: 'Super Admins', val: stats.superAdmins, tone: 'text-amber-700 dark:text-amber-400' },
-            { label: 'Admins', val: stats.admins, tone: 'text-cyan-700 dark:text-cyan-400' },
-            { label: 'Users', val: stats.users, tone: 'text-lime-700 dark:text-lime-400' },
-            { label: 'Pro Accounts', val: stats.proAccounts, tone: 'text-emerald-700 dark:text-emerald-400' },
-            { label: 'Suspended', val: stats.suspendedAccounts, tone: 'text-rose-600 dark:text-rose-400' },
-          ].map((m) => (
-            <div key={m.label} className="rounded-xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-4">
-              <span className="text-xs font-sans text-slate-500 dark:text-slate-400 block">{m.label}</span>
-              <span className={`text-2xl font-bold mt-1 block ${m.tone}`}>{m.val}</span>
+          {metricCards.map((m) => (
+            <div key={m.label} className={`rounded-xl border p-4 shadow-xs dark:shadow-none ${m.card}`}>
+              <span className="text-xs font-sans font-medium text-slate-700 dark:text-slate-300 block">{m.label}</span>
+              <span className={`text-2xl font-bold mt-1.5 block ${m.tone}`}>{m.val}</span>
             </div>
           ))}
         </div>
       )}
 
       {/* User & Role Directory */}
-      <section className="rounded-2xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-6 space-y-5">
+      <section className="rounded-2xl border border-amber-200/85 bg-white shadow-xs dark:shadow-none dark:border-amber-500/25 dark:bg-[#120F0B] p-6 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">Accounts &amp; Role Assignments</h2>
@@ -406,7 +453,7 @@ export function SuperAdminDashboardPage() {
             <button
               type="button"
               onClick={() => setShowCreateForm((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-lime-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-lime-400 dark:bg-lime-400 dark:hover:bg-lime-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-400 dark:bg-amber-400 dark:hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <UserPlus className="h-3.5 w-3.5" />
               <span>{showCreateForm ? 'Close Form' : 'Create Account'}</span>
@@ -418,7 +465,7 @@ export function SuperAdminDashboardPage() {
         {showCreateForm && (
           <form
             onSubmit={handleCreateAccount}
-            className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#060913] p-5 space-y-4"
+            className="rounded-xl border border-emerald-300/80 bg-emerald-50/60 dark:border-emerald-500/30 dark:bg-emerald-950/20 p-5 space-y-4"
           >
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Provision New Account</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
@@ -562,7 +609,7 @@ export function SuperAdminDashboardPage() {
                 onClick={() => setRoleFilter(tab.id)}
                 className={`rounded-lg px-3 py-1.5 font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   roleFilter === tab.id
-                    ? 'bg-slate-900 text-white border border-slate-900 dark:bg-slate-800 dark:text-white dark:border-slate-600'
+                    ? 'bg-amber-500 text-slate-950 border border-amber-500 dark:bg-amber-400 dark:text-slate-950 dark:border-amber-400'
                     : 'text-slate-600 border border-transparent hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                 }`}
               >
@@ -575,14 +622,14 @@ export function SuperAdminDashboardPage() {
         {/* Accounts Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 text-slate-500 dark:border-slate-800 dark:text-slate-400">
+            <thead className="border-b border-amber-200/80 bg-amber-50/70 text-amber-950 dark:border-amber-500/25 dark:bg-amber-950/20 dark:text-amber-200">
               <tr>
-                <th className="py-2.5 pr-4">Account</th>
-                <th className="py-2.5 pr-4">Role</th>
-                <th className="py-2.5 pr-4">Plan</th>
-                <th className="py-2.5 pr-4">Status</th>
-                <th className="py-2.5 pr-4 text-right">XP</th>
-                <th className="py-2.5 text-right">Actions</th>
+                <th className="py-2.5 px-3">Account</th>
+                <th className="py-2.5 px-3">Role</th>
+                <th className="py-2.5 px-3">Plan</th>
+                <th className="py-2.5 px-3">Status</th>
+                <th className="py-2.5 px-3 text-right">XP</th>
+                <th className="py-2.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800/70">
@@ -607,8 +654,8 @@ export function SuperAdminDashboardPage() {
                   const isSuspended = acc.status === 'SUSPENDED';
 
                   return (
-                    <tr key={acc.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/40">
-                      <td className="py-3 pr-4">
+                    <tr key={acc.id} className="hover:bg-amber-50/40 dark:hover:bg-amber-950/15">
+                      <td className="py-3 px-3">
                         <div className="font-semibold text-slate-900 dark:text-white">
                           {acc.fullName}{' '}
                           <span className="font-normal text-slate-500 dark:text-slate-400">@{acc.username}</span>
@@ -616,7 +663,7 @@ export function SuperAdminDashboardPage() {
                         </div>
                         <div className="text-slate-500 dark:text-slate-400 mt-0.5">{acc.email}</div>
                       </td>
-                      <td className="py-3 pr-4">
+                      <td className="py-3 px-3">
                         <select
                           aria-label={`Role for ${acc.username}`}
                           disabled={isSelf || isBusy}
@@ -634,7 +681,7 @@ export function SuperAdminDashboardPage() {
                           <option value="ROLE_SUPER_ADMIN">Super Admin</option>
                         </select>
                       </td>
-                      <td className="py-3 pr-4">
+                      <td className="py-3 px-3">
                         <button
                           type="button"
                           disabled={isBusy}
@@ -648,7 +695,7 @@ export function SuperAdminDashboardPage() {
                           {acc.planTier ?? 'FREE'}
                         </button>
                       </td>
-                      <td className="py-3 pr-4">
+                      <td className="py-3 px-3">
                         <button
                           type="button"
                           disabled={isSelf || isBusy}
@@ -662,10 +709,10 @@ export function SuperAdminDashboardPage() {
                           {isSuspended ? 'SUSPENDED' : 'ACTIVE'}
                         </button>
                       </td>
-                      <td className="py-3 pr-4 text-right font-mono tabular-nums text-slate-900 dark:text-white">
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white">
                         {acc.xpPoints}
                       </td>
-                      <td className="py-3 text-right">
+                      <td className="py-3 px-3 text-right">
                         {isSelf ? (
                           <span className="text-slate-400 dark:text-slate-500">Protected</span>
                         ) : confirmDeleteId === acc.id ? (
@@ -710,9 +757,11 @@ export function SuperAdminDashboardPage() {
       </section>
 
       {/* Privilege Audit Log */}
-      <section className="rounded-2xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+      <section className="rounded-2xl border border-rose-200/85 bg-white shadow-xs dark:shadow-none dark:border-rose-500/25 dark:bg-[#140D11] p-6 space-y-4">
+        <div className="flex items-center gap-2.5">
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/15 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300">
+            <ShieldAlert className="h-4 w-4" />
+          </span>
           <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">Privilege &amp; Role Audit Log</h2>
         </div>
 
@@ -723,25 +772,34 @@ export function SuperAdminDashboardPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 text-slate-500 dark:border-slate-800 dark:text-slate-400">
+              <thead className="border-b border-rose-200/80 bg-rose-50/70 text-rose-950 dark:border-rose-500/25 dark:bg-rose-950/20 dark:text-rose-200">
                 <tr>
-                  <th className="py-2 pr-4">Time</th>
-                  <th className="py-2 pr-4">Action</th>
-                  <th className="py-2 pr-4">Actor</th>
-                  <th className="py-2">Detail</th>
+                  <th className="py-2.5 px-3">Time</th>
+                  <th className="py-2.5 px-3">Action</th>
+                  <th className="py-2.5 px-3">Actor</th>
+                  <th className="py-2.5 px-3">Detail</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800/70">
-                {auditLogs.map((log) => (
-                  <tr key={log.id}>
-                    <td className="py-2.5 pr-4 font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                      {new Date(log.createdAt).toLocaleString()}
-                    </td>
-                    <td className="py-2.5 pr-4 font-mono text-amber-700 dark:text-amber-300 whitespace-nowrap">{log.action}</td>
-                    <td className="py-2.5 pr-4 text-slate-600 dark:text-slate-300 whitespace-nowrap">{log.actorEmail}</td>
-                    <td className="py-2.5 text-slate-900 dark:text-white">{log.detail}</td>
-                  </tr>
-                ))}
+                {auditLogs.map((log) => {
+                  const actionTone = log.action.includes('DELETE') || log.action.includes('STATUS')
+                    ? 'text-rose-700 dark:text-rose-300'
+                    : log.action.includes('PLAN')
+                      ? 'text-emerald-700 dark:text-emerald-300'
+                      : log.action.includes('ROLE')
+                        ? 'text-indigo-700 dark:text-indigo-300'
+                        : 'text-amber-700 dark:text-amber-300';
+                  return (
+                    <tr key={log.id} className="hover:bg-rose-50/35 dark:hover:bg-rose-950/15">
+                      <td className="py-2.5 px-3 font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                        {new Date(log.createdAt).toLocaleString()}
+                      </td>
+                      <td className={`py-2.5 px-3 font-mono font-semibold whitespace-nowrap ${actionTone}`}>{log.action}</td>
+                      <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">{log.actorEmail}</td>
+                      <td className="py-2.5 px-3 text-slate-900 dark:text-white">{log.detail}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
