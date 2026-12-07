@@ -84,7 +84,7 @@ export function LandingPage() {
               </p>
 
               <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-slate-900 dark:text-white leading-[1.08] text-balance">
-                Master Java, Ship Real Apps, Clear Every Interview.
+                From Core Java to Full-Stack Production—Interview Ready.
               </h1>
 
               <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
