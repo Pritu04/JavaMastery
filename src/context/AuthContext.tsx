@@ -30,6 +30,8 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<UserProfile>;
   register: (username: string, email: string, fullName: string, password: string) => Promise<UserProfile>;
   loginDemoStudent: () => Promise<UserProfile>;
+  loginDemoFaculty: () => Promise<UserProfile>;
+  loginDemoSuperAdmin: () => Promise<UserProfile>;
   claimOrLoginAdmin: (email: string, fullName: string, password: string) => Promise<UserProfile>;
   claimOrLoginSuperAdmin: (email: string, fullName: string, password: string) => Promise<UserProfile>;
   registerAdmin: (username: string, email: string, fullName: string, password: string, passcode?: string) => Promise<UserProfile>;
@@ -135,6 +137,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return data.user as UserProfile;
     } catch (err) {
       const msg = extractApiError(err, 'Demo sign-in failed');
+      notify(msg, 'error');
+      throw new Error(msg);
+    }
+  }, [notify]);
+
+  const loginDemoFaculty = useCallback(async () => {
+    try {
+      const { data } = await api.post('/auth/demo-faculty');
+      setInMemoryToken(data.token);
+      setUser(data.user);
+      notify(`Signed in as Faculty / Admin (@${data.user.username})`, 'success');
+      return data.user as UserProfile;
+    } catch (err) {
+      const msg = extractApiError(err, 'Demo Faculty sign-in failed');
+      notify(msg, 'error');
+      throw new Error(msg);
+    }
+  }, [notify]);
+
+  const loginDemoSuperAdmin = useCallback(async () => {
+    try {
+      const { data } = await api.post('/auth/demo-super-admin');
+      setInMemoryToken(data.token);
+      setUser(data.user);
+      notify(`Signed in as Super Admin (@${data.user.username})`, 'success');
+      return data.user as UserProfile;
+    } catch (err) {
+      const msg = extractApiError(err, 'Demo Super Admin sign-in failed');
       notify(msg, 'error');
       throw new Error(msg);
     }
@@ -249,6 +279,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         login,
         register,
         loginDemoStudent,
+        loginDemoFaculty,
+        loginDemoSuperAdmin,
         claimOrLoginAdmin,
         claimOrLoginSuperAdmin,
         registerAdmin,

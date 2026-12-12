@@ -208,6 +208,18 @@ test('Full-stack API & WebSocket integration across Auth, RBAC, Quizzes, DevSpac
   const adminBlockedSuper = await apiRequest(baseUrl, '/api/super-admin/overview', { token: adminToken });
   assert.equal(adminBlockedSuper.status, 403);
 
+  const demoFaculty = await apiRequest(baseUrl, '/api/auth/demo-faculty', { method: 'POST' });
+  assert.equal(demoFaculty.status, 200);
+  assert.equal(demoFaculty.json.user.role, 'ROLE_ADMIN');
+  const demoFacultyOverview = await apiRequest(baseUrl, '/api/admin/overview', { token: demoFaculty.json.token });
+  assert.equal(demoFacultyOverview.status, 200);
+
+  const demoSuperAdmin = await apiRequest(baseUrl, '/api/auth/demo-super-admin', { method: 'POST' });
+  assert.equal(demoSuperAdmin.status, 200);
+  assert.equal(demoSuperAdmin.json.user.role, 'ROLE_SUPER_ADMIN');
+  const demoSuperOverview = await apiRequest(baseUrl, '/api/super-admin/overview', { token: demoSuperAdmin.json.token });
+  assert.equal(demoSuperOverview.status, 200);
+
   // Super Admin lists users, promotes, updates plan, suspends & deletes a managed user
   const userList = await apiRequest(baseUrl, '/api/super-admin/overview', { token: superToken });
   assert.equal(userList.status, 200);

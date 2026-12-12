@@ -1087,6 +1087,62 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     res.json({ token, user: serializeUser(activeDemo) });
   });
 
+  app.post('/api/auth/demo-faculty', (_req, res) => {
+    if (process.env.ADMIN_PASSCODE?.trim()) {
+      res.status(403).json({ error: 'Demo Faculty sign-in is disabled when ADMIN_PASSCODE is configured.' });
+      return;
+    }
+    const demoEmail = 'faculty.demo@javamastery.dev';
+    let demoFaculty = usersByEmail.get(demoEmail);
+    if (!demoFaculty) {
+      demoFaculty = createUserRecord(
+        'faculty_demo',
+        demoEmail,
+        'Prof. Kavita Rao (Demo)',
+        crypto.randomBytes(16).toString('hex'),
+        'ROLE_ADMIN',
+        1200,
+        10,
+        'PRO'
+      );
+      savePersistedState();
+    }
+    if (demoFaculty.status === 'SUSPENDED') {
+      res.status(403).json({ error: 'Demo Faculty account is currently suspended.' });
+      return;
+    }
+    const token = signJwt({ userId: demoFaculty.id, role: demoFaculty.role });
+    res.json({ token, user: serializeUser(demoFaculty) });
+  });
+
+  app.post('/api/auth/demo-super-admin', (_req, res) => {
+    if (process.env.SUPER_ADMIN_PASSCODE?.trim()) {
+      res.status(403).json({ error: 'Demo Super Admin sign-in is disabled when SUPER_ADMIN_PASSCODE is configured.' });
+      return;
+    }
+    const demoEmail = 'superadmin.demo@javamastery.dev';
+    let demoSuperAdmin = usersByEmail.get(demoEmail);
+    if (!demoSuperAdmin) {
+      demoSuperAdmin = createUserRecord(
+        'superadmin_demo',
+        demoEmail,
+        'Platform Governance (Demo)',
+        crypto.randomBytes(16).toString('hex'),
+        'ROLE_SUPER_ADMIN',
+        2500,
+        30,
+        'PRO'
+      );
+      savePersistedState();
+    }
+    if (demoSuperAdmin.status === 'SUSPENDED') {
+      res.status(403).json({ error: 'Demo Super Admin account is currently suspended.' });
+      return;
+    }
+    const token = signJwt({ userId: demoSuperAdmin.id, role: demoSuperAdmin.role });
+    res.json({ token, user: serializeUser(demoSuperAdmin) });
+  });
+
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
     res.json({ user: serializeUser(req.user!) });
   });

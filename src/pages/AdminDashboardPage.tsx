@@ -20,7 +20,7 @@ import { useAuth } from '../context/AuthContext';
 import { formatPortalRoleLabel } from '../utils/accessControl';
 
 export function AdminDashboardPage() {
-  const { user, authLoading, isAdmin, isSuperAdmin, claimOrLoginAdmin, loginDemoStudent, notify } = useAuth();
+  const { user, authLoading, isAdmin, isSuperAdmin, claimOrLoginAdmin, loginDemoStudent, loginDemoFaculty, notify } = useAuth();
   const navigate = useNavigate();
 
   // Bootstrap status
@@ -82,6 +82,15 @@ export function AdminDashboardPage() {
     try {
       await claimOrLoginAdmin(adminEmail, adminName, adminPassword);
       setAdminPassword('');
+    } catch (err) {
+      setAuthError((err as Error).message);
+    }
+  };
+
+  const handleDemoFaculty = async () => {
+    setAuthError('');
+    try {
+      await loginDemoFaculty();
     } catch (err) {
       setAuthError((err as Error).message);
     }
@@ -251,6 +260,19 @@ export function AdminDashboardPage() {
               {needsFirstClaim ? 'Claim & Enter Faculty Console' : 'Unlock Faculty / Admin Console'}
             </button>
           </form>
+
+          {!bootstrap?.envPasscodeConfigured && (
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+              <button
+                type="button"
+                onClick={handleDemoFaculty}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5 text-xs font-semibold text-[#1463F3] hover:bg-blue-100 dark:border-blue-500/35 dark:bg-blue-950/30 dark:text-sky-300 dark:hover:bg-blue-950/50 transition-colors cursor-pointer"
+              >
+                <Shield className="h-4 w-4" />
+                <span>Try Instant Demo Faculty (@faculty_demo)</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );

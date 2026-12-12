@@ -30,8 +30,16 @@ interface SuperAdminStats {
 }
 
 export function SuperAdminDashboardPage() {
-  const { user, authLoading, isSuperAdmin, isAdmin, claimOrLoginSuperAdmin, loginDemoStudent, notify } =
-    useAuth();
+  const {
+    user,
+    authLoading,
+    isSuperAdmin,
+    isAdmin,
+    claimOrLoginSuperAdmin,
+    loginDemoStudent,
+    loginDemoSuperAdmin,
+    notify,
+  } = useAuth();
   const navigate = useNavigate();
 
   // Bootstrap status
@@ -98,6 +106,18 @@ export function SuperAdminDashboardPage() {
     try {
       await claimOrLoginSuperAdmin(saEmail, saName, saPassword);
       setSaPassword('');
+    } catch (err) {
+      setAuthError((err as Error).message);
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const handleDemoSuperAdmin = async () => {
+    setAuthError('');
+    setAuthSubmitting(true);
+    try {
+      await loginDemoSuperAdmin();
     } catch (err) {
       setAuthError((err as Error).message);
     } finally {
@@ -322,6 +342,20 @@ export function SuperAdminDashboardPage() {
               </span>
             </button>
           </form>
+
+          {!bootstrap?.envPasscodeConfigured && (
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+              <button
+                type="button"
+                disabled={authSubmitting}
+                onClick={handleDemoSuperAdmin}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-purple-200 bg-purple-50/70 px-4 py-2.5 text-xs font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-500/35 dark:bg-purple-950/30 dark:text-purple-300 dark:hover:bg-purple-950/50 transition-colors cursor-pointer"
+              >
+                <Crown className="h-4 w-4" />
+                <span>Try Instant Demo Super Admin (@superadmin_demo)</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );

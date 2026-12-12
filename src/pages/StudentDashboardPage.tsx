@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   ArrowRight,
   Award,
@@ -11,7 +11,6 @@ import {
   LayoutGrid,
   ShieldCheck,
   Swords,
-  Workflow,
 } from 'lucide-react';
 import { CourseFlowDiagram } from '../components/CourseFlowDiagram';
 import { useAuth } from '../context/AuthContext';
@@ -28,7 +27,6 @@ export function StudentDashboardPage() {
   const [attempts, setAttempts] = useState<any[]>([]);
   const [streakDates, setStreakDates] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<'overview' | 'flow'>('overview');
   const prefersReducedMotion = useReducedMotion();
 
   useEffect(() => {
@@ -171,7 +169,10 @@ export function StudentDashboardPage() {
         </div>
       )}
 
-      {/* 1. Cobalt-Blue Hero Welcome Banner */}
+      {/* 1. Interactive Course Flowchart First — Explore Start to Finish */}
+      <CourseFlowDiagram embedded />
+
+      {/* 2. Cobalt-Blue Hero Welcome Banner */}
       <motion.section
         initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
@@ -210,14 +211,13 @@ export function StudentDashboardPage() {
                 <span>Continue Core Java</span>
                 <ArrowRight className="h-4 w-4" />
               </Link>
-              <button
-                type="button"
-                onClick={() => setActiveTab((prev) => (prev === 'flow' ? 'overview' : 'flow'))}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/15 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/25 backdrop-blur-xs transition-colors whitespace-nowrap cursor-pointer"
+              <Link
+                to="/projects"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/15 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/25 backdrop-blur-xs transition-colors whitespace-nowrap"
               >
-                <Workflow className="h-4 w-4" />
-                <span>{activeTab === 'flow' ? 'Overview View' : 'Course Flowchart'}</span>
-              </button>
+                <Code2 className="h-4 w-4" />
+                <span>DevSpace Projects</span>
+              </Link>
               <Link
                 to="/achievements"
                 className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/15 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/25 backdrop-blur-xs transition-colors whitespace-nowrap"
@@ -391,13 +391,12 @@ export function StudentDashboardPage() {
               </span>
             </div>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveTab((v) => (v === 'flow' ? 'overview' : 'flow'))}
-                className="text-xs font-semibold text-[#1463F3] hover:underline dark:text-sky-400 cursor-pointer"
+              <Link
+                to="/learn"
+                className="text-xs font-semibold text-[#1463F3] hover:underline dark:text-sky-400"
               >
-                {activeTab === 'flow' ? 'Show Overview Cards' : 'View Course Flowchart →'}
-              </button>
+                Open Course Hub →
+              </Link>
             </div>
           </div>
         </section>
@@ -459,28 +458,9 @@ export function StudentDashboardPage() {
         </aside>
       </div>
 
-      {/* 4. Flowchart Toggle or Daily Missions + Recommended Chapters */}
-      <AnimatePresence mode="wait">
-        {activeTab === 'flow' ? (
-          <motion.div
-            key="flow-view"
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
-            transition={{ duration: 0.18 }}
-          >
-            <CourseFlowDiagram embedded />
-          </motion.div>
-        ) : (
-          <motion.div
-            key="overview-view"
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
-            transition={{ duration: 0.18 }}
-            className="space-y-6"
-          >
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      {/* 5. Recommended Next Chapters, Daily Missions & Streak */}
+      <div className="space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               {/* Recommended Next Chapters */}
               <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-2xs dark:border-slate-800 dark:bg-[#0F1624]">
                 <div className="flex items-center justify-between">
@@ -606,9 +586,7 @@ export function StudentDashboardPage() {
                 </div>
               )}
             </section>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      </div>
     </div>
   );
 }

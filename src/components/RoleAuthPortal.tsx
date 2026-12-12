@@ -93,6 +93,8 @@ export function RoleAuthPortal({
     login,
     register,
     loginDemoStudent,
+    loginDemoFaculty,
+    loginDemoSuperAdmin,
     registerAdmin,
     registerSuperAdmin,
     upgradeToPro,
@@ -179,6 +181,32 @@ export function RoleAuthPortal({
     setSubmitting(true);
     try {
       const demo = await loginDemoStudent();
+      await finishAuthNavigation(demo.role);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDemoFaculty = async () => {
+    setError('');
+    setSubmitting(true);
+    try {
+      const demo = await loginDemoFaculty();
+      await finishAuthNavigation(demo.role);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDemoSuperAdmin = async () => {
+    setError('');
+    setSubmitting(true);
+    try {
+      const demo = await loginDemoSuperAdmin();
       await finishAuthNavigation(demo.role);
     } catch (err) {
       setError((err as Error).message);
@@ -507,14 +535,34 @@ export function RoleAuthPortal({
             <span>Try Instant Demo Student (@aarav_dev)</span>
           </button>
         ) : (
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span>Prefer the dedicated full-screen console?</span>
-            <Link
-              to={roleTab === 'super-admin' ? '/super-admin' : '/admin'}
-              className={`font-semibold hover:underline ${currentRoleMeta.accentText}`}
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={roleTab === 'super-admin' ? handleDemoSuperAdmin : handleDemoFaculty}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 hover:border-blue-500 hover:text-slate-950 dark:border-slate-700 dark:bg-[#070A12] dark:text-slate-200 dark:hover:border-sky-400/60 dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer"
             >
-              Open {currentRoleMeta.label} Page →
-            </Link>
+              {roleTab === 'super-admin' ? (
+                <>
+                  <Crown className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                  <span>Try Instant Demo Super Admin (@superadmin_demo)</span>
+                </>
+              ) : (
+                <>
+                  <Shield className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                  <span>Try Instant Demo Faculty (@faculty_demo)</span>
+                </>
+              )}
+            </button>
+            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+              <span>Prefer the dedicated full-screen console?</span>
+              <Link
+                to={roleTab === 'super-admin' ? '/super-admin' : '/admin'}
+                className={`font-semibold hover:underline ${currentRoleMeta.accentText}`}
+              >
+                Open {currentRoleMeta.label} Page →
+              </Link>
+            </div>
           </div>
         )}
       </div>

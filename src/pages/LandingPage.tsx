@@ -167,6 +167,8 @@ export function LandingPage() {
     login,
     register,
     loginDemoStudent,
+    loginDemoFaculty,
+    loginDemoSuperAdmin,
     registerAdmin,
     registerSuperAdmin,
     logout,
@@ -276,6 +278,32 @@ export function LandingPage() {
     setSubmitting(true);
     try {
       const demo = await loginDemoStudent();
+      finishAuthNavigation(demo.role);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDemoFaculty = async () => {
+    setError('');
+    setSubmitting(true);
+    try {
+      const demo = await loginDemoFaculty();
+      finishAuthNavigation(demo.role);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDemoSuperAdmin = async () => {
+    setError('');
+    setSubmitting(true);
+    try {
+      const demo = await loginDemoSuperAdmin();
       finishAuthNavigation(demo.role);
     } catch (err) {
       setError((err as Error).message);
@@ -1038,20 +1066,22 @@ export function LandingPage() {
 
                     <button
                       type="button"
-                      onClick={() => navigate('/admin')}
+                      disabled={submitting}
+                      onClick={handleDemoFaculty}
                       className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-2.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-500/35 dark:bg-blue-950/30 dark:text-blue-300 dark:hover:bg-blue-950/50 transition-colors whitespace-nowrap cursor-pointer"
                     >
                       <Shield className="h-3.5 w-3.5 shrink-0" />
-                      <span>Faculty / Admin</span>
+                      <span>Demo Faculty</span>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => navigate('/super-admin')}
+                      disabled={submitting}
+                      onClick={handleDemoSuperAdmin}
                       className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/70 px-2.5 py-2 text-xs font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-500/35 dark:bg-purple-950/30 dark:text-purple-300 dark:hover:bg-purple-950/50 transition-colors whitespace-nowrap cursor-pointer"
                     >
                       <Crown className="h-3.5 w-3.5 shrink-0" />
-                      <span>Super Admin</span>
+                      <span>Demo Super Admin</span>
                     </button>
                   </div>
                 </div>
