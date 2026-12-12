@@ -27,7 +27,6 @@ import {
 } from 'lucide-react';
 import { ALL_TOPICS } from '../data/curriculum';
 import { DEVSPACE_PROJECTS } from '../data/projects/devspaceProjects';
-import { CourseFlowDiagram } from '../components/CourseFlowDiagram';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
@@ -543,7 +542,7 @@ export function LandingPage() {
           {/* Top Utility Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <a
-              href="#course-flow"
+              href="#tools-stack"
               className="text-xs sm:text-sm font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors whitespace-nowrap"
             >
               View Full-Stack Curriculum Stack
@@ -1068,7 +1067,7 @@ export function LandingPage() {
       </section>
 
       {/* 2. Tools You Will Learn */}
-      <section className="bg-white dark:bg-[#090D16] border-b border-slate-200 dark:border-slate-800/80 py-12 sm:py-16">
+      <section id="tools-stack" className="bg-white dark:bg-[#090D16] border-b border-slate-200 dark:border-slate-800/80 py-12 sm:py-16">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
           <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0F1624]">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1081,12 +1080,12 @@ export function LandingPage() {
                   Core industry toolkit required for job-ready Full-Stack Java Developers (Beginner to Advanced).
                 </p>
               </div>
-              <a
-                href="#course-flow"
+              <Link
+                to="/learn"
                 className="text-xs font-semibold text-[#1463F3] hover:underline dark:text-sky-400 whitespace-nowrap shrink-0"
               >
                 4 Core Stack Platforms
-              </a>
+              </Link>
             </div>
 
             <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1199,9 +1198,6 @@ export function LandingPage() {
           </div>
         </div>
       </section>
-
-      {/* 3. Course Flowchart Diagram */}
-      <CourseFlowDiagram />
 
       {/* 3. Plans & Enrollment Section */}
       <section id="plans" className="bg-slate-100/70 dark:bg-[#0B101B]">
