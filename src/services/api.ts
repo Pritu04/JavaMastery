@@ -20,6 +20,8 @@ const PUBLIC_AUTH_PATHS = [
   '/auth/login',
   '/auth/register',
   '/auth/demo-student',
+  '/auth/demo-faculty',
+  '/auth/demo-super-admin',
   '/admin/bootstrap-claim',
   '/admin/bootstrap-status',
 ];

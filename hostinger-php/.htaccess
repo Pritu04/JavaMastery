@@ -1,0 +1,19 @@
+Options -MultiViews
+RewriteEngine On
+RewriteBase /
+
+# Forward Authorization Bearer header to PHP under LiteSpeed / FastCGI / CGI
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+# Route all /api/* requests to the PHP API front controller
+RewriteCond %{REQUEST_URI} ^/api(/|$)
+RewriteRule ^api(/.*)?$ api/index.php [L,QSA]
+
+# Serve existing static files directly
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# Fallback React Router client paths to index.html
+RewriteRule ^ index.html [L]

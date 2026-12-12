@@ -7,4 +7,7 @@ coverage/
 .env*
 !.env.example
 .data/
-
+dist-hostinger/
+hostinger-php/api/curriculum-data.json
+hostinger-php/api/data/state.json
+hostinger-php/api/data/state.lock

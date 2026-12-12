@@ -53,6 +53,8 @@ export function connectArenaSocket(
   }
 
   let closedByCaller = false;
+  let hasEverOpened = false;
+  let failedInitialAttempts = 0;
   let socket: WebSocket | null = null;
   let reconnectTimer: number | null = null;
 
@@ -61,9 +63,17 @@ export function connectArenaSocket(
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const tokenParam = token ? `&token=${encodeURIComponent(token)}` : '';
     const wsUrl = `${proto}//${window.location.host}/ws/arena?competitionId=${competitionId}${tokenParam}`;
-    socket = new WebSocket(wsUrl);
+
+    try {
+      socket = new WebSocket(wsUrl);
+    } catch {
+      onStatusChange?.(false);
+      return;
+    }
 
     socket.onopen = () => {
+      hasEverOpened = true;
+      failedInitialAttempts = 0;
       onStatusChange?.(true);
       if (token) {
         socket?.send(JSON.stringify({ type: 'IDENTIFY', token }));
@@ -80,7 +90,10 @@ export function connectArenaSocket(
 
     socket.onclose = () => {
       onStatusChange?.(false);
-      if (!closedByCaller) {
+      if (!hasEverOpened) {
+        failedInitialAttempts += 1;
+      }
+      if (!closedByCaller && (hasEverOpened || failedInitialAttempts < 2)) {
         reconnectTimer = window.setTimeout(connect, 2000);
       }
     };
