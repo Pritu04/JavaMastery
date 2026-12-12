@@ -14,7 +14,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { UserRole } from '../types/domain';
-import { formatRoleLabel, isAdminOrHigher, isSuperAdminRole } from '../utils/accessControl';
+import { formatPortalRoleLabel, formatRoleLabel, isAdminOrHigher, isSuperAdminRole } from '../utils/accessControl';
 
 export type PortalRoleKey = 'student' | 'admin' | 'super-admin';
 
@@ -43,7 +43,7 @@ const ROLE_TABS: {
   },
   {
     id: 'admin',
-    label: 'Admin',
+    label: 'Faculty / Admin',
     subtitle: 'Manage courses, quiz banks & live competition rooms',
     accentText: 'text-indigo-600 dark:text-indigo-400',
     accentBtn: 'bg-indigo-600 text-white hover:bg-indigo-500 dark:bg-indigo-500 dark:hover:bg-indigo-400',
@@ -205,7 +205,7 @@ export function RoleAuthPortal({
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-medium text-sky-700 dark:text-sky-300">
-                Active Session · {formatRoleLabel(user.role)}
+                Active Session · {formatPortalRoleLabel(user.role)}
               </p>
               <p className="font-display text-base font-bold text-slate-900 dark:text-white mt-0.5 truncate">
                 {user.fullName} <span className="font-normal text-slate-500 dark:text-slate-400">@{user.username}</span>
@@ -231,7 +231,7 @@ export function RoleAuthPortal({
                   : isSuperAdmin
                     ? 'Open Super Admin Console'
                     : isAdmin
-                      ? 'Open Admin Console'
+                      ? 'Open Faculty / Admin Console'
                       : 'Open Learning Dashboard'}
               </span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -243,7 +243,7 @@ export function RoleAuthPortal({
       {/* Header */}
       <div className="mb-4">
         <p className={`text-xs font-semibold ${currentRoleMeta.accentText}`}>
-          Role Access · Student, Admin &amp; Super Admin
+          Role Access · Student, Faculty / Admin &amp; Super Admin
         </p>
         <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mt-1">
           {mode === 'register'

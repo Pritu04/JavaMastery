@@ -1,7 +1,7 @@
 import { Link, useLocation } from 'react-router-dom';
 import { Award, BookOpen, Code2, Crown, LayoutDashboard, Shield, Swords, Trophy, User, Users } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { formatRoleLabel } from '../utils/accessControl';
+import { formatPortalRoleLabel } from '../utils/accessControl';
 
 export function DashboardSidebar() {
   const location = useLocation();
@@ -19,7 +19,7 @@ export function DashboardSidebar() {
   ];
 
   if (isAdmin) {
-    items.push({ to: '/admin', label: 'Admin Console', icon: Shield });
+    items.push({ to: '/admin', label: 'Faculty / Admin', icon: Shield });
   }
   if (isSuperAdmin) {
     items.push({ to: '/super-admin', label: 'Super Admin', icon: Crown });
@@ -31,7 +31,7 @@ export function DashboardSidebar() {
         <div className="mb-6 pb-5 border-b border-slate-200 dark:border-slate-800/80">
           <p className="font-display text-base font-semibold text-slate-900 dark:text-white truncate">{user.fullName}</p>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            @{user.username} · {formatRoleLabel(user.role)}
+            @{user.username} · {formatPortalRoleLabel(user.role)}
           </p>
           <p className="text-xs font-mono text-cyan-700 dark:text-cyan-400 mt-2 tabular-nums">
             Level {user.currentLevel} · {user.xpPoints} XP · {user.streakDays}d Streak

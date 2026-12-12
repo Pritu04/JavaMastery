@@ -9,12 +9,12 @@ interface ThemeContextValue {
   toggleTheme: () => void;
 }
 
-const THEME_STORAGE_KEY = 'jm_theme';
+const THEME_STORAGE_KEY = 'jm_theme_v2';
 
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 
 function getInitialTheme(): ThemeMode {
-  if (typeof window === 'undefined') return 'dark';
+  if (typeof window === 'undefined') return 'light';
   try {
     const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
     if (stored === 'light' || stored === 'dark') {
@@ -23,7 +23,7 @@ function getInitialTheme(): ThemeMode {
   } catch {
     // Ignore storage errors (e.g., restricted environments)
   }
-  return 'dark';
+  return 'light';
 }
 
 function applyThemeToDocument(mode: ThemeMode) {

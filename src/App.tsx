@@ -275,7 +275,7 @@ function AppShell() {
       <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-[#090D16] dark:text-slate-100 transition-colors duration-150">
         {isStudentLocked && effectiveLockCode ? (
           <StudentOnlyTopBar roomCode={effectiveLockCode} />
-        ) : (
+        ) : showWorkspaceDrawer || (location.pathname === '/' && !isAuthenticated) ? null : (
           <Navbar />
         )}
         {!isStudentLocked && !showWorkspaceDrawer && <BackNavBar />}

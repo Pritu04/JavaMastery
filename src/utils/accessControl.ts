@@ -21,6 +21,14 @@ export function formatRoleLabel(role: UserRole | string | null | undefined): 'Su
   return 'User';
 }
 
+export function formatPortalRoleLabel(
+  role: UserRole | string | null | undefined
+): 'Super Admin' | 'Faculty / Admin' | 'Student' {
+  if (role === 'ROLE_SUPER_ADMIN') return 'Super Admin';
+  if (role === 'ROLE_ADMIN') return 'Faculty / Admin';
+  return 'Student';
+}
+
 export function hasProAccess(user: UserProfile | null | undefined): boolean {
   if (!user) return false;
   return isAdminOrHigher(user.role) || user.planTier === 'PRO';

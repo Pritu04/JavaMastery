@@ -81,6 +81,27 @@
   text-wrap: balance;
 }
 
+@keyframes jm-marquee-x {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.jm-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: jm-marquee-x 22s linear infinite;
+  will-change: transform;
+}
+
+.jm-marquee-mask:hover .jm-marquee-track,
+.jm-marquee-mask:focus-within .jm-marquee-track {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

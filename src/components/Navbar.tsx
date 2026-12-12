@@ -4,7 +4,7 @@ import { ChevronDown, Menu, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { COURSES } from '../data/curriculum';
 import { PROGRAMMING_ASSIGNMENTS } from '../data/curriculum/practicePrograms';
-import { formatRoleLabel } from '../utils/accessControl';
+import { formatPortalRoleLabel } from '../utils/accessControl';
 import { ThemeToggle } from './ThemeToggle';
 
 export function Navbar() {
@@ -152,7 +152,7 @@ export function Navbar() {
               to="/auth?mode=register&role=admin"
               className="py-2 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
             >
-              Admin
+              Faculty / Admin
             </Link>
             <Link
               to="/auth?mode=register&role=super-admin"
@@ -173,14 +173,14 @@ export function Navbar() {
                 to={isSuperAdmin ? '/super-admin' : isAdmin ? '/admin' : '/dashboard'}
                 className="text-sm font-medium text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300 transition-colors whitespace-nowrap shrink-0"
               >
-                {isSuperAdmin ? 'Super Admin' : isAdmin ? 'Admin Console' : 'Dashboard'}
+                {isSuperAdmin ? 'Super Admin' : isAdmin ? 'Faculty / Admin' : 'Dashboard'}
               </Link>
               <button
                 type="button"
                 onClick={() => navigate('/profile')}
                 className="rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-900 hover:border-sky-500/60 dark:border-slate-700 dark:bg-[#0F1624] dark:text-white dark:hover:border-sky-400/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                @{user.username} · {formatRoleLabel(user.role)}
+                @{user.username} · {formatPortalRoleLabel(user.role)}
               </button>
               <button
                 type="button"
@@ -227,13 +227,13 @@ export function Navbar() {
                 { to: '/leaderboard', label: 'Leaderboard' },
                 { to: '/achievements', label: 'Achievements' },
                 { to: '/community', label: 'Community' },
-                ...(isAdmin ? [{ to: '/admin', label: 'Admin Console' }] : []),
+                ...(isAdmin ? [{ to: '/admin', label: 'Faculty / Admin Console' }] : []),
                 ...(isSuperAdmin ? [{ to: '/super-admin', label: 'Super Admin Console' }] : []),
               ]
             : [
                 { to: '/', label: 'Overview & Registration' },
                 { to: '/auth?mode=register&role=student', label: 'Student Sign Up' },
-                { to: '/auth?mode=register&role=admin', label: 'Admin Sign Up' },
+                { to: '/auth?mode=register&role=admin', label: 'Faculty / Admin Sign Up' },
                 { to: '/auth?mode=register&role=super-admin', label: 'Super Admin Sign Up' },
               ]
           ).map((item) => (
