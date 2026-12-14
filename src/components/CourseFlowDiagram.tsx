@@ -5,6 +5,7 @@ import { ArrowRight, CheckCircle2, Layers } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { ALL_TOPICS } from '../data/curriculum';
 import { DEVSPACE_PROJECTS } from '../data/projects/devspaceProjects';
+import { MobileSheetModal } from './MobileSheetModal';
 
 type RoadmapFilter = 'all' | 'beginner' | 'placement';
 
@@ -157,6 +158,7 @@ const FLOW_STAGES: FlowStage[] = [
 export function CourseFlowDiagram({ embedded = false }: { embedded?: boolean }) {
   const [activeStageId, setActiveStageId] = useState<string>('core-java');
   const [trackFilter, setTrackFilter] = useState<RoadmapFilter>('all');
+  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const prefersReducedMotion = useReducedMotion();
   const { isDark } = useTheme();
 
@@ -215,11 +217,15 @@ export function CourseFlowDiagram({ embedded = false }: { embedded?: boolean }) 
   const nodeInteractiveProps = (stageId: string) => ({
     role: 'button' as const,
     tabIndex: 0,
-    onClick: () => setActiveStageId(stageId),
+    onClick: () => {
+      setActiveStageId(stageId);
+      setMobileInspectorOpen(true);
+    },
     onKeyDown: (e: React.KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         setActiveStageId(stageId);
+        setMobileInspectorOpen(true);
       }
     },
     style: { cursor: 'pointer' },
@@ -601,6 +607,73 @@ export function CourseFlowDiagram({ embedded = false }: { embedded?: boolean }) 
           </div>
         </motion.div>
       </AnimatePresence>
+
+      <MobileSheetModal
+        open={mobileInspectorOpen}
+        onClose={() => setMobileInspectorOpen(false)}
+        badge={`Stage ${activeStage.step} · ${activeStage.marker}`}
+        title={activeStage.title}
+        subtitle={activeStage.volume}
+        footer={
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs">
+              <button
+                type="button"
+                disabled={activeIdx <= 0}
+                onClick={() => activeIdx > 0 && setActiveStageId(FLOW_STAGES[activeIdx - 1].id)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:bg-transparent dark:text-slate-300 cursor-pointer"
+              >
+                ← Prev
+              </button>
+              <button
+                type="button"
+                disabled={activeIdx >= FLOW_STAGES.length - 1}
+                onClick={() =>
+                  activeIdx < FLOW_STAGES.length - 1 &&
+                  setActiveStageId(FLOW_STAGES[activeIdx + 1].id)
+                }
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:bg-transparent dark:text-slate-300 cursor-pointer"
+              >
+                Next →
+              </button>
+            </div>
+            <Link
+              to={activeStage.to}
+              onClick={() => setMobileInspectorOpen(false)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-500 dark:bg-sky-400 dark:text-slate-950"
+            >
+              <span>{activeStage.ctaLabel}</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        }
+      >
+        <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">{activeStage.summary}</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-[#090D16]">
+            <span className="text-slate-500 dark:text-slate-400 block">Starts From</span>
+            <span className="text-slate-900 dark:text-white font-medium mt-0.5 block">{activeStage.startsFrom}</span>
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-[#090D16]">
+            <span className="text-slate-500 dark:text-slate-400 block">Flows Into</span>
+            <span className={`${activeStage.accentText} font-medium mt-0.5 block`}>{activeStage.leadsTo}</span>
+          </div>
+        </div>
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-[#090D16]">
+          <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2 flex items-center gap-1.5">
+            <Layers className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+            <span>Deliverables Unlocked Here</span>
+          </p>
+          <ul className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
+            {activeStage.outcomes.map((item) => (
+              <li key={item} className="flex items-start gap-2">
+                <CheckCircle2 className={`h-4 w-4 shrink-0 mt-0.5 ${activeStage.accentText}`} />
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </MobileSheetModal>
     </div>
   );
 

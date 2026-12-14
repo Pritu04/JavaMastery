@@ -238,8 +238,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(data.user);
       notify(
         billingCycle === 'lifetime'
-          ? 'Pro Lifetime Pass activated! All 113 chapters & 6 projects unlocked.'
-          : 'Pro Monthly Pass activated! All 113 chapters & 6 projects unlocked.',
+          ? 'Pro Lifetime Pass activated! All 113 chapters & 7 projects unlocked.'
+          : 'Pro Monthly Pass activated! All 113 chapters & 7 projects unlocked.',
         'success'
       );
       return data.user as UserProfile;

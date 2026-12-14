@@ -22,6 +22,7 @@ import { PROGRAMMING_ASSIGNMENTS } from '../data/curriculum/practicePrograms';
 import { CodeBlock } from '../components/CodeBlock';
 import { CodePlaygroundWindow } from '../components/CodePlaygroundWindow';
 import { DeepDivePanel } from '../components/DeepDivePanel';
+import { MobileSheetModal, useIsMobileViewport } from '../components/MobileSheetModal';
 import { UpgradeModal } from '../components/UpgradeModal';
 import { useAuth } from '../context/AuthContext';
 import { api, extractApiError } from '../services/api';
@@ -51,6 +52,8 @@ export function TopicPage() {
   const { user, setUser, isAuthenticated, notify } = useAuth();
   const [completing, setCompleting] = useState(false);
   const [openSolutions, setOpenSolutions] = useState<Record<string, boolean>>({});
+  const [mobileAssignmentId, setMobileAssignmentId] = useState<string | null>(null);
+  const isMobile = useIsMobileViewport(1024);
 
   const topic = getTopicBySlugs(courseSlug, topicSlug);
   const course = COURSES.find((c) => c.slug === courseSlug);
@@ -573,14 +576,20 @@ export function TopicPage() {
 
                   <button
                     type="button"
-                    onClick={() => setOpenSolutions((prev) => ({ ...prev, [assignment.id]: !prev[assignment.id] }))}
+                    onClick={() => {
+                      if (isMobile) {
+                        setMobileAssignmentId(assignment.id);
+                      } else {
+                        setOpenSolutions((prev) => ({ ...prev, [assignment.id]: !prev[assignment.id] }));
+                      }
+                    }}
                     className="inline-flex items-center gap-2 rounded-lg border border-blue-300 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-600/20 dark:text-cyan-300 dark:hover:bg-blue-600/30 cursor-pointer"
                   >
-                    {showSol ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                    <span>{showSol ? 'Hide Solution & Runner' : 'Try / View Solution in Runner'}</span>
+                    {!isMobile && showSol ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                    <span>{!isMobile && showSol ? 'Hide Solution & Runner' : 'Try / View Solution in Runner'}</span>
                   </button>
 
-                  {showSol && (() => {
+                  {!isMobile && showSol && (() => {
                     const solDeepDive = buildAssignmentDeepDive(assignment);
                     return (
                       <div className="space-y-4">
@@ -708,6 +717,39 @@ export function TopicPage() {
           )}
         </article>
       </div>
+
+      {(() => {
+        const mobAssignment = relatedAssignments.find((a) => a.id === mobileAssignmentId);
+        if (!mobAssignment) return null;
+        const solDeepDive = buildAssignmentDeepDive(mobAssignment);
+        return (
+          <MobileSheetModal
+            open={isMobile && mobileAssignmentId !== null}
+            onClose={() => setMobileAssignmentId(null)}
+            badge={`${mobAssignment.difficulty} · ${mobAssignment.estimatedMinutes}m`}
+            title={mobAssignment.title}
+            subtitle={mobAssignment.problemStatement}
+          >
+            <CodePlaygroundWindow
+              key={`mob-${mobAssignment.id}`}
+              initialCode={mobAssignment.solutionCode}
+              language={mobAssignment.codeLanguage}
+              title={mobAssignment.title}
+              expectedOutput={mobAssignment.expectedOutput}
+              layout="stacked"
+            />
+            <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+              {mobAssignment.solutionExplanation}
+            </p>
+            <DeepDivePanel
+              report={solDeepDive}
+              title={`Deep Dive: Solution Variable States & Flow (${mobAssignment.title})`}
+              compact
+              defaultOpenSteps={5}
+            />
+          </MobileSheetModal>
+        );
+      })()}
 
       <UpgradeModal
         open={upgradeModal.open}

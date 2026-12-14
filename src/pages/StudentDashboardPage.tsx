@@ -16,10 +16,11 @@ import { CourseFlowDiagram } from '../components/CourseFlowDiagram';
 import { useAuth } from '../context/AuthContext';
 import { api, ensureArray, extractApiError } from '../services/api';
 import { ALL_TOPICS, COURSES, LEVEL_THRESHOLDS } from '../data/curriculum';
+import { DEVSPACE_PROJECTS } from '../data/projects/devspaceProjects';
 import { DailyMission } from '../types/domain';
 import { formatPortalRoleLabel } from '../utils/accessControl';
 
-const TOTAL_PROJECT_STEPS = 24;
+const TOTAL_PROJECT_STEPS = DEVSPACE_PROJECTS.reduce((sum, proj) => sum + proj.steps.length, 0);
 
 export function StudentDashboardPage() {
   const { user, authLoading, isAuthenticated, isAdmin, isSuperAdmin, loginDemoStudent, notify } = useAuth();
@@ -109,7 +110,7 @@ export function StudentDashboardPage() {
     {
       label: 'DevSpace & Projects',
       value: `${user.completedProjectSteps.length}/${TOTAL_PROJECT_STEPS} Steps`,
-      subtext: '6 full-stack Spring Boot + React builds',
+      subtext: `${DEVSPACE_PROJECTS.length} full-stack Spring Boot + React builds`,
       accentBorder: 'border-t-[3px] border-t-[#1463F3]',
       iconBox: 'bg-blue-50 text-[#1463F3] dark:bg-blue-950/50 dark:text-sky-400',
       Icon: Code2,

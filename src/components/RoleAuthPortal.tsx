@@ -537,11 +537,7 @@ export function RoleAuthPortal({
         ) : (
           <div className="space-y-2.5">
             {roleTab === 'super-admin' ? (
-              superStatus?.envPasscodeConfigured ? (
-                <p className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/25 dark:text-amber-200">
-                  Demo Super Admin is disabled while <code className="font-mono">SUPER_ADMIN_PASSCODE</code> is configured. Sign in or unlock on the Super Admin page.
-                </p>
-              ) : (
+              <div className="space-y-1.5">
                 <button
                   type="button"
                   disabled={submitting}
@@ -551,21 +547,29 @@ export function RoleAuthPortal({
                   <Crown className="h-4 w-4 text-amber-600 dark:text-amber-400" />
                   <span>Try Instant Demo Super Admin (@superadmin_demo)</span>
                 </button>
-              )
-            ) : adminStatus?.envPasscodeConfigured ? (
-              <p className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-[11px] text-indigo-800 dark:border-indigo-500/30 dark:bg-indigo-950/25 dark:text-indigo-200">
-                Demo Faculty is disabled while <code className="font-mono">ADMIN_PASSCODE</code> is configured. Sign in or unlock on the Faculty / Admin page.
-              </p>
+                {superStatus?.envPasscodeConfigured && (
+                  <p className="text-center text-[11px] text-amber-700 dark:text-amber-300/90">
+                    Opens in read-only preview mode while <code className="font-mono">SUPER_ADMIN_PASSCODE</code> is active.
+                  </p>
+                )}
+              </div>
             ) : (
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleDemoFaculty}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 hover:border-blue-500 hover:text-slate-950 dark:border-slate-700 dark:bg-[#070A12] dark:text-slate-200 dark:hover:border-sky-400/60 dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <Shield className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                <span>Try Instant Demo Faculty (@faculty_demo)</span>
-              </button>
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={handleDemoFaculty}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 hover:border-blue-500 hover:text-slate-950 dark:border-slate-700 dark:bg-[#070A12] dark:text-slate-200 dark:hover:border-sky-400/60 dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Shield className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                  <span>Try Instant Demo Faculty (@faculty_demo)</span>
+                </button>
+                {adminStatus?.envPasscodeConfigured && (
+                  <p className="text-center text-[11px] text-indigo-700 dark:text-indigo-300/90">
+                    Opens in read-only preview mode while <code className="font-mono">ADMIN_PASSCODE</code> is active.
+                  </p>
+                )}
+              </div>
             )}
             <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
               <span>Prefer the dedicated full-screen console?</span>

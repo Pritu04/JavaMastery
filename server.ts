@@ -943,6 +943,16 @@ function processArenaSubmission(comp: ServerCompetition, user: ServerUser, quest
 // --- Express App & Middleware ---
 interface AuthedRequest extends Request {
   user?: ServerUser;
+  isDemoPreview?: boolean;
+}
+
+function maskEmailForDemo(email: string): string {
+  if (!email || !email.includes('@')) return '***';
+  const clean = email.trim().toLowerCase();
+  if (clean.endsWith('@javamastery.dev')) return clean;
+  const [local, domain] = clean.split('@');
+  const first = local.slice(0, 1) || '*';
+  return `${first}***@${domain}`;
 }
 
 function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
@@ -971,6 +981,7 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
     return;
   }
   req.user = user;
+  req.isDemoPreview = claims.demoPreview === true;
   next();
 }
 
@@ -985,6 +996,26 @@ function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
 function requireSuperAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
   if (!req.user || !isSuperAdminRole(req.user.role)) {
     res.status(403).json({ error: 'Super Admin privileges required' });
+    return;
+  }
+  next();
+}
+
+function requireLiveAdminMutation(req: AuthedRequest, res: Response, next: NextFunction) {
+  if (req.isDemoPreview && process.env.ADMIN_PASSCODE?.trim()) {
+    res.status(403).json({
+      error: 'Demo Preview Mode is read-only while ADMIN_PASSCODE is configured. Unlock with your server passcode to save live changes.',
+    });
+    return;
+  }
+  next();
+}
+
+function requireLiveSuperAdminMutation(req: AuthedRequest, res: Response, next: NextFunction) {
+  if (req.isDemoPreview && process.env.SUPER_ADMIN_PASSCODE?.trim()) {
+    res.status(403).json({
+      error: 'Demo Preview Mode is read-only while SUPER_ADMIN_PASSCODE is configured. Unlock with your server passcode to modify live accounts.',
+    });
     return;
   }
   next();
@@ -1088,10 +1119,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
   });
 
   app.post('/api/auth/demo-faculty', (_req, res) => {
-    if (process.env.ADMIN_PASSCODE?.trim()) {
-      res.status(403).json({ error: 'Demo Faculty sign-in is disabled when ADMIN_PASSCODE is configured.' });
-      return;
-    }
+    const passcodeActive = Boolean(process.env.ADMIN_PASSCODE?.trim());
     const demoEmail = 'faculty.demo@javamastery.dev';
     let demoFaculty = usersByEmail.get(demoEmail);
     if (!demoFaculty) {
@@ -1111,15 +1139,22 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       res.status(403).json({ error: 'Demo Faculty account is currently suspended.' });
       return;
     }
-    const token = signJwt({ userId: demoFaculty.id, role: demoFaculty.role });
-    res.json({ token, user: serializeUser(demoFaculty) });
+    const token = signJwt({
+      userId: demoFaculty.id,
+      role: demoFaculty.role,
+      ...(passcodeActive ? { demoPreview: true } : {}),
+    });
+    res.json({
+      token,
+      user: {
+        ...serializeUser(demoFaculty),
+        ...(passcodeActive ? { isDemoPreview: true } : {}),
+      },
+    });
   });
 
   app.post('/api/auth/demo-super-admin', (_req, res) => {
-    if (process.env.SUPER_ADMIN_PASSCODE?.trim()) {
-      res.status(403).json({ error: 'Demo Super Admin sign-in is disabled when SUPER_ADMIN_PASSCODE is configured.' });
-      return;
-    }
+    const passcodeActive = Boolean(process.env.SUPER_ADMIN_PASSCODE?.trim());
     const demoEmail = 'superadmin.demo@javamastery.dev';
     let demoSuperAdmin = usersByEmail.get(demoEmail);
     if (!demoSuperAdmin) {
@@ -1139,12 +1174,27 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       res.status(403).json({ error: 'Demo Super Admin account is currently suspended.' });
       return;
     }
-    const token = signJwt({ userId: demoSuperAdmin.id, role: demoSuperAdmin.role });
-    res.json({ token, user: serializeUser(demoSuperAdmin) });
+    const token = signJwt({
+      userId: demoSuperAdmin.id,
+      role: demoSuperAdmin.role,
+      ...(passcodeActive ? { demoPreview: true } : {}),
+    });
+    res.json({
+      token,
+      user: {
+        ...serializeUser(demoSuperAdmin),
+        ...(passcodeActive ? { isDemoPreview: true } : {}),
+      },
+    });
   });
 
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
-    res.json({ user: serializeUser(req.user!) });
+    res.json({
+      user: {
+        ...serializeUser(req.user!),
+        ...(req.isDemoPreview ? { isDemoPreview: true } : {}),
+      },
+    });
   });
 
   // Admin Bootstrap & Claim (securecoder-persona compliant)
@@ -1466,8 +1516,21 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
   });
 
   // Super Admin User, Role & Governance APIs (strictly ROLE_SUPER_ADMIN)
-  app.get('/api/super-admin/overview', requireAuth, requireSuperAdmin, (_req, res) => {
-    const allUsers = Array.from(usersById.values()).map(serializeUser);
+  app.get('/api/super-admin/overview', requireAuth, requireSuperAdmin, (req: AuthedRequest, res) => {
+    const maskDemo = Boolean(req.isDemoPreview && process.env.SUPER_ADMIN_PASSCODE?.trim());
+    const allUsers = Array.from(usersById.values()).map((u) => {
+      const s = serializeUser(u);
+      return maskDemo ? { ...s, email: maskEmailForDemo(s.email) } : s;
+    });
+    const safeAuditLogs = auditLogs.slice(0, 50).map((entry) =>
+      maskDemo
+        ? {
+            ...entry,
+            actorEmail: maskEmailForDemo(entry.actorEmail),
+            targetEmail: entry.targetEmail ? maskEmailForDemo(entry.targetEmail) : undefined,
+          }
+        : entry
+    );
     res.json({
       stats: {
         totalAccounts: allUsers.length,
@@ -1480,11 +1543,11 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
         totalQuizAttempts: quizAttempts.length,
       },
       users: allUsers,
-      auditLogs: auditLogs.slice(0, 50),
+      auditLogs: safeAuditLogs,
     });
   });
 
-  app.post('/api/super-admin/users', requireAuth, requireSuperAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/super-admin/users', requireAuth, requireSuperAdmin, requireLiveSuperAdminMutation, (req: AuthedRequest, res) => {
     const actor = req.user!;
     const { fullName, username, email, password, role, planTier } = req.body ?? {};
     if (!fullName || !username || !email || !password) {
@@ -1532,7 +1595,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     res.status(201).json({ user: serializeUser(created) });
   });
 
-  app.patch('/api/super-admin/users/:id/role', requireAuth, requireSuperAdmin, (req: AuthedRequest, res) => {
+  app.patch('/api/super-admin/users/:id/role', requireAuth, requireSuperAdmin, requireLiveSuperAdminMutation, (req: AuthedRequest, res) => {
     const actor = req.user!;
     const targetId = Number(req.params.id);
     const target = usersById.get(targetId);
@@ -1572,7 +1635,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     res.json({ user: serializeUser(target) });
   });
 
-  app.patch('/api/super-admin/users/:id/plan', requireAuth, requireSuperAdmin, (req: AuthedRequest, res) => {
+  app.patch('/api/super-admin/users/:id/plan', requireAuth, requireSuperAdmin, requireLiveSuperAdminMutation, (req: AuthedRequest, res) => {
     const actor = req.user!;
     const target = usersById.get(Number(req.params.id));
     if (!target) {
@@ -1598,7 +1661,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     res.json({ user: serializeUser(target) });
   });
 
-  app.patch('/api/super-admin/users/:id/status', requireAuth, requireSuperAdmin, (req: AuthedRequest, res) => {
+  app.patch('/api/super-admin/users/:id/status', requireAuth, requireSuperAdmin, requireLiveSuperAdminMutation, (req: AuthedRequest, res) => {
     const actor = req.user!;
     const target = usersById.get(Number(req.params.id));
     if (!target) {
@@ -1632,7 +1695,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     res.json({ user: serializeUser(target) });
   });
 
-  app.delete('/api/super-admin/users/:id', requireAuth, requireSuperAdmin, (req: AuthedRequest, res) => {
+  app.delete('/api/super-admin/users/:id', requireAuth, requireSuperAdmin, requireLiveSuperAdminMutation, (req: AuthedRequest, res) => {
     const actor = req.user!;
     const target = usersById.get(Number(req.params.id));
     if (!target) {
@@ -2634,7 +2697,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
   });
 
   // Admin Competition & Content Management
-  app.post('/api/admin/competitions', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/admin/competitions', requireAuth, requireAdmin, requireLiveAdminMutation, (req: AuthedRequest, res) => {
     const { title, topicId, difficulty, questionTimerSeconds, maxParticipants } = req.body ?? {};
     const topic = ALL_TOPICS.find((t) => t.id === topicId) ?? ALL_TOPICS[0];
     if (!title || String(title).trim().length < 3) {
@@ -2666,7 +2729,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     res.status(201).json({ id: comp.id, roomCode: comp.roomCode, title: comp.title });
   });
 
-  app.post('/api/admin/competitions/:id/start', requireAuth, requireAdmin, (req, res) => {
+  app.post('/api/admin/competitions/:id/start', requireAuth, requireAdmin, requireLiveAdminMutation, (req, res) => {
     const comp = competitionsById.get(Number(req.params.id));
     if (!comp) {
       res.status(404).json({ error: 'Competition not found' });
@@ -2683,7 +2746,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     res.json({ started: true });
   });
 
-  app.post('/api/admin/competitions/:id/end', requireAuth, requireAdmin, (req, res) => {
+  app.post('/api/admin/competitions/:id/end', requireAuth, requireAdmin, requireLiveAdminMutation, (req, res) => {
     const comp = competitionsById.get(Number(req.params.id));
     if (!comp) {
       res.status(404).json({ error: 'Competition not found' });
@@ -2693,7 +2756,8 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     res.json({ ended: true, results: comp.results });
   });
 
-  app.get('/api/admin/overview', requireAuth, requireAdmin, (_req, res) => {
+  app.get('/api/admin/overview', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+    const maskDemo = Boolean(req.isDemoPreview && process.env.ADMIN_PASSCODE?.trim());
     res.json({
       stats: {
         totalStudents: usersById.size,
@@ -2703,12 +2767,15 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
         totalProjects: DEVSPACE_PROJECTS.length,
         totalQuizAttempts: quizAttempts.length,
       },
-      users: Array.from(usersById.values()).map(serializeUser),
+      users: Array.from(usersById.values()).map((u) => {
+        const s = serializeUser(u);
+        return maskDemo ? { ...s, email: maskEmailForDemo(s.email) } : s;
+      }),
       recentAttempts: quizAttempts.slice(0, 20),
     });
   });
 
-  app.post('/api/admin/questions', requireAuth, requireAdmin, (req, res) => {
+  app.post('/api/admin/questions', requireAuth, requireAdmin, requireLiveAdminMutation, (req, res) => {
     const { topicId, prompt, difficulty, optionA, optionB, optionC, optionD, correctLabel, explanation } = req.body ?? {};
     const topic = ALL_TOPICS.find((t) => t.id === topicId);
     if (!topic || !prompt || !optionA || !optionB || !optionC || !optionD) {
@@ -2742,7 +2809,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     res.status(201).json({ added: true, questionId: qId });
   });
 
-  app.patch('/api/admin/topics/:topicId', requireAuth, requireAdmin, (req, res) => {
+  app.patch('/api/admin/topics/:topicId', requireAuth, requireAdmin, requireLiveAdminMutation, (req, res) => {
     const topic = ALL_TOPICS.find((t) => t.id === req.params.topicId);
     if (!topic) {
       res.status(404).json({ error: 'Topic not found' });

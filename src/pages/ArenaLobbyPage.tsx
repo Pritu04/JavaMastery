@@ -24,6 +24,8 @@ import {
 } from '../components/FunnyCharacters';
 import { playArenaChime } from '../services/announcer';
 import { buildInviteLinks, computeHostKeyHash, getHostKeyForRoom } from '../utils/inviteLink';
+import { MobileSheetModal, useIsMobileViewport } from '../components/MobileSheetModal';
+import promoBattlezoneImg from '../assets/images/promo_battlezone_arena_1796191730698.jpg';
 
 export function ArenaLobbyPage() {
   const [competitions, setCompetitions] = useState<CompetitionSummary[]>([]);
@@ -42,6 +44,7 @@ export function ArenaLobbyPage() {
   const [hostPlays, setHostPlays] = useState(false);
   const [creatingParty, setCreatingParty] = useState(false);
   const [reattemptingId, setReattemptingId] = useState<number | null>(null);
+  const isMobile = useIsMobileViewport(1024);
 
   const { user, setUser, isAdmin, notify } = useAuth();
   const navigate = useNavigate();
@@ -237,7 +240,7 @@ export function ArenaLobbyPage() {
 
           <div className="lg:col-span-5 relative min-h-[220px]">
             <img
-              src="/src/assets/images/promo_battlezone_arena_1796191730698.jpg"
+              src={promoBattlezoneImg}
               alt="BattleZone Coding Arena Stage"
               referrerPolicy="no-referrer"
               className="h-full w-full object-cover"
@@ -247,8 +250,8 @@ export function ArenaLobbyPage() {
         </div>
       </div>
 
-      {/* Host a Fun Quiz Party Drawer */}
-      {showHostDrawer && (
+      {/* Host a Fun Quiz Party Drawer (Desktop Inline) */}
+      {showHostDrawer && !isMobile && (
         <form
           onSubmit={handleCreateParty}
           className="rounded-2xl border border-violet-300 bg-white shadow-xs dark:shadow-none dark:border-violet-500/40 dark:bg-[#0B1120] p-6 sm:p-8 space-y-6"
@@ -467,6 +470,114 @@ export function ArenaLobbyPage() {
           </div>
         </form>
       )}
+
+      <MobileSheetModal
+        open={showHostDrawer && isMobile}
+        onClose={() => setShowHostDrawer(false)}
+        badge="Instant Shareable Quiz Link"
+        title="Create a Fun Multiplayer Quiz Party"
+        subtitle="Creates a live room and copies the invite link so students join with a funny avatar."
+      >
+        <form onSubmit={handleCreateParty} className="space-y-4">
+          <div>
+            <label htmlFor="mob-party-title-input" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Quiz Party Title</label>
+            <input
+              id="mob-party-title-input"
+              type="text"
+              required
+              value={partyTitle}
+              onChange={(e) => setPartyTitle(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#060913] dark:text-white"
+            />
+          </div>
+          <div>
+            <label htmlFor="mob-party-topic-select" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Curriculum Topic</label>
+            <select
+              id="mob-party-topic-select"
+              value={partyTopicId}
+              onChange={(e) => setPartyTopicId(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#060913] dark:text-white"
+            >
+              {ALL_TOPICS.map((t) => (
+                <option key={t.id} value={t.id}>{t.title} ({t.courseSlug})</option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <label htmlFor="mob-party-q" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Questions</label>
+              <select
+                id="mob-party-q"
+                value={partyQCount}
+                onChange={(e) => setPartyQCount(Number(e.target.value))}
+                className="w-full rounded-lg border border-slate-300 bg-slate-50 px-2 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-[#060913] dark:text-white"
+              >
+                {[3, 5, 7, 10].map((n) => (
+                  <option key={n} value={n}>{n} Qs</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="mob-party-timer" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Timer</label>
+              <select
+                id="mob-party-timer"
+                value={partyTimer}
+                onChange={(e) => setPartyTimer(Number(e.target.value))}
+                className="w-full rounded-lg border border-slate-300 bg-slate-50 px-2 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-[#060913] dark:text-white"
+              >
+                {[12, 15, 18, 25, 30].map((s) => (
+                  <option key={s} value={s}>{s}s/Q</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="mob-party-diff" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Level</label>
+              <select
+                id="mob-party-diff"
+                value={partyDifficulty}
+                onChange={(e) => setPartyDifficulty(e.target.value as 'EASY' | 'MEDIUM' | 'HARD')}
+                className="w-full rounded-lg border border-slate-300 bg-slate-50 px-2 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-[#060913] dark:text-white"
+              >
+                {(['EASY', 'MEDIUM', 'HARD'] as const).map((lvl) => (
+                  <option key={lvl} value={lvl}>{lvl}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setHostPlays(false)}
+              className={`rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer ${
+                !hostPlays
+                  ? 'border-cyan-500 bg-cyan-50 text-cyan-800 dark:border-cyan-400 dark:bg-cyan-950/50 dark:text-cyan-200'
+                  : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-[#060913] dark:text-slate-400'
+              }`}
+            >
+              Teacher Host
+            </button>
+            <button
+              type="button"
+              onClick={() => setHostPlays(true)}
+              className={`rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer ${
+                hostPlays
+                  ? 'border-cyan-500 bg-cyan-50 text-cyan-800 dark:border-cyan-400 dark:bg-cyan-950/50 dark:text-cyan-200'
+                  : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-[#060913] dark:text-slate-400'
+              }`}
+            >
+              Play Along Too
+            </button>
+          </div>
+          <button
+            type="submit"
+            disabled={creatingParty}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
+          >
+            <Sparkles className="h-4 w-4" />
+            <span>{creatingParty ? 'Creating Quiz Room...' : 'Create Quiz & Get WhatsApp Link'}</span>
+          </button>
+        </form>
+      </MobileSheetModal>
 
       {/* Rules & Host Shortcut */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 rounded-xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#080C18] p-5 text-xs text-slate-600 dark:text-slate-300">

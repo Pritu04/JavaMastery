@@ -41,6 +41,7 @@ import {
   getFunnyCharacter,
   pickRandomFunnyNickname,
 } from '../components/FunnyCharacters';
+import championTrophyImg from '../assets/images/champion_trophy_badge_1796105553214.jpg';
 import {
   announceJoin,
   announceLeave,
@@ -968,7 +969,7 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
               {champion && <CharacterAvatar characterId={champion.characterId} size={84} />}
               <div className="h-24 w-24 overflow-hidden rounded-2xl border border-amber-400 bg-slate-100 dark:border-amber-500/40 dark:bg-slate-900">
                 <img
-                  src="/src/assets/images/champion_trophy_badge_1796105553214.jpg"
+                  src={championTrophyImg}
                   alt="BattleZone Champion Golden Trophy"
                   referrerPolicy="no-referrer"
                   className="h-full w-full object-cover"

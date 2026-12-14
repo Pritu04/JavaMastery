@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import {
   ACHIEVEMENTS,
@@ -192,3 +194,101 @@ test('DevSpace 7 projects x 33 steps, ER schemas, and interview Q&A are complete
   assert.ok(techCount >= 20, 'Expected comprehensive technical placement Q&A');
   assert.ok(hrCount >= 8, 'Expected comprehensive HR round Q&A');
 });
+
+test('Following DevSpace Steps 1-33 produces a coherent, buildable full-stack codebase for all 7 projects', () => {
+  for (const project of DEVSPACE_PROJECTS) {
+    const fileMap = new Map<string, string>();
+    for (const step of project.steps) {
+      for (const file of step.files) {
+        fileMap.set(file.path, file.content);
+      }
+    }
+
+    // 1. Backend Maven pom.xml must include Java 21 + spring-boot-maven-plugin so Dockerfile JAR runs cleanly
+    const pomXml = fileMap.get('backend/pom.xml') ?? '';
+    assert.ok(pomXml.includes('<java.version>21</java.version>'), `${project.id} pom.xml must target Java 21`);
+    assert.ok(
+      pomXml.includes('spring-boot-maven-plugin'),
+      `${project.id} pom.xml must include spring-boot-maven-plugin for executable JAR packaging`
+    );
+
+    // 2. application.yml & SecurityConfig must align on port 8080, MySQL, JWT, and trimmed CORS origins
+    const appYml = fileMap.get('backend/src/main/resources/application.yml') ?? '';
+    assert.ok(appYml.includes('port: 8080'), `${project.id} application.yml must listen on 8080`);
+    assert.ok(appYml.includes('allowed-origins:'), `${project.id} application.yml missing CORS allowed-origins`);
+
+    const securityFile = [...fileMap.entries()].find(([p]) => p.endsWith('/config/SecurityConfig.java'));
+    assert.ok(securityFile, `${project.id} missing SecurityConfig.java`);
+    assert.ok(securityFile[1].includes('.map(String::trim)'), `${project.id} SecurityConfig should trim CORS origins`);
+    assert.ok(securityFile[1].includes('/api/auth/**'), `${project.id} SecurityConfig must permit /api/auth/**`);
+
+    // 3. Frontend Step 23–26 must contain all files referenced by package.json & main.tsx -> App.tsx -> Page
+    const pkgRaw = fileMap.get('frontend/package.json');
+    assert.ok(pkgRaw, `${project.id} missing frontend/package.json`);
+    const pkg = JSON.parse(pkgRaw);
+    assert.ok(pkg.dependencies.react && pkg.dependencies.axios && pkg.dependencies['react-router-dom']);
+    assert.ok(pkg.devDependencies['@types/react'] && pkg.devDependencies.typescript && pkg.devDependencies.vite);
+
+    assert.ok(fileMap.get('frontend/index.html')?.includes('/src/main.tsx'), `${project.id} missing frontend/index.html`);
+    assert.ok(fileMap.has('frontend/tsconfig.json'), `${project.id} missing frontend/tsconfig.json`);
+    assert.ok(fileMap.get('frontend/src/main.tsx')?.includes("import App from './App'"));
+    assert.ok(fileMap.get('frontend/src/index.css')?.includes('@import "tailwindcss";'));
+    assert.ok(fileMap.has('frontend/src/vite-env.d.ts'));
+    assert.ok(fileMap.has('frontend/src/services/api.ts'));
+    assert.ok(fileMap.get('frontend/vite.config.ts')?.includes('http://localhost:8080'));
+
+    // 4. Verify Controller @RequestMapping endpoint matches React Page CRUD API calls
+    const controllerEntry = [...fileMap.entries()].find(
+      ([p]) => p.includes('/controller/') && !p.endsWith('AuthController.java')
+    );
+    assert.ok(controllerEntry, `${project.id} missing domain controller`);
+    const mappingMatch = controllerEntry[1].match(/@RequestMapping\("(\/api\/[^"]+)"\)/);
+    assert.ok(mappingMatch, `${project.id} controller missing @RequestMapping("/api/...")`);
+    const subRoute = mappingMatch[1].replace(/^\/api/, '');
+
+    const pageEntry = [...fileMap.entries()].find(([p]) => p.startsWith('frontend/src/pages/'));
+    assert.ok(pageEntry, `${project.id} missing frontend CRUD page`);
+    assert.ok(
+      pageEntry[1].includes(`'${subRoute}'`),
+      `${project.id} React page CRUD path should match controller route ${subRoute}`
+    );
+
+    // 5. Step 24 shouldn't instruct launching npm run dev before Step 26 page exists
+    assert.equal(project.steps[23].runCommand, undefined, `${project.id} Step 24 should wait until Step 26 to run vite`);
+    assert.ok(project.steps[25].runCommand?.includes('npm run dev'), `${project.id} Step 26 should launch Vite dev server`);
+
+    // 6. Step 29 JUnit test & Step 32 Dockerfile present
+    assert.ok([...fileMap.keys()].some((k) => k.endsWith('ServiceTest.java')), `${project.id} missing JUnit 5 test`);
+    assert.ok(fileMap.get('backend/Dockerfile')?.includes('ENTRYPOINT ["java", "-jar", "app.jar"]'));
+  }
+});
+
+test('Hostinger PHP/Apache configuration supports root and subdirectory deploys cleanly', () => {
+  const rootDir = process.cwd();
+  const htaccess = fs.readFileSync(path.join(rootDir, 'hostinger-php', '.htaccess'), 'utf8');
+  assert.ok(!/RewriteBase\s+\//i.test(htaccess), '.htaccess must not hardcode RewriteBase / so subfolders work');
+  assert.ok(htaccess.includes('RewriteRule ^api(/.*)?$ api/index.php [L,QSA]'));
+  assert.ok(htaccess.includes('HTTP_AUTHORIZATION'));
+
+  const dataHtaccess = fs.readFileSync(path.join(rootDir, 'hostinger-php', 'api', 'data', '.htaccess'), 'utf8');
+  assert.ok(dataHtaccess.includes('Require all denied'));
+
+  const phpApi = fs.readFileSync(path.join(rootDir, 'hostinger-php', 'api', 'index.php'), 'utf8');
+  assert.ok(phpApi.includes('#(?:^|/)api(/.*)$#'), 'PHP router should strip both root and subfolder /api prefixes');
+
+  // If dist-hostinger has been built, verify all deployment artifacts exist and match
+  const distHostinger = path.join(rootDir, 'dist-hostinger');
+  if (fs.existsSync(distHostinger)) {
+    assert.ok(fs.existsSync(path.join(distHostinger, 'index.html')));
+    assert.ok(fs.existsSync(path.join(distHostinger, '.htaccess')));
+    assert.ok(fs.existsSync(path.join(distHostinger, 'api', 'index.php')));
+    assert.ok(fs.existsSync(path.join(distHostinger, 'api', 'data', '.htaccess')));
+    const curriculum = JSON.parse(
+      fs.readFileSync(path.join(distHostinger, 'api', 'curriculum-data.json'), 'utf8')
+    );
+    assert.equal(curriculum.projectsCount, DEVSPACE_PROJECTS.length);
+    assert.equal(curriculum.topics.length, ALL_TOPICS.length);
+    assert.ok(fs.existsSync(path.join(rootDir, 'dist-hostinger.zip')), 'dist-hostinger.zip should be emitted');
+  }
+});
+

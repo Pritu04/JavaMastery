@@ -99,7 +99,7 @@ export interface CourseInfo {
 
 export interface ProjectFile {
   path: string;
-  language: 'java' | 'sql' | 'tsx' | 'ts' | 'css' | 'yaml' | 'xml' | 'bash' | 'json' | 'env' | 'md' | 'mermaid';
+  language: 'java' | 'sql' | 'tsx' | 'ts' | 'html' | 'css' | 'yaml' | 'xml' | 'bash' | 'json' | 'env' | 'md' | 'mermaid';
   content: string;
 }
 
@@ -193,6 +193,7 @@ export interface UserProfile {
   email: string;
   fullName: string;
   role: UserRole;
+  isDemoPreview?: boolean;
   status?: AccountStatus;
   planTier?: 'FREE' | 'PRO';
   xpPoints: number;

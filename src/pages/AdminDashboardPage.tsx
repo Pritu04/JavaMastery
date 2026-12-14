@@ -20,7 +20,7 @@ import { useAuth } from '../context/AuthContext';
 import { formatPortalRoleLabel } from '../utils/accessControl';
 
 export function AdminDashboardPage() {
-  const { user, authLoading, isAdmin, isSuperAdmin, claimOrLoginAdmin, loginDemoStudent, loginDemoFaculty, notify } = useAuth();
+  const { user, authLoading, isAdmin, isSuperAdmin, claimOrLoginAdmin, loginDemoStudent, loginDemoFaculty, logout, notify } = useAuth();
   const navigate = useNavigate();
 
   // Bootstrap status
@@ -261,18 +261,21 @@ export function AdminDashboardPage() {
             </button>
           </form>
 
-          {!bootstrap?.envPasscodeConfigured && (
-            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-              <button
-                type="button"
-                onClick={handleDemoFaculty}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5 text-xs font-semibold text-[#1463F3] hover:bg-blue-100 dark:border-blue-500/35 dark:bg-blue-950/30 dark:text-sky-300 dark:hover:bg-blue-950/50 transition-colors cursor-pointer"
-              >
-                <Shield className="h-4 w-4" />
-                <span>Try Instant Demo Faculty (@faculty_demo)</span>
-              </button>
-            </div>
-          )}
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+            <button
+              type="button"
+              onClick={handleDemoFaculty}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5 text-xs font-semibold text-[#1463F3] hover:bg-blue-100 dark:border-blue-500/35 dark:bg-blue-950/30 dark:text-sky-300 dark:hover:bg-blue-950/50 transition-colors cursor-pointer"
+            >
+              <Shield className="h-4 w-4" />
+              <span>Try Instant Demo Faculty (@faculty_demo)</span>
+            </button>
+            {bootstrap?.envPasscodeConfigured && (
+              <p className="text-center text-[11px] text-slate-500 dark:text-slate-400">
+                Opens in read-only preview mode while <code className="font-mono">ADMIN_PASSCODE</code> is active.
+              </p>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -331,6 +334,23 @@ export function AdminDashboardPage() {
 
   return (
     <div data-role-theme="admin" className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8 space-y-6">
+      {user?.isDemoPreview && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/35 dark:text-amber-100">
+          <div className="flex items-start sm:items-center gap-2">
+            <Shield className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5 sm:mt-0" />
+            <span>
+              <strong>Demo Preview Mode (@{user.username})</strong> — Exploring Faculty / Admin Console in safe read-only mode. Unlock with your server <code className="font-mono">ADMIN_PASSCODE</code> to save live changes.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={logout}
+            className="shrink-0 rounded-lg border border-amber-400/70 bg-white px-3 py-1.5 font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-[#090D16] dark:text-amber-200 dark:hover:bg-amber-950/60 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            Unlock with Passcode
+          </button>
+        </div>
+      )}
       {/* 1. Cobalt-Blue Faculty / Admin Hero Card */}
       <section
         className="relative overflow-hidden rounded-2xl p-6 sm:p-8 text-white shadow-[0_14px_34px_rgba(13,71,197,0.22)]"

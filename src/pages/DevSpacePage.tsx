@@ -25,6 +25,7 @@ import { DEVSPACE_PROJECTS } from '../data/projects/devspaceProjects';
 import { CodeBlock } from '../components/CodeBlock';
 import { DeepDivePanel } from '../components/DeepDivePanel';
 import { ErDiagramView } from '../components/ErDiagramView';
+import { MobileSheetModal } from '../components/MobileSheetModal';
 import { UpgradeModal } from '../components/UpgradeModal';
 import { buildProjectStepDeepDive } from '../utils/deepDiveBuilder';
 import { useAuth } from '../context/AuthContext';
@@ -72,6 +73,8 @@ export function DevSpacePage() {
   const [activeFileIdx, setActiveFileIdx] = useState<number>(0);
   const [leftTab, setLeftTab] = useState<'steps' | 'architecture'>('steps');
   const [savingStep, setSavingStep] = useState(false);
+  const [mobileStepOpen, setMobileStepOpen] = useState(false);
+  const [mobileStepTab, setMobileStepTab] = useState<'code' | 'guide' | 'deepdive'>('code');
 
   const proAccess = hasProAccess(user);
   const projectLocked = !proAccess && selectedProject.number > 1 && viewMode !== 'interview';
@@ -116,6 +119,8 @@ export function DevSpacePage() {
     setActiveStepNum(stepNumber);
     setActiveFileIdx(0);
     setViewMode('steps');
+    setMobileStepTab('code');
+    setMobileStepOpen(true);
   };
 
   const handleMarkStepComplete = async () => {
@@ -901,6 +906,177 @@ export function DevSpacePage() {
           </div>
         </div>
       )}
+
+      <MobileSheetModal
+        open={mobileStepOpen && viewMode === 'steps' && !projectLocked}
+        onClose={() => setMobileStepOpen(false)}
+        badge={`Step ${step.stepNumber} of ${selectedProject.steps.length} · ${step.phaseName}`}
+        title={step.title}
+        subtitle={`${step.ideName} · ${step.whereToCode}`}
+        footer={
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={step.stepNumber <= 1}
+                onClick={() => {
+                  setActiveStepNum((n) => Math.max(1, n - 1));
+                  setActiveFileIdx(0);
+                }}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:bg-transparent dark:text-slate-200 cursor-pointer"
+              >
+                ← Prev
+              </button>
+              <button
+                type="button"
+                disabled={step.stepNumber >= selectedProject.steps.length}
+                onClick={() => jumpToStep(Math.min(selectedProject.steps.length, step.stepNumber + 1))}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40 dark:bg-slate-800 cursor-pointer"
+              >
+                {!proAccess && !isFreePreviewProjectStep(selectedProject.number, step.stepNumber + 1) && (
+                  <Lock className="h-3 w-3 text-amber-400" />
+                )}
+                <span>Next →</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              disabled={savingStep}
+              onClick={handleMarkStepComplete}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold cursor-pointer ${
+                completedStepsForProject.has(step.stepNumber)
+                  ? 'border border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : 'bg-lime-500 text-slate-950 dark:bg-lime-400 dark:text-[#07090E]'
+              }`}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>{completedStepsForProject.has(step.stepNumber) ? 'Completed' : 'Mark Done'}</span>
+            </button>
+          </div>
+        }
+      >
+        <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-[#07090E]">
+          {(
+            [
+              { id: 'code', label: 'Code & Run' },
+              { id: 'guide', label: 'Steps & Output' },
+              { id: 'deepdive', label: 'Deep Dive' },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setMobileStepTab(t.id)}
+              className={`flex-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                mobileStepTab === t.id
+                  ? 'bg-lime-500 text-slate-950 dark:bg-lime-400 dark:text-[#07090E]'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {mobileStepTab === 'code' && (
+          <div className="space-y-3">
+            {step.stepNumber === 11 && <ErDiagramView key={`${selectedProject.id}-mob`} project={selectedProject} />}
+            <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#07090E] p-3 text-xs space-y-1">
+              <div className="font-mono text-[11px] text-slate-700 dark:text-slate-200 break-all">{step.whereToCode}</div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">{step.technologiesUsed.join(' · ')}</div>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {step.files.map((f, idx) => (
+                <button
+                  key={f.path}
+                  type="button"
+                  onClick={() => setActiveFileIdx(idx)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-mono text-xs cursor-pointer ${
+                    idx === activeFileIdx
+                      ? 'border border-lime-500 bg-lime-50 text-lime-800 dark:border-lime-400/50 dark:bg-[#07090E] dark:text-lime-300'
+                      : 'border border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-[#07090E] dark:text-slate-400'
+                  }`}
+                >
+                  <Code2 className="h-3 w-3" />
+                  <span>{f.path.split('/').pop()}</span>
+                </button>
+              ))}
+            </div>
+            {activeFile && (
+              <CodeBlock code={activeFile.content} language={activeFile.language} title={activeFile.path} />
+            )}
+            {step.runCommand && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#07090E] p-3 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-lime-700 dark:text-lime-400">
+                    <Terminal className="h-3.5 w-3.5" />
+                    <span>Run Command</span>
+                  </span>
+                  <CopyCmdButton text={step.runCommand} />
+                </div>
+                <pre className="font-mono text-xs text-slate-800 dark:text-slate-200 overflow-x-auto whitespace-pre-wrap">
+                  {step.runCommand}
+                </pre>
+              </div>
+            )}
+          </div>
+        )}
+
+        {mobileStepTab === 'guide' && (
+          <div className="space-y-3 text-xs">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#07090E] p-3.5 space-y-2">
+              <h3 className="font-semibold text-lime-700 dark:text-lime-400">How to Follow This Step</h3>
+              <ol className="space-y-1.5 text-slate-700 dark:text-slate-200 list-decimal list-inside leading-relaxed">
+                {step.howToDoIt.map((instruction, idx) => (
+                  <li key={idx}>{instruction}</li>
+                ))}
+              </ol>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#07090E] p-3.5 space-y-2">
+              <div>
+                <h4 className="font-semibold text-slate-900 dark:text-white">What Are We Building?</h4>
+                <p className="mt-0.5 text-slate-600 dark:text-slate-300 leading-relaxed">{step.whatBuilding}</p>
+              </div>
+              <div>
+                <h4 className="font-semibold text-slate-900 dark:text-white">Why Are We Building It?</h4>
+                <p className="mt-0.5 text-slate-500 dark:text-slate-400 leading-relaxed">{step.whyBuilding}</p>
+              </div>
+              <div>
+                <h4 className="font-semibold text-slate-900 dark:text-white">Code Explanation</h4>
+                <p className="mt-0.5 text-slate-500 dark:text-slate-400 leading-relaxed">{step.codeExplanation}</p>
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#07090E] p-3.5 space-y-2">
+              <h4 className="font-semibold text-emerald-700 dark:text-emerald-400">Expected Output</h4>
+              <pre className="font-mono text-slate-800 dark:text-slate-200 whitespace-pre-wrap">{step.expectedOutput}</pre>
+              {step.apiExample && (
+                <>
+                  <h4 className="font-semibold text-lime-700 dark:text-lime-400 pt-1">API Flow</h4>
+                  <pre className="font-mono text-slate-800 dark:text-slate-200 whitespace-pre-wrap">{step.apiExample}</pre>
+                </>
+              )}
+              {step.dbResult && (
+                <>
+                  <h4 className="font-semibold text-amber-700 dark:text-amber-400 pt-1">MySQL Snapshot</h4>
+                  <pre className="font-mono text-amber-900 dark:text-amber-100 whitespace-pre-wrap">{step.dbResult}</pre>
+                </>
+              )}
+              <div>
+                <h4 className="font-semibold text-slate-700 dark:text-slate-300">How to Test &amp; Verify</h4>
+                <p className="mt-0.5 text-slate-500 dark:text-slate-400 leading-relaxed">{step.testingGuide}</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {mobileStepTab === 'deepdive' && (
+          <DeepDivePanel
+            report={buildProjectStepDeepDive(selectedProject, step)}
+            title={`Deep Dive: Step ${step.stepNumber} Logic Flow & Data State`}
+            compact
+          />
+        )}
+      </MobileSheetModal>
 
       <UpgradeModal
         open={upgradeModal.open}

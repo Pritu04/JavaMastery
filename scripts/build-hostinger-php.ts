@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import {
   ACHIEVEMENTS,
   ALL_TOPICS,
@@ -9,10 +10,107 @@ import {
 } from '../src/data/curriculum/index.ts';
 import { DEVSPACE_PROJECTS } from '../src/data/projects/devspaceProjects.ts';
 
+function crc32(buf: Buffer): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    crc ^= buf[i];
+    for (let j = 0; j < 8; j++) {
+      const mask = -(crc & 1);
+      crc = (crc >>> 1) ^ (0xedb88320 & mask);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function collectFiles(dir: string, baseDir = dir): { relPath: string; absPath: string }[] {
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  const results: { relPath: string; absPath: string }[] = [];
+  for (const entry of entries) {
+    const absPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectFiles(absPath, baseDir));
+    } else if (entry.isFile()) {
+      const relPath = path.relative(baseDir, absPath).split(path.sep).join('/');
+      results.push({ relPath, absPath });
+    }
+  }
+  return results.sort((a, b) => a.relPath.localeCompare(b.relPath));
+}
+
+function writeZipArchive(sourceDir: string, outZipPath: string): void {
+  const files = collectFiles(sourceDir);
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
+  let offset = 0;
+
+  for (const file of files) {
+    const raw = fs.readFileSync(file.absPath);
+    const compressed = zlib.deflateRawSync(raw);
+    const useStore = compressed.length >= raw.length;
+    const method = useStore ? 0 : 8;
+    const payload = useStore ? raw : compressed;
+    const crc = crc32(raw);
+    const nameBuf = Buffer.from(file.relPath, 'utf8');
+
+    const localHeader = Buffer.alloc(30 + nameBuf.length);
+    localHeader.writeUInt32LE(0x04034b50, 0);
+    localHeader.writeUInt16LE(20, 4);
+    localHeader.writeUInt16LE(0x0800, 6);
+    localHeader.writeUInt16LE(method, 8);
+    localHeader.writeUInt16LE(0, 10);
+    localHeader.writeUInt16LE(0x5421, 12);
+    localHeader.writeUInt32LE(crc, 14);
+    localHeader.writeUInt32LE(payload.length, 18);
+    localHeader.writeUInt32LE(raw.length, 22);
+    localHeader.writeUInt16LE(nameBuf.length, 26);
+    localHeader.writeUInt16LE(0, 28);
+    nameBuf.copy(localHeader, 30);
+
+    localParts.push(localHeader, payload);
+
+    const centralHeader = Buffer.alloc(46 + nameBuf.length);
+    centralHeader.writeUInt32LE(0x02014b50, 0);
+    centralHeader.writeUInt16LE(20, 4);
+    centralHeader.writeUInt16LE(20, 6);
+    centralHeader.writeUInt16LE(0x0800, 8);
+    centralHeader.writeUInt16LE(method, 10);
+    centralHeader.writeUInt16LE(0, 12);
+    centralHeader.writeUInt16LE(0x5421, 14);
+    centralHeader.writeUInt32LE(crc, 16);
+    centralHeader.writeUInt32LE(payload.length, 20);
+    centralHeader.writeUInt32LE(raw.length, 24);
+    centralHeader.writeUInt16LE(nameBuf.length, 28);
+    centralHeader.writeUInt16LE(0, 30);
+    centralHeader.writeUInt16LE(0, 32);
+    centralHeader.writeUInt16LE(0, 34);
+    centralHeader.writeUInt16LE(0, 36);
+    centralHeader.writeUInt32LE(0, 38);
+    centralHeader.writeUInt32LE(offset, 42);
+    nameBuf.copy(centralHeader, 46);
+
+    centralParts.push(centralHeader);
+    offset += localHeader.length + payload.length;
+  }
+
+  const centralDirSize = centralParts.reduce((sum, b) => sum + b.length, 0);
+  const endRecord = Buffer.alloc(22);
+  endRecord.writeUInt32LE(0x06054b50, 0);
+  endRecord.writeUInt16LE(0, 4);
+  endRecord.writeUInt16LE(0, 6);
+  endRecord.writeUInt16LE(files.length, 8);
+  endRecord.writeUInt16LE(files.length, 10);
+  endRecord.writeUInt32LE(centralDirSize, 12);
+  endRecord.writeUInt32LE(offset, 16);
+  endRecord.writeUInt16LE(0, 20);
+
+  fs.writeFileSync(outZipPath, Buffer.concat([...localParts, ...centralParts, endRecord]));
+}
+
 const rootDir = process.cwd();
 const distDir = path.join(rootDir, 'dist');
 const phpTemplateDir = path.join(rootDir, 'hostinger-php');
 const outDir = path.join(rootDir, 'dist-hostinger');
+const outZip = path.join(rootDir, 'dist-hostinger.zip');
 
 if (!fs.existsSync(path.join(distDir, 'index.html'))) {
   console.error('Missing dist/index.html. Run "vite build" before assembling dist-hostinger.');
@@ -47,6 +145,8 @@ fs.copyFileSync(path.join(phpTemplateDir, 'api', 'data', '.htaccess'), path.join
 fs.writeFileSync(path.join(outApiDir, 'curriculum-data.json'), curriculumJson, 'utf8');
 fs.writeFileSync(path.join(phpTemplateDir, 'api', 'curriculum-data.json'), curriculumJson, 'utf8');
 
+writeZipArchive(outDir, outZip);
+
 console.log(
-  `Hostinger PHP/HTML bundle ready in dist-hostinger/ (${ALL_TOPICS.length} topics, ${Object.keys(quizzesByTopic).length} quiz banks, ${DEVSPACE_PROJECTS.length} projects).`
+  `Hostinger PHP/HTML bundle ready in dist-hostinger/ and dist-hostinger.zip (${ALL_TOPICS.length} topics, ${Object.keys(quizzesByTopic).length} quiz banks, ${DEVSPACE_PROJECTS.length} projects).`
 );

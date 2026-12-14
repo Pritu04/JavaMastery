@@ -943,6 +943,22 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
     <dependency><groupId>org.projectlombok</groupId><artifactId>lombok</artifactId><optional>true</optional></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
   </dependencies>
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+        <configuration>
+          <excludes>
+            <exclude>
+              <groupId>org.projectlombok</groupId>
+              <artifactId>lombok</artifactId>
+            </exclude>
+          </excludes>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
 </project>`,
           },
           {
@@ -1392,7 +1408,7 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
           {
             path: `backend/src/main/java/com/javamastery/${p}/config/SecurityConfig.java`,
             language: 'java',
-            content: `package com.javamastery.${p}.config;\n\nimport com.javamastery.${p}.security.JwtAuthenticationFilter;\nimport lombok.RequiredArgsConstructor;\nimport org.springframework.beans.factory.annotation.Value;\nimport org.springframework.context.annotation.Bean;\nimport org.springframework.context.annotation.Configuration;\nimport org.springframework.security.config.Customizer;\nimport org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;\nimport org.springframework.security.config.annotation.web.builders.HttpSecurity;\nimport org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;\nimport org.springframework.security.config.http.SessionCreationPolicy;\nimport org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;\nimport org.springframework.security.crypto.password.PasswordEncoder;\nimport org.springframework.security.web.SecurityFilterChain;\nimport org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;\nimport org.springframework.web.cors.CorsConfiguration;\nimport org.springframework.web.cors.CorsConfigurationSource;\nimport org.springframework.web.cors.UrlBasedCorsConfigurationSource;\nimport java.util.Arrays;\nimport java.util.List;\n\n@Configuration\n@EnableMethodSecurity\n@RequiredArgsConstructor\npublic class SecurityConfig {\n    private final JwtAuthenticationFilter jwtFilter;\n\n    @Value("\${app.cors.allowed-origins:http://localhost:5173}")\n    private String allowedOrigins;\n\n    @Bean\n    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {\n        return http\n            .cors(Customizer.withDefaults())\n            .csrf(AbstractHttpConfigurer::disable)\n            .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))\n            .authorizeHttpRequests(auth -> auth\n                .requestMatchers("/api/auth/**").permitAll()\n                .anyRequest().authenticated())\n            .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)\n            .build();\n    }\n\n    @Bean\n    public CorsConfigurationSource corsConfigurationSource() {\n        CorsConfiguration cfg = new CorsConfiguration();\n        cfg.setAllowedOrigins(Arrays.asList(allowedOrigins.split(",")));\n        cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));\n        cfg.setAllowedHeaders(List.of("Authorization", "Content-Type"));\n        cfg.setAllowCredentials(true);\n        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();\n        source.registerCorsConfiguration("/**", cfg);\n        return source;\n    }\n\n    @Bean\n    public PasswordEncoder passwordEncoder() {\n        return new BCryptPasswordEncoder(12);\n    }\n}`,
+            content: `package com.javamastery.${p}.config;\n\nimport com.javamastery.${p}.security.JwtAuthenticationFilter;\nimport lombok.RequiredArgsConstructor;\nimport org.springframework.beans.factory.annotation.Value;\nimport org.springframework.context.annotation.Bean;\nimport org.springframework.context.annotation.Configuration;\nimport org.springframework.security.config.Customizer;\nimport org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;\nimport org.springframework.security.config.annotation.web.builders.HttpSecurity;\nimport org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;\nimport org.springframework.security.config.http.SessionCreationPolicy;\nimport org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;\nimport org.springframework.security.crypto.password.PasswordEncoder;\nimport org.springframework.security.web.SecurityFilterChain;\nimport org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;\nimport org.springframework.web.cors.CorsConfiguration;\nimport org.springframework.web.cors.CorsConfigurationSource;\nimport org.springframework.web.cors.UrlBasedCorsConfigurationSource;\nimport java.util.Arrays;\nimport java.util.List;\n\n@Configuration\n@EnableMethodSecurity\n@RequiredArgsConstructor\npublic class SecurityConfig {\n    private final JwtAuthenticationFilter jwtFilter;\n\n    @Value("\${app.cors.allowed-origins:http://localhost:5173}")\n    private String allowedOrigins;\n\n    @Bean\n    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {\n        return http\n            .cors(Customizer.withDefaults())\n            .csrf(AbstractHttpConfigurer::disable)\n            .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))\n            .authorizeHttpRequests(auth -> auth\n                .requestMatchers("/api/auth/**").permitAll()\n                .anyRequest().authenticated())\n            .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)\n            .build();\n    }\n\n    @Bean\n    public CorsConfigurationSource corsConfigurationSource() {\n        CorsConfiguration cfg = new CorsConfiguration();\n        cfg.setAllowedOrigins(Arrays.stream(allowedOrigins.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList());\n        cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));\n        cfg.setAllowedHeaders(List.of("Authorization", "Content-Type"));\n        cfg.setAllowCredentials(true);\n        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();\n        source.registerCorsConfiguration("/**", cfg);\n        return source;\n    }\n\n    @Bean\n    public PasswordEncoder passwordEncoder() {\n        return new BCryptPasswordEncoder(12);\n    }\n}`,
           },
         ],
         codeExplanation:
@@ -1436,17 +1452,47 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
     case 23:
       return {
         ideName: 'Visual Studio Code (VS Code)',
-        whereToCode: 'frontend/src/main.tsx, frontend/src/index.css & frontend/src/vite-env.d.ts',
-        technologiesUsed: ['React 19', 'TypeScript', 'Tailwind CSS v4', 'Vite Client Types'],
-        whatBuilding: 'React SPA bootstrap entry point, Tailwind CSS v4 import, and Vite TypeScript env declarations.',
+        whereToCode: 'frontend/index.html, frontend/tsconfig.json, frontend/src/main.tsx, index.css & vite-env.d.ts',
+        technologiesUsed: ['React 19', 'TypeScript', 'Tailwind CSS v4', 'Vite 6 HTML + TS Config'],
+        whatBuilding: 'Vite HTML entry point, TypeScript compiler config, React SPA root mount, and Tailwind CSS v4 import.',
         whyBuilding:
-          'Adding vite-env.d.ts ensures TypeScript recognizes import.meta.env.VITE_API_BASE_URL without build errors during tsc -b.',
+          'Vite serves frontend/index.html as its entry point and tsc -b reads frontend/tsconfig.json during npm run build, while vite-env.d.ts types import.meta.env.',
         howToDoIt: [
           'Open the frontend/ folder in VS Code.',
-          'Create frontend/src/vite-env.d.ts with /// <reference types="vite/client" />.',
-          'Create frontend/src/index.css with @import "tailwindcss"; and frontend/src/main.tsx.',
+          'Create frontend/index.html and frontend/tsconfig.json so Vite and tsc -b know the root entry and React JSX rules.',
+          'Create frontend/src/vite-env.d.ts, frontend/src/index.css (@import "tailwindcss";), and frontend/src/main.tsx.',
         ],
         files: [
+          {
+            path: 'frontend/index.html',
+            language: 'html',
+            content: `<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n    <title>${meta.title}</title>\n  </head>\n  <body class="bg-slate-950 text-slate-100 antialiased">\n    <div id="root"></div>\n    <script type="module" src="/src/main.tsx"></script>\n  </body>\n</html>`,
+          },
+          {
+            path: 'frontend/tsconfig.json',
+            language: 'json',
+            content: JSON.stringify(
+              {
+                compilerOptions: {
+                  target: 'ES2022',
+                  useDefineForClassFields: true,
+                  lib: ['ES2022', 'DOM', 'DOM.Iterable'],
+                  module: 'ESNext',
+                  skipLibCheck: true,
+                  moduleResolution: 'bundler',
+                  allowImportingTsExtensions: true,
+                  resolveJsonModule: true,
+                  isolatedModules: true,
+                  noEmit: true,
+                  jsx: 'react-jsx',
+                  strict: true,
+                },
+                include: ['src'],
+              },
+              null,
+              2
+            ),
+          },
           {
             path: 'frontend/src/main.tsx',
             language: 'tsx',
@@ -1464,9 +1510,9 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
           },
         ],
         codeExplanation:
-          'Mounts the React 19 root inside BrowserRouter, loads Tailwind CSS v4, and types Vite environment variables.',
-        expectedOutput: 'TypeScript recognizes import.meta.env cleanly and Tailwind utilities load.',
-        testingGuide: 'Run npx tsc --noEmit inside frontend/ to confirm zero type errors.',
+          'Provides Vite’s HTML root, strict TypeScript JSX config for tsc -b, React 19 BrowserRouter bootstrap, and Tailwind CSS v4.',
+        expectedOutput: 'index.html, tsconfig.json, and src/main.tsx initialized cleanly.',
+        testingGuide: 'Finish Steps 24–26 before starting npm run dev so App.tsx imports resolve cleanly.',
       };
 
     case 24:
@@ -1480,6 +1526,7 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
         howToDoIt: [
           'Create frontend/src/App.tsx in VS Code.',
           'Store the active JWT inside sessionStorage and pass onLogin / onLogout handlers down to pages.',
+          `Continue to Steps 25 & 26 to add services/api.ts and pages/${e}Page.tsx before running npm run dev.`,
         ],
         files: [
           {
@@ -1490,9 +1537,8 @@ function buildStepDetails(meta: ProjectMeta, stepNumber: number, stepTitle: stri
         ],
         codeExplanation:
           'Wires React Router v7 routes and synchronizes the active JWT across component mounts via sessionStorage.',
-        runCommand: 'cd frontend && npm run dev',
-        expectedOutput: 'VITE v6 ready | Local: http://localhost:5173/',
-        testingGuide: 'Navigate to an unknown route like /random and verify <Navigate to="/" replace /> redirects cleanly.',
+        expectedOutput: `App.tsx saved (references ./pages/${e}Page created in Step 26).`,
+        testingGuide: `Complete Steps 25 & 26, then run npm run dev and verify unknown routes redirect to /.`,
       };
 
     case 25:
@@ -1712,7 +1758,8 @@ export function ${e}Page({
           },
         ],
         codeExplanation: `Implements complete Create (POST), Read/Search (GET), Update (PUT), and Admin-guarded Delete (DELETE) against ${meta.endpoint}.`,
-        expectedOutput: 'All 4 CRUD actions execute live via Axios and refresh MySQL state.',
+        runCommand: 'cd frontend && npm run dev',
+        expectedOutput: 'VITE ready on http://localhost:5173 | All 4 CRUD actions execute live via Axios.',
         apiExample: `PUT http://localhost:8080${meta.endpoint}/1\nAuthorization: Bearer <JWT>`,
         testingGuide: 'Create a row, click Edit to modify its title via PUT, reload browser, and verify persistence.',
       };
@@ -2061,6 +2108,8 @@ export const DEVSPACE_PROJECTS: DevSpaceProject[] = PROJECT_METAS.map((meta) => 
       '      config/SecurityConfig.java (CORS + FilterChain)',
       '      security/JwtService.java & JwtAuthenticationFilter.java',
       '  frontend/                     <-- Open in VS Code',
+      '    index.html',
+      '    tsconfig.json',
       '    package.json',
       '    vite.config.ts              <-- /api proxy -> :8080',
       '    .env                        <-- VITE_API_BASE_URL=http://localhost:8080/api',

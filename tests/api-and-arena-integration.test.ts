@@ -655,3 +655,190 @@ test('Full-stack API & WebSocket integration across Auth, RBAC, Quizzes, DevSpac
 
   assert.ok(studentId > 0);
 });
+
+test('User-side end-to-end student workflow: signup -> learn -> quiz -> DevSpace -> leaderboard -> achievements', async (t) => {
+  const runtime = await bootstrapServer({
+    port: 0,
+    host: '127.0.0.1',
+    enableVite: false,
+    persistState: false,
+  });
+  const baseUrl = `http://127.0.0.1:${runtime.port}`;
+  t.after(async () => {
+    await runtime.close();
+  });
+
+  // 1. User registers a fresh learner account
+  const reg = await apiRequest(baseUrl, '/api/auth/register', {
+    method: 'POST',
+    body: {
+      username: 'learner_ux',
+      email: 'learner.ux@javamastery.dev',
+      fullName: 'Riya Learner',
+      password: 'UserFlow@2026',
+    },
+  });
+  assert.equal(reg.status, 201);
+  const token = reg.json.token as string;
+  assert.equal(reg.json.user.xpPoints, 0);
+
+  // 2. Learner browses curriculum topics and opens Topic 1
+  const topicsRes = await apiRequest(baseUrl, '/api/topics');
+  assert.equal(topicsRes.status, 200);
+  assert.ok(Array.isArray(topicsRes.json) && topicsRes.json.length >= 120);
+  const firstTopic = topicsRes.json.find((item: any) => item.id === 'core-java-1');
+  assert.ok(firstTopic);
+
+  // 3. Learner completes Topic 1 and checks XP + dashboard missions
+  const completeRes = await apiRequest(baseUrl, '/api/student/topics/core-java-1/complete', {
+    method: 'POST',
+    token,
+  });
+  assert.equal(completeRes.status, 200);
+  assert.ok(completeRes.json.xpAwarded > 0);
+
+  const dashBeforeQuiz = await apiRequest(baseUrl, '/api/student/dashboard', { token });
+  assert.equal(dashBeforeQuiz.status, 200);
+  assert.ok(Array.isArray(dashBeforeQuiz.json.missions));
+  assert.ok(dashBeforeQuiz.json.user.completedTopicIds.includes('core-java-1'));
+
+  // 4. Learner upgrades to Pro and unlocks + completes multiple DevSpace project steps
+  const upgrade = await apiRequest(baseUrl, '/api/student/upgrade-plan', {
+    method: 'POST',
+    token,
+    body: { billingCycle: 'monthly' },
+  });
+  assert.equal(upgrade.status, 200);
+  assert.equal(upgrade.json.user.planTier, 'PRO');
+
+  for (const stepNum of [1, 2, 7]) {
+    const stepRes = await apiRequest(baseUrl, `/api/student/projects/proj-1/steps/${stepNum}/complete`, {
+      method: 'POST',
+      token,
+    });
+    assert.equal(stepRes.status, 200);
+    assert.ok(stepRes.json.user.completedProjectSteps.includes(`proj-1:${stepNum}`));
+  }
+
+  // 5. Learner takes Topic 1 checkpoint quiz and submits answers
+  const quizGet = await apiRequest(baseUrl, '/api/quizzes/core-java-1', { token });
+  assert.equal(quizGet.status, 200);
+  const questionCount = quizGet.json.questions.length;
+  assert.ok(questionCount >= 5);
+  const answers: Record<string, string> = {};
+  for (const q of quizGet.json.questions) {
+    answers[q.id] = q.options[0].id;
+  }
+  const quizSub = await apiRequest(baseUrl, '/api/quizzes/core-java-1/submit', {
+    method: 'POST',
+    token,
+    body: { answers },
+  });
+  assert.equal(quizSub.status, 200);
+  assert.equal(quizSub.json.totalQuestions, questionCount);
+
+  // 6. Verify leaderboard and dashboard achievements reflect the learner's progression
+  const lb = await apiRequest(baseUrl, '/api/leaderboard', { token });
+  assert.equal(lb.status, 200);
+  assert.ok(Array.isArray(lb.json.global));
+  assert.ok(Array.isArray(lb.json.hallOfFame));
+  assert.ok(lb.json.global.some((entry: any) => entry.username === 'learner_ux'));
+
+  const dashAfter = await apiRequest(baseUrl, '/api/student/dashboard', { token });
+  assert.equal(dashAfter.status, 200);
+  assert.ok(Array.isArray(dashAfter.json.achievements) && dashAfter.json.achievements.length >= 8);
+  assert.ok(dashAfter.json.user.xpPoints > 0);
+});
+
+test('Demo Faculty and Demo Super Admin stay accessible in read-only preview mode when server passcodes are configured', async (t) => {
+  const prevAdminPass = process.env.ADMIN_PASSCODE;
+  const prevSuperPass = process.env.SUPER_ADMIN_PASSCODE;
+  process.env.ADMIN_PASSCODE = 'test-admin-secret-123';
+  process.env.SUPER_ADMIN_PASSCODE = 'test-super-secret-456';
+
+  const started = await bootstrapServer({ port: 0, host: '127.0.0.1', enableVite: false, persistState: false });
+  t.after(async () => {
+    await started.close();
+    if (prevAdminPass === undefined) delete process.env.ADMIN_PASSCODE;
+    else process.env.ADMIN_PASSCODE = prevAdminPass;
+    if (prevSuperPass === undefined) delete process.env.SUPER_ADMIN_PASSCODE;
+    else process.env.SUPER_ADMIN_PASSCODE = prevSuperPass;
+  });
+
+  const addr = started.httpServer.address();
+  assert.ok(addr && typeof addr === 'object');
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  // Register a regular external user so we can verify email masking in demo preview mode
+  const studentReg = await apiRequest(baseUrl, '/api/auth/register', {
+    method: 'POST',
+    body: {
+      username: 'private_student',
+      email: 'private.user@example.com',
+      fullName: 'Private Student',
+      password: 'Password123!',
+    },
+  });
+  assert.equal(studentReg.status, 201);
+
+  // Demo Faculty signs in cleanly with isDemoPreview = true
+  const demoFaculty = await apiRequest(baseUrl, '/api/auth/demo-faculty', { method: 'POST' });
+  assert.equal(demoFaculty.status, 200);
+  assert.equal(demoFaculty.json.user.role, 'ROLE_ADMIN');
+  assert.equal(demoFaculty.json.user.isDemoPreview, true);
+
+  const facultyMe = await apiRequest(baseUrl, '/api/auth/me', { token: demoFaculty.json.token });
+  assert.equal(facultyMe.status, 200);
+  assert.equal(facultyMe.json.user.isDemoPreview, true);
+
+  const facultyOverview = await apiRequest(baseUrl, '/api/admin/overview', { token: demoFaculty.json.token });
+  assert.equal(facultyOverview.status, 200);
+  const maskedStudent = facultyOverview.json.users.find((u: any) => u.username === 'private_student');
+  assert.ok(maskedStudent);
+  assert.equal(maskedStudent.email, 'p***@example.com');
+
+  // Mutating admin endpoints are blocked in demo preview mode when ADMIN_PASSCODE is active
+  const blockedAddQ = await apiRequest(baseUrl, '/api/admin/questions', {
+    method: 'POST',
+    token: demoFaculty.json.token,
+    body: {
+      topicId: 'core-java-1',
+      prompt: 'Test?',
+      optionA: '1',
+      optionB: '2',
+      optionC: '3',
+      optionD: '4',
+      correctLabel: 'A',
+    },
+  });
+  assert.equal(blockedAddQ.status, 403);
+
+  // Demo Super Admin signs in cleanly with isDemoPreview = true
+  const demoSuper = await apiRequest(baseUrl, '/api/auth/demo-super-admin', { method: 'POST' });
+  assert.equal(demoSuper.status, 200);
+  assert.equal(demoSuper.json.user.role, 'ROLE_SUPER_ADMIN');
+  assert.equal(demoSuper.json.user.isDemoPreview, true);
+
+  const superOverview = await apiRequest(baseUrl, '/api/super-admin/overview', { token: demoSuper.json.token });
+  assert.equal(superOverview.status, 200);
+  const maskedInSuper = superOverview.json.users.find((u: any) => u.username === 'private_student');
+  assert.ok(maskedInSuper);
+  assert.equal(maskedInSuper.email, 'p***@example.com');
+
+  // Mutating super-admin endpoints are blocked in demo preview mode when SUPER_ADMIN_PASSCODE is active
+  const blockedCreate = await apiRequest(baseUrl, '/api/super-admin/users', {
+    method: 'POST',
+    token: demoSuper.json.token,
+    body: {
+      fullName: 'Hacker',
+      username: 'hacker_acc',
+      email: 'hacker@example.com',
+      password: 'Password123!',
+      role: 'ROLE_SUPER_ADMIN',
+      planTier: 'PRO',
+    },
+  });
+  assert.equal(blockedCreate.status, 403);
+});
+
+

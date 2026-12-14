@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Heart, MessageSquare, Search, Send, Trash2 } from 'lucide-react';
+import { Heart, MessageSquare, PlusCircle, Search, Send, Trash2 } from 'lucide-react';
 import { CommunityPost } from '../types/domain';
 import { api, ensureArray, extractApiError } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { MobileSheetModal } from '../components/MobileSheetModal';
 
 const CATEGORIES = ['All', 'Q&A', 'Discussion', 'Study Group', 'Arena', 'Project Showcase'] as const;
 
@@ -18,6 +19,7 @@ export function CommunityPage() {
   const [confirmDeletePostId, setConfirmDeletePostId] = useState<number | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [mobileComposerOpen, setMobileComposerOpen] = useState(false);
   const { user, isAuthenticated, isAdmin, isSuperAdmin, notify } = useAuth();
 
   const loadPosts = async () => {
@@ -47,6 +49,7 @@ export function CommunityPage() {
       setPosts((prev) => [data, ...prev]);
       setTitle('');
       setBody('');
+      setMobileComposerOpen(false);
       notify('Post published to community', 'success');
     } catch (err) {
       notify(extractApiError(err, 'Could not publish post'), 'error');
@@ -135,16 +138,26 @@ export function CommunityPage() {
           </h1>
         </div>
 
-        <div className="relative w-full md:w-72">
-          <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="search"
-            aria-label="Search community discussions"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search posts or authors..."
-            className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-800 dark:bg-[#0B1120] dark:text-white dark:placeholder-slate-500 dark:focus:border-cyan-400"
-          />
+        <div className="flex items-center gap-2 w-full md:w-auto">
+          <div className="relative flex-1 md:w-72">
+            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              aria-label="Search community discussions"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search posts or authors..."
+              className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-800 dark:bg-[#0B1120] dark:text-white dark:placeholder-slate-500 dark:focus:border-cyan-400"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileComposerOpen(true)}
+            className="lg:hidden inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-500 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <PlusCircle className="h-3.5 w-3.5" />
+            <span>New Post</span>
+          </button>
         </div>
       </div>
 
@@ -302,8 +315,8 @@ export function CommunityPage() {
           )}
         </div>
 
-        {/* New Post Composer */}
-        <aside className="lg:col-span-4">
+        {/* New Post Composer (Desktop Sticky Rail) */}
+        <aside className="hidden lg:block lg:col-span-4">
           <div className="rounded-2xl border border-slate-200 bg-white shadow-xs dark:shadow-none dark:border-slate-800 dark:bg-[#0B1120] p-5 sm:p-6 lg:sticky lg:top-20 space-y-4">
             <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">Start a Discussion</h2>
             {!isAuthenticated ? (
@@ -368,6 +381,78 @@ export function CommunityPage() {
           </div>
         </aside>
       </div>
+
+      <MobileSheetModal
+        open={mobileComposerOpen}
+        onClose={() => setMobileComposerOpen(false)}
+        badge="Developer Community"
+        title="Start a Discussion"
+        subtitle="Ask a Java/Spring Boot question or share a DevSpace project milestone."
+      >
+        {!isAuthenticated ? (
+          <div className="text-xs text-slate-600 dark:text-slate-300 space-y-3">
+            <p>Sign in with your student account to publish questions, study groups, or project demos.</p>
+            <Link
+              to="/auth"
+              onClick={() => setMobileComposerOpen(false)}
+              className="inline-block rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white"
+            >
+              Login / Register
+            </Link>
+          </div>
+        ) : (
+          <form onSubmit={handleCreatePost} className="space-y-3">
+            <div>
+              <label htmlFor="mobile-community-post-board" className="block text-xs text-slate-600 dark:text-slate-400 mb-1">Board</label>
+              <select
+                id="mobile-community-post-board"
+                name="category"
+                value={category}
+                onChange={(e) => setCategory(e.target.value as any)}
+                className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-[#060913] dark:text-white"
+              >
+                {CATEGORIES.filter((c) => c !== 'All').map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="mobile-community-post-title" className="block text-xs text-slate-600 dark:text-slate-400 mb-1">Title</label>
+              <input
+                id="mobile-community-post-title"
+                name="title"
+                type="text"
+                required
+                minLength={4}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g., How to tune HikariCP pool size?"
+                className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-[#060913] dark:text-white dark:placeholder-slate-500"
+              />
+            </div>
+            <div>
+              <label htmlFor="mobile-community-post-details" className="block text-xs text-slate-600 dark:text-slate-400 mb-1">Details</label>
+              <textarea
+                id="mobile-community-post-details"
+                name="body"
+                rows={4}
+                required
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                placeholder="Share context, stack trace, or project link..."
+                className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-[#060913] dark:text-white dark:placeholder-slate-500"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={publishing}
+              className="w-full rounded-lg bg-blue-600 py-2.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50 cursor-pointer"
+            >
+              {publishing ? 'Publishing...' : 'Publish Discussion'}
+            </button>
+          </form>
+        )}
+      </MobileSheetModal>
     </div>
   );
 }

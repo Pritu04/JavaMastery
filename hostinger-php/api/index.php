@@ -759,6 +759,43 @@ function courseSlugToCategory(string $slug): string
     return 'React JS';
 }
 
+function maskEmailForDemo(string $email): string
+{
+    $clean = strtolower(trim($email));
+    if ($clean === '' || !str_contains($clean, '@')) {
+        return '***';
+    }
+    if (str_ends_with($clean, '@javamastery.dev')) {
+        return $clean;
+    }
+    [$local, $domain] = explode('@', $clean, 2);
+    $first = substr($local, 0, 1) ?: '*';
+    return $first . '***@' . $domain;
+}
+
+function isPasscodeConfigured(string $envName): bool
+{
+    $val = getenv($envName);
+    return is_string($val) && trim($val) !== '';
+}
+
+function requireLiveMutation(array $actor, string $scope): void
+{
+    if (empty($actor['_isDemoPreview'])) {
+        return;
+    }
+    if ($scope === 'admin' && isPasscodeConfigured('ADMIN_PASSCODE')) {
+        respondJson(403, [
+            'error' => 'Demo Preview Mode is read-only while ADMIN_PASSCODE is configured. Unlock with your server passcode to save live changes.',
+        ]);
+    }
+    if ($scope === 'super-admin' && isPasscodeConfigured('SUPER_ADMIN_PASSCODE')) {
+        respondJson(403, [
+            'error' => 'Demo Preview Mode is read-only while SUPER_ADMIN_PASSCODE is configured. Unlock with your server passcode to modify live accounts.',
+        ]);
+    }
+}
+
 function requireAuthUser(array $state, string $secret): array
 {
     $token = getBearerToken();
@@ -777,6 +814,7 @@ function requireAuthUser(array $state, string $secret): array
     if (($user['status'] ?? 'ACTIVE') === 'SUSPENDED') {
         respondJson(403, ['error' => 'Your account is suspended. Contact a Super Admin.']);
     }
+    $user['_isDemoPreview'] = !empty($claims['demoPreview']);
     return $user;
 }
 
@@ -820,10 +858,12 @@ register_shutdown_function(function () use ($lockFp, &$dirty, &$state): void {
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 $rawUri = $_SERVER['REQUEST_URI'] ?? '/';
 $path = parse_url($rawUri, PHP_URL_PATH) ?: '/';
-if (preg_match('#^/api(/.*)$#', $path, $m)) {
+if (preg_match('#(?:^|/)api(/.*)$#', $path, $m)) {
     $path = $m[1];
-} elseif ($path === '/api') {
+} elseif (preg_match('#(?:^|/)api$#', $path)) {
     $path = '/';
+} elseif (!empty($_SERVER['PATH_INFO'])) {
+    $path = (string) $_SERVER['PATH_INFO'];
 }
 
 $rawBody = file_get_contents('php://input');
@@ -898,10 +938,7 @@ if ($method === 'POST' && $path === '/auth/demo-student') {
 }
 
 if ($method === 'POST' && $path === '/auth/demo-faculty') {
-    $envPass = getenv('ADMIN_PASSCODE');
-    if (is_string($envPass) && trim($envPass) !== '') {
-        respondJson(403, ['error' => 'Demo Faculty sign-in is disabled when ADMIN_PASSCODE is configured.']);
-    }
+    $passcodeActive = isPasscodeConfigured('ADMIN_PASSCODE');
     $demoEmail = 'faculty.demo@javamastery.dev';
     $demo = findUserByEmail($state, $demoEmail);
     if (!$demo) {
@@ -911,15 +948,20 @@ if ($method === 'POST' && $path === '/auth/demo-faculty') {
     if (($demo['status'] ?? 'ACTIVE') === 'SUSPENDED') {
         respondJson(403, ['error' => 'Demo Faculty account is currently suspended.']);
     }
-    $token = signJwt(['userId' => $demo['id'], 'role' => $demo['role']], $jwtSecret);
-    respondJson(200, ['token' => $token, 'user' => serializeUser($demo, $state, $curriculum)]);
+    $claims = ['userId' => $demo['id'], 'role' => $demo['role']];
+    if ($passcodeActive) {
+        $claims['demoPreview'] = true;
+    }
+    $token = signJwt($claims, $jwtSecret);
+    $serialized = serializeUser($demo, $state, $curriculum);
+    if ($passcodeActive) {
+        $serialized['isDemoPreview'] = true;
+    }
+    respondJson(200, ['token' => $token, 'user' => $serialized]);
 }
 
 if ($method === 'POST' && $path === '/auth/demo-super-admin') {
-    $envPass = getenv('SUPER_ADMIN_PASSCODE');
-    if (is_string($envPass) && trim($envPass) !== '') {
-        respondJson(403, ['error' => 'Demo Super Admin sign-in is disabled when SUPER_ADMIN_PASSCODE is configured.']);
-    }
+    $passcodeActive = isPasscodeConfigured('SUPER_ADMIN_PASSCODE');
     $demoEmail = 'superadmin.demo@javamastery.dev';
     $demo = findUserByEmail($state, $demoEmail);
     if (!$demo) {
@@ -929,13 +971,25 @@ if ($method === 'POST' && $path === '/auth/demo-super-admin') {
     if (($demo['status'] ?? 'ACTIVE') === 'SUSPENDED') {
         respondJson(403, ['error' => 'Demo Super Admin account is currently suspended.']);
     }
-    $token = signJwt(['userId' => $demo['id'], 'role' => $demo['role']], $jwtSecret);
-    respondJson(200, ['token' => $token, 'user' => serializeUser($demo, $state, $curriculum)]);
+    $claims = ['userId' => $demo['id'], 'role' => $demo['role']];
+    if ($passcodeActive) {
+        $claims['demoPreview'] = true;
+    }
+    $token = signJwt($claims, $jwtSecret);
+    $serialized = serializeUser($demo, $state, $curriculum);
+    if ($passcodeActive) {
+        $serialized['isDemoPreview'] = true;
+    }
+    respondJson(200, ['token' => $token, 'user' => $serialized]);
 }
 
 if ($method === 'GET' && $path === '/auth/me') {
     $user = requireAuthUser($state, $jwtSecret);
-    respondJson(200, ['user' => serializeUser($user, $state, $curriculum)]);
+    $serialized = serializeUser($user, $state, $curriculum);
+    if (!empty($user['_isDemoPreview'])) {
+        $serialized['isDemoPreview'] = true;
+    }
+    respondJson(200, ['user' => $serialized]);
 }
 
 // Admin & Super Admin Bootstrap
@@ -1220,7 +1274,24 @@ if ($method === 'GET' && $path === '/super-admin/overview') {
     if (!isSuperAdminRole($actor['role'])) {
         respondJson(403, ['error' => 'Super Admin privileges required']);
     }
-    $allUsers = array_map(fn ($u) => serializeUser($u, $state, $curriculum), array_values($state['users']));
+    $maskDemo = !empty($actor['_isDemoPreview']) && isPasscodeConfigured('SUPER_ADMIN_PASSCODE');
+    $allUsers = array_map(function ($u) use ($state, $curriculum, $maskDemo) {
+        $s = serializeUser($u, $state, $curriculum);
+        if ($maskDemo) {
+            $s['email'] = maskEmailForDemo($s['email']);
+        }
+        return $s;
+    }, array_values($state['users']));
+    $safeLogs = array_map(function ($entry) use ($maskDemo) {
+        if (!$maskDemo) {
+            return $entry;
+        }
+        $entry['actorEmail'] = maskEmailForDemo((string) ($entry['actorEmail'] ?? ''));
+        if (!empty($entry['targetEmail'])) {
+            $entry['targetEmail'] = maskEmailForDemo((string) $entry['targetEmail']);
+        }
+        return $entry;
+    }, array_slice($state['auditLogs'], 0, 50));
     respondJson(200, [
         'stats' => [
             'totalAccounts' => count($allUsers),
@@ -1233,7 +1304,7 @@ if ($method === 'GET' && $path === '/super-admin/overview') {
             'totalQuizAttempts' => count($state['quizAttempts']),
         ],
         'users' => $allUsers,
-        'auditLogs' => array_slice($state['auditLogs'], 0, 50),
+        'auditLogs' => $safeLogs,
     ]);
 }
 
@@ -1242,6 +1313,7 @@ if ($method === 'POST' && $path === '/super-admin/users') {
     if (!isSuperAdminRole($actor['role'])) {
         respondJson(403, ['error' => 'Super Admin privileges required']);
     }
+    requireLiveMutation($actor, 'super-admin');
     $fullName = trim((string) ($body['fullName'] ?? ''));
     $username = trim((string) ($body['username'] ?? ''));
     $email = strtolower(trim((string) ($body['email'] ?? '')));
@@ -1288,6 +1360,7 @@ if ($method === 'PATCH' && preg_match('#^/super-admin/users/(\d+)/role$#', $path
     if (!isSuperAdminRole($actor['role'])) {
         respondJson(403, ['error' => 'Super Admin privileges required']);
     }
+    requireLiveMutation($actor, 'super-admin');
     $uidKey = $m[1];
     if (!isset($state['users'][$uidKey])) {
         respondJson(404, ['error' => 'User not found']);
@@ -1326,6 +1399,7 @@ if ($method === 'PATCH' && preg_match('#^/super-admin/users/(\d+)/plan$#', $path
     if (!isSuperAdminRole($actor['role'])) {
         respondJson(403, ['error' => 'Super Admin privileges required']);
     }
+    requireLiveMutation($actor, 'super-admin');
     $uidKey = $m[1];
     if (!isset($state['users'][$uidKey])) {
         respondJson(404, ['error' => 'User not found']);
@@ -1354,6 +1428,7 @@ if ($method === 'PATCH' && preg_match('#^/super-admin/users/(\d+)/status$#', $pa
     if (!isSuperAdminRole($actor['role'])) {
         respondJson(403, ['error' => 'Super Admin privileges required']);
     }
+    requireLiveMutation($actor, 'super-admin');
     $uidKey = $m[1];
     if (!isset($state['users'][$uidKey])) {
         respondJson(404, ['error' => 'User not found']);
@@ -1388,6 +1463,7 @@ if ($method === 'DELETE' && preg_match('#^/super-admin/users/(\d+)$#', $path, $m
     if (!isSuperAdminRole($actor['role'])) {
         respondJson(403, ['error' => 'Super Admin privileges required']);
     }
+    requireLiveMutation($actor, 'super-admin');
     $uidKey = $m[1];
     if (!isset($state['users'][$uidKey])) {
         respondJson(404, ['error' => 'User not found']);
@@ -2367,6 +2443,7 @@ if ($method === 'POST' && $path === '/admin/competitions') {
     if (!isAdminRole($actor['role'])) {
         respondJson(403, ['error' => 'Administrator privileges required']);
     }
+    requireLiveMutation($actor, 'admin');
     $title = trim((string) ($body['title'] ?? ''));
     if (strlen($title) < 3) {
         respondJson(400, ['error' => 'Competition title is required']);
@@ -2407,6 +2484,7 @@ if ($method === 'POST' && preg_match('#^/admin/competitions/(\d+)/start$#', $pat
     if (!isAdminRole($actor['role'])) {
         respondJson(403, ['error' => 'Administrator privileges required']);
     }
+    requireLiveMutation($actor, 'admin');
     $compIdKey = $m[1];
     if (!isset($state['competitions'][$compIdKey])) {
         respondJson(404, ['error' => 'Competition not found']);
@@ -2431,6 +2509,7 @@ if ($method === 'POST' && preg_match('#^/admin/competitions/(\d+)/end$#', $path,
     if (!isAdminRole($actor['role'])) {
         respondJson(403, ['error' => 'Administrator privileges required']);
     }
+    requireLiveMutation($actor, 'admin');
     $compIdKey = $m[1];
     if (!isset($state['competitions'][$compIdKey])) {
         respondJson(404, ['error' => 'Competition not found']);
@@ -2446,6 +2525,14 @@ if ($method === 'GET' && $path === '/admin/overview') {
     if (!isAdminRole($actor['role'])) {
         respondJson(403, ['error' => 'Administrator privileges required']);
     }
+    $maskDemo = !empty($actor['_isDemoPreview']) && isPasscodeConfigured('ADMIN_PASSCODE');
+    $safeUsers = array_map(function ($u) use ($state, $curriculum, $maskDemo) {
+        $s = serializeUser($u, $state, $curriculum);
+        if ($maskDemo) {
+            $s['email'] = maskEmailForDemo($s['email']);
+        }
+        return $s;
+    }, array_values($state['users']));
     respondJson(200, [
         'stats' => [
             'totalStudents' => count($state['users']),
@@ -2455,7 +2542,7 @@ if ($method === 'GET' && $path === '/admin/overview') {
             'totalProjects' => (int) ($curriculum['projectsCount'] ?? 7),
             'totalQuizAttempts' => count($state['quizAttempts']),
         ],
-        'users' => array_map(fn ($u) => serializeUser($u, $state, $curriculum), array_values($state['users'])),
+        'users' => $safeUsers,
         'recentAttempts' => array_slice($state['quizAttempts'], 0, 20),
     ]);
 }
@@ -2465,6 +2552,7 @@ if ($method === 'POST' && $path === '/admin/questions') {
     if (!isAdminRole($actor['role'])) {
         respondJson(403, ['error' => 'Administrator privileges required']);
     }
+    requireLiveMutation($actor, 'admin');
     $topicId = (string) ($body['topicId'] ?? '');
     $topic = findTopic($curriculum, $topicId);
     $prompt = trim((string) ($body['prompt'] ?? ''));
@@ -2505,6 +2593,7 @@ if ($method === 'PATCH' && preg_match('#^/admin/topics/([^/]+)$#', $path, $m)) {
     if (!isAdminRole($actor['role'])) {
         respondJson(403, ['error' => 'Administrator privileges required']);
     }
+    requireLiveMutation($actor, 'admin');
     $topicId = rawurldecode($m[1]);
     $topic = findTopic($curriculum, $topicId);
     if (!$topic) {

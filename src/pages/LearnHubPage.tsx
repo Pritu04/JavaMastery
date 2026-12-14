@@ -41,6 +41,7 @@ import { CodePlaygroundWindow } from '../components/CodePlaygroundWindow';
 import { CourseFlowDiagram } from '../components/CourseFlowDiagram';
 import { DeepDivePanel } from '../components/DeepDivePanel';
 import { InternshipRoadmapView } from '../components/InternshipRoadmapView';
+import { MobileSheetModal, useIsMobileViewport } from '../components/MobileSheetModal';
 import { UpgradeModal } from '../components/UpgradeModal';
 import {
   canAccessTopic,
@@ -236,6 +237,15 @@ export function LearnHubPage() {
   const [selectedPatternId, setSelectedPatternId] = useState<string>(PATTERN_PROGRAMS[0].id);
   const [patternRows, setPatternRows] = useState<number>(5);
 
+  const isMobile = useIsMobileViewport(1024);
+  const [mobileRunnerOpen, setMobileRunnerOpen] = useState(false);
+  const [mobileProgramOpen, setMobileProgramOpen] = useState(false);
+  const [mobilePatternOpen, setMobilePatternOpen] = useState(false);
+  const [mobileAssignmentModal, setMobileAssignmentModal] = useState<{
+    id: string;
+    mode: 'practice' | 'solution';
+  } | null>(null);
+
   const completedSet = useMemo(() => new Set(user?.completedTopicIds ?? []), [user]);
   const completedAssignmentSet = useMemo(() => new Set(completedAssignments), [completedAssignments]);
 
@@ -296,6 +306,10 @@ export function LearnHubPage() {
     setRunnerCode(topic.codeExample);
     setRunnerExpectedOutput(topic.expectedOutput);
     setOpenIntelliJInSyllabus(openIntelliJ);
+    if (isMobile) {
+      setMobileRunnerOpen(true);
+      return;
+    }
     setShowSyllabusRunner(true);
     window.requestAnimationFrame(() => {
       runnerSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -308,6 +322,10 @@ export function LearnHubPage() {
     setRunnerLanguage(preset.language);
     setRunnerCode(preset.code);
     setRunnerExpectedOutput(preset.output);
+    if (isMobile) {
+      setMobileRunnerOpen(true);
+      return;
+    }
     setShowSyllabusRunner(true);
   };
 
@@ -634,16 +652,22 @@ export function LearnHubPage() {
 
                 <button
                   type="button"
-                  onClick={() => setShowSyllabusRunner((v) => !v)}
+                  onClick={() => {
+                    if (isMobile) {
+                      setMobileRunnerOpen(true);
+                    } else {
+                      setShowSyllabusRunner((v) => !v);
+                    }
+                  }}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-700 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  {showSyllabusRunner ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                  <span>{showSyllabusRunner ? 'Minimize' : 'Open Runner'}</span>
+                  {!isMobile && showSyllabusRunner ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                  <span>{isMobile ? 'Pop Up Runner' : showSyllabusRunner ? 'Minimize' : 'Open Runner'}</span>
                 </button>
               </div>
             </div>
 
-            {showSyllabusRunner && (
+            {!isMobile && showSyllabusRunner && (
               <CodePlaygroundWindow
                 key={`${activePresetId}-${openIntelliJInSyllabus ? 'ij' : 'std'}`}
                 initialCode={runnerCode}
@@ -1284,6 +1308,10 @@ export function LearnHubPage() {
                           });
                           return;
                         }
+                        if (isMobile) {
+                          setMobileAssignmentModal({ id: assignment.id, mode: 'practice' });
+                          return;
+                        }
                         setOpenPracticeIds((prev) => ({ ...prev, [assignment.id]: !prev[assignment.id] }));
                       }}
                       className="inline-flex items-center gap-2 rounded-lg bg-lime-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-lime-400 dark:bg-lime-400 dark:hover:bg-lime-300 transition-colors cursor-pointer"
@@ -1292,7 +1320,7 @@ export function LearnHubPage() {
                       <span>
                         {assignmentLocked
                           ? 'Unlock Runner with Pro'
-                          : showPractice
+                          : !isMobile && showPractice
                             ? 'Hide Code Runner Window'
                             : 'Write & Run in Code Window'}
                       </span>
@@ -1311,13 +1339,17 @@ export function LearnHubPage() {
                           });
                           return;
                         }
+                        if (isMobile) {
+                          setMobileAssignmentModal({ id: assignment.id, mode: 'solution' });
+                          return;
+                        }
                         toggleSolution(assignment.id);
                       }}
                       className="inline-flex items-center gap-2 rounded-lg bg-blue-50 border border-blue-300 px-4 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-600/20 dark:border-blue-500/30 dark:text-cyan-300 dark:hover:bg-blue-600/30 transition-colors cursor-pointer"
                     >
                       {assignmentLocked ? (
                         <Lock className="h-3.5 w-3.5" />
-                      ) : showSolution ? (
+                      ) : !isMobile && showSolution ? (
                         <ChevronUp className="h-4 w-4" />
                       ) : (
                         <ChevronDown className="h-4 w-4" />
@@ -1325,13 +1357,13 @@ export function LearnHubPage() {
                       <span>
                         {assignmentLocked
                           ? 'Unlock Solution with Pro'
-                          : showSolution
+                          : !isMobile && showSolution
                             ? 'Hide Verified Solution'
                             : 'View Verified Solution & Explanation'}
                       </span>
                     </button>
 
-                    {showPractice && (
+                    {!isMobile && showPractice && (
                       <button
                         type="button"
                         onClick={() =>
@@ -1347,7 +1379,7 @@ export function LearnHubPage() {
                     )}
                   </div>
 
-                  {showPractice && (
+                  {!isMobile && showPractice && (
                     <CodePlaygroundWindow
                       key={`${assignment.id}-${assignmentCustomCode[assignment.id] ? 'loaded' : 'starter'}`}
                       initialCode={runnerInitial}
@@ -1358,7 +1390,7 @@ export function LearnHubPage() {
                     />
                   )}
 
-                  {showSolution && (() => {
+                  {!isMobile && showSolution && (() => {
                     const solExpl = getAssignmentExplanation(assignment);
                     const solDeepDive = buildAssignmentDeepDive(assignment);
                     return (
@@ -1536,6 +1568,9 @@ export function LearnHubPage() {
                               return;
                             }
                             setSelectedProgramId(prog.id);
+                            if (isMobile) {
+                              setMobileProgramOpen(true);
+                            }
                           }}
                           className={`w-full text-left rounded-lg px-3 py-2.5 transition-colors cursor-pointer ${
                             selected
@@ -1726,6 +1761,9 @@ export function LearnHubPage() {
                               return;
                             }
                             setSelectedPatternId(pat.id);
+                            if (isMobile) {
+                              setMobilePatternOpen(true);
+                            }
                           }}
                           className={`w-full text-left rounded-lg px-3 py-2.5 transition-colors cursor-pointer ${
                             selected
@@ -1884,6 +1922,200 @@ export function LearnHubPage() {
           </div>
         </div>
       )}
+      <MobileSheetModal
+        open={mobileRunnerOpen && activeTab === 'syllabus'}
+        onClose={() => setMobileRunnerOpen(false)}
+        badge={openIntelliJInSyllabus ? 'IntelliJ IDEA Practice' : 'Live Java Runner'}
+        title={runnerTitle}
+        subtitle="Edit and run code directly or export to IntelliJ IDEA."
+      >
+        <CodePlaygroundWindow
+          key={`mob-syl-${activePresetId}-${openIntelliJInSyllabus ? 'ij' : 'std'}`}
+          initialCode={runnerCode}
+          language={runnerLanguage}
+          title={runnerTitle}
+          expectedOutput={runnerExpectedOutput}
+          defaultOpenIntelliJ={openIntelliJInSyllabus}
+          layout="stacked"
+        />
+      </MobileSheetModal>
+
+      <MobileSheetModal
+        open={mobileProgramOpen && activeTab === 'programs'}
+        onClose={() => setMobileProgramOpen(false)}
+        badge={`${activeProgram.category} · ${activeProgram.difficulty}`}
+        title={activeProgram.title}
+        subtitle={activeProgram.simpleSummary}
+      >
+        <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#080C18] p-3.5 space-y-2 text-xs">
+          <h3 className="font-semibold text-lime-700 dark:text-lime-400">How the Logic Works</h3>
+          <ol className="space-y-1 text-slate-700 dark:text-slate-300 list-decimal pl-4">
+            {activeProgram.howItWorks.map((step, i) => (
+              <li key={i}>{step}</li>
+            ))}
+          </ol>
+          <p className="pt-2 border-t border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
+            <strong className="text-cyan-700 dark:text-cyan-400">Complexity:</strong> {activeProgramBundle.complexityNote}
+          </p>
+          <p className="text-slate-600 dark:text-slate-300">
+            <strong className="text-emerald-700 dark:text-emerald-400">Dry Run:</strong>{' '}
+            <span className="font-mono">{activeProgram.dryRun}</span>
+          </p>
+        </div>
+
+        <CodePlaygroundWindow
+          key={`mob-prog-${activeProgram.id}`}
+          initialCode={activeProgram.code}
+          language="java"
+          title={activeProgram.title}
+          expectedOutput={activeProgram.output}
+          layout="stacked"
+        />
+
+        <DeepDivePanel
+          report={activeProgramDeepDive}
+          title={`Deep Dive: Variable States & Flow (${activeProgram.title})`}
+          compact
+        />
+      </MobileSheetModal>
+
+      <MobileSheetModal
+        open={mobilePatternOpen && activeTab === 'patterns'}
+        onClose={() => setMobilePatternOpen(false)}
+        badge={`${activePattern.category} · ${activePattern.difficulty}`}
+        title={activePattern.title}
+        subtitle={activePattern.simpleRule}
+      >
+        <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#080C18] px-3.5 py-2.5">
+          <div className="flex items-center justify-between text-xs mb-1">
+            <label htmlFor="mob-pattern-rows-slider" className="font-semibold text-slate-800 dark:text-slate-200">
+              Rows (N)
+            </label>
+            <span className="font-mono font-bold text-lime-700 dark:text-lime-400 tabular-nums">{patternRows} rows</span>
+          </div>
+          <input
+            id="mob-pattern-rows-slider"
+            type="range"
+            min={3}
+            max={8}
+            value={patternRows}
+            onChange={(e) => setPatternRows(Number(e.target.value))}
+            className="w-full accent-lime-600 dark:accent-lime-400 cursor-pointer"
+          />
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#080C18] p-3.5">
+          <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 mb-2">
+            Visual Shape Preview (n = {patternRows})
+          </p>
+          <pre className="font-mono text-sm leading-5 text-cyan-700 dark:text-cyan-300 whitespace-pre overflow-x-auto">
+            {activePattern.generatePreview(patternRows)}
+          </pre>
+        </div>
+
+        <CodePlaygroundWindow
+          key={`mob-pat-${activePattern.id}`}
+          initialCode={activePattern.code}
+          language="java"
+          title={activePattern.title}
+          expectedOutput={activePattern.generatePreview(5)}
+          layout="stacked"
+        />
+
+        <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#080C18] p-3 text-xs space-y-1.5">
+          <p className="font-semibold text-lime-700 dark:text-lime-400">Loop Rules</p>
+          <p className="text-slate-700 dark:text-slate-300">{activePatternGuide.formulaSummary}</p>
+          <p className="text-slate-500 dark:text-slate-400">{activePatternGuide.outerLoopRule}</p>
+          <p className="text-slate-500 dark:text-slate-400">{activePatternGuide.innerLoopRule}</p>
+        </div>
+      </MobileSheetModal>
+
+      {(() => {
+        const mobAssign = mobileAssignmentModal
+          ? PROGRAMMING_ASSIGNMENTS.find((a) => a.id === mobileAssignmentModal.id)
+          : undefined;
+        if (!mobAssign || !mobileAssignmentModal) return null;
+        const runnerInitial = assignmentCustomCode[mobAssign.id] ?? buildAssignmentStarter(mobAssign);
+        const solDeepDive = buildAssignmentDeepDive(mobAssign);
+        return (
+          <MobileSheetModal
+            open={isMobile && activeTab === 'assignments'}
+            onClose={() => setMobileAssignmentModal(null)}
+            badge={`${mobAssign.courseSlug} · ${mobAssign.difficulty} · ${mobAssign.estimatedMinutes}m`}
+            title={mobAssign.title}
+            subtitle={mobAssign.problemStatement}
+          >
+            <div className="flex gap-1.5 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-[#07090E]">
+              <button
+                type="button"
+                onClick={() => setMobileAssignmentModal({ id: mobAssign.id, mode: 'practice' })}
+                className={`flex-1 rounded-lg py-1.5 text-xs font-semibold cursor-pointer ${
+                  mobileAssignmentModal.mode === 'practice'
+                    ? 'bg-lime-500 text-slate-950 dark:bg-lime-400 dark:text-[#07090E]'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                Code Runner
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileAssignmentModal({ id: mobAssign.id, mode: 'solution' })}
+                className={`flex-1 rounded-lg py-1.5 text-xs font-semibold cursor-pointer ${
+                  mobileAssignmentModal.mode === 'solution'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                Verified Solution
+              </button>
+            </div>
+
+            {mobileAssignmentModal.mode === 'practice' ? (
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAssignmentCustomCode((prev) => ({
+                      ...prev,
+                      [mobAssign.id]: mobAssign.solutionCode,
+                    }))
+                  }
+                  className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 cursor-pointer"
+                >
+                  Load Solution into Runner
+                </button>
+                <CodePlaygroundWindow
+                  key={`mob-assign-${mobAssign.id}-${assignmentCustomCode[mobAssign.id] ? 'loaded' : 'starter'}`}
+                  initialCode={runnerInitial}
+                  language={mobAssign.codeLanguage}
+                  title={mobAssign.title}
+                  expectedOutput={mobAssign.expectedOutput}
+                  layout="stacked"
+                />
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <CodeBlock
+                  code={mobAssign.solutionCode}
+                  language={mobAssign.codeLanguage}
+                  title={`${mobAssign.title} — Reference Solution`}
+                />
+                <div className="rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#080C18] p-3 text-xs space-y-1">
+                  <h3 className="font-semibold text-lime-700 dark:text-lime-400">How This Solution Logic Works</h3>
+                  <p className="text-slate-700 dark:text-slate-300 leading-relaxed">{mobAssign.solutionExplanation}</p>
+                </div>
+                <DeepDivePanel
+                  report={solDeepDive}
+                  title={`Deep Dive (${mobAssign.title})`}
+                  compact
+                  defaultOpenSteps={5}
+                />
+              </div>
+            )}
+          </MobileSheetModal>
+        );
+      })()}
+
       <UpgradeModal
         open={upgradeModal.open}
         onClose={() => setUpgradeModal((prev) => ({ ...prev, open: false }))}

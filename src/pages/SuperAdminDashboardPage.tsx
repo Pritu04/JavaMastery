@@ -38,6 +38,7 @@ export function SuperAdminDashboardPage() {
     claimOrLoginSuperAdmin,
     loginDemoStudent,
     loginDemoSuperAdmin,
+    logout,
     notify,
   } = useAuth();
   const navigate = useNavigate();
@@ -343,19 +344,22 @@ export function SuperAdminDashboardPage() {
             </button>
           </form>
 
-          {!bootstrap?.envPasscodeConfigured && (
-            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-              <button
-                type="button"
-                disabled={authSubmitting}
-                onClick={handleDemoSuperAdmin}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-purple-200 bg-purple-50/70 px-4 py-2.5 text-xs font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-500/35 dark:bg-purple-950/30 dark:text-purple-300 dark:hover:bg-purple-950/50 transition-colors cursor-pointer"
-              >
-                <Crown className="h-4 w-4" />
-                <span>Try Instant Demo Super Admin (@superadmin_demo)</span>
-              </button>
-            </div>
-          )}
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+            <button
+              type="button"
+              disabled={authSubmitting}
+              onClick={handleDemoSuperAdmin}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-purple-200 bg-purple-50/70 px-4 py-2.5 text-xs font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-500/35 dark:bg-purple-950/30 dark:text-purple-300 dark:hover:bg-purple-950/50 transition-colors cursor-pointer"
+            >
+              <Crown className="h-4 w-4" />
+              <span>Try Instant Demo Super Admin (@superadmin_demo)</span>
+            </button>
+            {bootstrap?.envPasscodeConfigured && (
+              <p className="text-center text-[11px] text-slate-500 dark:text-slate-400">
+                Opens in read-only preview mode while <code className="font-mono">SUPER_ADMIN_PASSCODE</code> is active.
+              </p>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -411,6 +415,23 @@ export function SuperAdminDashboardPage() {
 
   return (
     <div data-role-theme="super-admin" className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8 space-y-6">
+      {user?.isDemoPreview && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/35 dark:text-amber-100">
+          <div className="flex items-start sm:items-center gap-2">
+            <Crown className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5 sm:mt-0" />
+            <span>
+              <strong>Demo Preview Mode (@{user.username})</strong> — Exploring Super Admin Governance in safe read-only mode. Unlock with your server <code className="font-mono">SUPER_ADMIN_PASSCODE</code> to modify live accounts.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={logout}
+            className="shrink-0 rounded-lg border border-amber-400/70 bg-white px-3 py-1.5 font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-[#090D16] dark:text-amber-200 dark:hover:bg-amber-950/60 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            Unlock with Passcode
+          </button>
+        </div>
+      )}
       {/* 1. Cobalt-Blue Super Admin Hero Welcome Card */}
       <section
         className="relative overflow-hidden rounded-2xl p-6 sm:p-8 text-white shadow-[0_14px_34px_rgba(13,71,197,0.22)]"
