@@ -841,4 +841,557 @@ test('Demo Faculty and Demo Super Admin stay accessible in read-only preview mod
   assert.equal(blockedCreate.status, 403);
 });
 
+test('Assignment file/folder submissions, faculty resubmission workflow, student records matrix, and certificates CRUD', async (t) => {
+  const runtime = await bootstrapServer({
+    port: 0,
+    host: '127.0.0.1',
+    enableVite: false,
+    persistState: false,
+  });
+  const baseUrl = `http://127.0.0.1:${runtime.port}`;
+  t.after(async () => {
+    await runtime.close();
+  });
+
+  // Register a student, claim Super Admin, and register Faculty Admin
+  const studentReg = await apiRequest(baseUrl, '/api/auth/register', {
+    method: 'POST',
+    body: {
+      username: 'assign_student',
+      email: 'assign.student@javamastery.test',
+      fullName: 'Ananya Student',
+      password: 'Password123!',
+    },
+  });
+  assert.equal(studentReg.status, 201);
+  const studentToken = studentReg.json.token as string;
+  const studentUserId = studentReg.json.user.id as number;
+
+  const otherStudentReg = await apiRequest(baseUrl, '/api/auth/register', {
+    method: 'POST',
+    body: {
+      username: 'other_student',
+      email: 'other.student@javamastery.test',
+      fullName: 'Other Student',
+      password: 'Password123!',
+    },
+  });
+  assert.equal(otherStudentReg.status, 201);
+  const otherStudentToken = otherStudentReg.json.token as string;
+
+  const superReg = await apiRequest(baseUrl, '/api/super-admin/register', {
+    method: 'POST',
+    body: {
+      username: 'super_reviewer',
+      email: 'super.rev@javamastery.test',
+      fullName: 'Super Reviewer',
+      password: 'SuperSecret99!',
+      passcode: 'SuperSecret99!',
+    },
+  });
+  assert.equal(superReg.status, 201);
+  const superToken = superReg.json.token as string;
+
+  const facultyReg = await apiRequest(baseUrl, '/api/admin/register', {
+    method: 'POST',
+    body: {
+      username: 'faculty_reviewer',
+      email: 'faculty.rev@javamastery.test',
+      fullName: 'Prof. Sharma',
+      password: 'FacultyPassword99!',
+      passcode: 'SuperSecret99!',
+    },
+  });
+  assert.equal(facultyReg.status, 201);
+  const facultyToken = facultyReg.json.token as string;
+
+  // 1. Student submits a multi-file folder for assign-java-1
+  const submit1 = await apiRequest(baseUrl, '/api/student/assignments/assign-java-1/submit', {
+    method: 'POST',
+    token: studentToken,
+    body: {
+      folderName: 'two-sum-project',
+      notes: 'Initial HashMap submission folder',
+      files: [
+        {
+          name: 'Main.java',
+          relativePath: 'two-sum-project/src/Main.java',
+          mimeType: 'text/x-java-source',
+          isBinary: false,
+          content: 'public class Main { public static void main(String[] args) { System.out.println("0,1"); } }',
+          sizeBytes: 88,
+        },
+        {
+          name: 'README.md',
+          relativePath: 'two-sum-project/README.md',
+          mimeType: 'text/markdown',
+          isBinary: false,
+          content: '# Two Sum\nTime O(n)',
+          sizeBytes: 19,
+        },
+      ],
+    },
+  });
+  assert.equal(submit1.status, 201);
+  assert.equal(submit1.json.submission.status, 'SUBMITTED');
+  assert.equal(submit1.json.submission.attemptNumber, 1);
+  assert.equal(submit1.json.submission.folderName, 'two-sum-project');
+  assert.equal(submit1.json.submission.files.length, 2);
+  assert.equal(submit1.json.xpAwarded, 30);
+
+  const submissionId = submit1.json.submission.id as number;
+  const firstFileId = submit1.json.submission.files[0].id as string;
+
+  // 2. Download permission check: owning student & faculty allowed, other student forbidden
+  const studentDownload = await fetch(
+    `${baseUrl}/api/assignments/submissions/${submissionId}/files/${encodeURIComponent(firstFileId)}/download`,
+    { headers: { Authorization: `Bearer ${studentToken}` } }
+  );
+  assert.equal(studentDownload.status, 200);
+  assert.ok((await studentDownload.text()).includes('public class Main'));
+
+  const facultyDownload = await fetch(
+    `${baseUrl}/api/assignments/submissions/${submissionId}/files/${encodeURIComponent(firstFileId)}/download`,
+    { headers: { Authorization: `Bearer ${facultyToken}` } }
+  );
+  assert.equal(facultyDownload.status, 200);
+
+  const otherDownload = await fetch(
+    `${baseUrl}/api/assignments/submissions/${submissionId}/files/${encodeURIComponent(firstFileId)}/download`,
+    { headers: { Authorization: `Bearer ${otherStudentToken}` } }
+  );
+  assert.equal(otherDownload.status, 403);
+
+  // 3. Student assignment records matrix reflects submitted vs not submitted
+  const recordsBefore = await apiRequest(baseUrl, '/api/admin/assignments/records', { token: facultyToken });
+  assert.equal(recordsBefore.status, 200);
+  assert.ok(recordsBefore.json.assignments.length >= 28);
+  const studentRow = recordsBefore.json.students.find((s: any) => s.studentUserId === studentUserId);
+  assert.ok(studentRow);
+  assert.equal(studentRow.byAssignment['assign-java-1'].status, 'SUBMITTED');
+  assert.equal(studentRow.byAssignment['assign-java-2'].status, 'NOT_SUBMITTED');
+
+  // 4. Faculty rejects / requests resubmission with feedback
+  const reviewResubmit = await apiRequest(baseUrl, `/api/admin/assignments/submissions/${submissionId}/review`, {
+    method: 'PATCH',
+    token: facultyToken,
+    body: {
+      status: 'NEEDS_RESUBMISSION',
+      feedback: 'Please handle negative numbers and include unit tests.',
+    },
+  });
+  assert.equal(reviewResubmit.status, 200);
+  assert.equal(reviewResubmit.json.submission.status, 'NEEDS_RESUBMISSION');
+
+  // 5. Student resubmits fixed folder -> attemptNumber increments to 2 and history keeps attempt 1
+  const resubmit = await apiRequest(baseUrl, '/api/student/assignments/assign-java-1/submit', {
+    method: 'POST',
+    token: studentToken,
+    body: {
+      folderName: 'two-sum-project-v2',
+      notes: 'Added unit tests and negative number edge case.',
+      files: [
+        {
+          name: 'Solution.java',
+          relativePath: 'two-sum-project-v2/src/Solution.java',
+          mimeType: 'text/x-java-source',
+          isBinary: false,
+          content: 'public class Solution { int[] twoSum(int[] nums, int target) { return new int[]{0,1}; } }',
+          sizeBytes: 91,
+        },
+      ],
+    },
+  });
+  assert.equal(resubmit.status, 201);
+  assert.equal(resubmit.json.submission.status, 'SUBMITTED');
+  assert.equal(resubmit.json.submission.attemptNumber, 2);
+  assert.equal(resubmit.json.submission.history.length, 1);
+  assert.equal(resubmit.json.xpAwarded, 0, 'Resubmission must not double-award initial submit XP');
+
+  // 6. Super Admin approves resubmitted assignment
+  const reviewApprove = await apiRequest(baseUrl, `/api/admin/assignments/submissions/${submissionId}/review`, {
+    method: 'PATCH',
+    token: superToken,
+    body: {
+      status: 'APPROVED',
+      feedback: 'Clean O(n) implementation and verified edge cases.',
+      gradeLabel: 'A+ (100/100)',
+    },
+  });
+  assert.equal(reviewApprove.status, 200);
+  assert.equal(reviewApprove.json.submission.status, 'APPROVED');
+  assert.equal(reviewApprove.json.submission.gradeLabel, 'A+ (100/100)');
+
+  // 7. Faculty issues certificate -> Super Admin edits it -> Student views it -> Super Admin deletes test cert
+  const issueCert = await apiRequest(baseUrl, '/api/admin/certificates', {
+    method: 'POST',
+    token: facultyToken,
+    body: {
+      studentUserId,
+      recipientName: 'Ananya Student',
+      programTitle: 'CORE JAVA & ALGORITHMS TRACK',
+      gradeOrScore: 'Grade A+',
+      remarks: 'Approved all assignments.',
+    },
+  });
+  assert.equal(issueCert.status, 201);
+  const certId = issueCert.json.certificate.id as number;
+  assert.ok(issueCert.json.certificate.certificateCode.startsWith('JM-CERT-'));
+
+  const editCert = await apiRequest(baseUrl, `/api/admin/certificates/${certId}`, {
+    method: 'PATCH',
+    token: superToken,
+    body: {
+      bannerTitle: 'HONORS JAVA FELLOW',
+      gradeOrScore: 'With Distinction · 100%',
+    },
+  });
+  assert.equal(editCert.status, 200);
+  assert.equal(editCert.json.certificate.bannerTitle, 'HONORS JAVA FELLOW');
+  assert.equal(editCert.json.certificate.gradeOrScore, 'With Distinction · 100%');
+
+  const studentCerts = await apiRequest(baseUrl, '/api/student/certificates', { token: studentToken });
+  assert.equal(studentCerts.status, 200);
+  assert.ok(studentCerts.json.some((c: any) => c.id === certId && c.bannerTitle === 'HONORS JAVA FELLOW'));
+
+  const deleteCert = await apiRequest(baseUrl, `/api/admin/certificates/${certId}`, {
+    method: 'DELETE',
+    token: superToken,
+  });
+  assert.equal(deleteCert.status, 200);
+  assert.equal(deleteCert.json.deleted, true);
+});
+
+test('4-Persona E2E QA: Visitor/User -> Student -> Faculty -> Super Admin workflows, permissions, and records sync', async (t) => {
+  const runtime = await bootstrapServer({
+    port: 0,
+    host: '127.0.0.1',
+    enableVite: false,
+    persistState: false,
+  });
+  const baseUrl = `http://127.0.0.1:${runtime.port}`;
+  t.after(async () => {
+    await runtime.close();
+  });
+
+  // =========================================================================
+  // PERSONA 1: Visitor / Newly Registered Free User
+  // =========================================================================
+  for (const protectedPath of [
+    '/api/student/dashboard',
+    '/api/student/assignments/submissions',
+    '/api/student/certificates',
+    '/api/admin/overview',
+    '/api/admin/assignments/records',
+    '/api/admin/certificates',
+    '/api/super-admin/overview',
+  ]) {
+    const unauth = await apiRequest(baseUrl, protectedPath);
+    assert.equal(unauth.status, 401, `Unauthenticated ${protectedPath} must return 401`);
+  }
+
+  // Public curriculum, leaderboard, competitions, and community remain browsable
+  assert.equal((await apiRequest(baseUrl, '/api/topics')).status, 200);
+  assert.equal((await apiRequest(baseUrl, '/api/leaderboard')).status, 200);
+  assert.equal((await apiRequest(baseUrl, '/api/competitions')).status, 200);
+  assert.equal((await apiRequest(baseUrl, '/api/community/posts')).status, 200);
+
+  const userReg = await apiRequest(baseUrl, '/api/auth/register', {
+    method: 'POST',
+    body: {
+      username: 'qa_fresh_student',
+      email: 'qa.student@javamastery.test',
+      fullName: 'QA Fresh Student',
+      password: 'QaPassword123!',
+    },
+  });
+  assert.equal(userReg.status, 201);
+  assert.equal(userReg.json.user.role, 'ROLE_USER');
+  assert.equal(userReg.json.user.planTier, 'FREE');
+  const studentToken = userReg.json.token as string;
+  const studentUserId = userReg.json.user.id as number;
+
+  // Student/User cannot access Faculty or Super Admin APIs
+  assert.equal((await apiRequest(baseUrl, '/api/admin/assignments/records', { token: studentToken })).status, 403);
+  assert.equal((await apiRequest(baseUrl, '/api/admin/certificates', { token: studentToken })).status, 403);
+  assert.equal((await apiRequest(baseUrl, '/api/super-admin/overview', { token: studentToken })).status, 403);
+
+  // =========================================================================
+  // PERSONA 2: Student (Demo Student seeded state + Fresh Student binary/folder upload & security)
+  // =========================================================================
+  const demoStudentLogin = await apiRequest(baseUrl, '/api/auth/demo-student', { method: 'POST' });
+  assert.equal(demoStudentLogin.status, 200);
+  const demoStudentToken = demoStudentLogin.json.token as string;
+
+  const demoSubs = await apiRequest(baseUrl, '/api/student/assignments/submissions', { token: demoStudentToken });
+  assert.equal(demoSubs.status, 200);
+  assert.ok(Array.isArray(demoSubs.json) && demoSubs.json.length >= 2);
+  assert.ok(demoSubs.json.some((s: any) => s.status === 'NEEDS_RESUBMISSION' && typeof s.facultyFeedback === 'string'));
+
+  // Fresh student cannot submit to an unknown assignment or empty file list
+  const badAssign = await apiRequest(baseUrl, '/api/student/assignments/unknown-assign-999/submit', {
+    method: 'POST',
+    token: studentToken,
+    body: {
+      files: [{ name: 'Main.java', relativePath: 'Main.java', mimeType: 'text/plain', isBinary: false, content: 'class A{}', sizeBytes: 9 }],
+    },
+  });
+  assert.equal(badAssign.status, 404);
+
+  const emptyFiles = await apiRequest(baseUrl, '/api/student/assignments/assign-java-2/submit', {
+    method: 'POST',
+    token: studentToken,
+    body: { files: [] },
+  });
+  assert.equal(emptyFiles.status, 400);
+
+  // Fresh student uploads nested folder containing both Java source & binary PNG, plus traversal path test
+  const pngBase64 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString('base64');
+  const studentSubmit = await apiRequest(baseUrl, '/api/student/assignments/assign-java-2/submit', {
+    method: 'POST',
+    token: studentToken,
+    body: {
+      folderName: 'matrix-folder',
+      notes: 'Binary diagram + clean Java code',
+      files: [
+        {
+          name: 'MatrixSpiral.java',
+          relativePath: '../escape/matrix-folder/src/MatrixSpiral.java',
+          mimeType: 'text/x-java-source',
+          isBinary: false,
+          content: 'public class MatrixSpiral { public static void main(String[] a) { System.out.println("Spiral"); } }',
+          sizeBytes: 96,
+        },
+        {
+          name: 'trace.png',
+          relativePath: 'matrix-folder/trace.png',
+          mimeType: 'image/png',
+          isBinary: true,
+          content: pngBase64,
+          sizeBytes: 8,
+        },
+      ],
+    },
+  });
+  assert.equal(studentSubmit.status, 201);
+  const subId = studentSubmit.json.submission.id as number;
+  const javaFileObj = studentSubmit.json.submission.files[0];
+  const pngFileObj = studentSubmit.json.submission.files[1];
+  assert.ok(!javaFileObj.relativePath.includes('..'), 'Server must strip path traversal segments');
+
+  // Student can download own binary file intact
+  const binRes = await fetch(
+    `${baseUrl}/api/assignments/submissions/${subId}/files/${encodeURIComponent(pngFileObj.id)}/download`,
+    { headers: { Authorization: `Bearer ${studentToken}` } }
+  );
+  assert.equal(binRes.status, 200);
+  assert.ok((binRes.headers.get('content-disposition') || '').includes('attachment'));
+  const binArr = new Uint8Array(await binRes.arrayBuffer());
+  assert.deepEqual(Array.from(binArr.slice(0, 4)), [0x89, 0x50, 0x4e, 0x47]);
+
+  // Student cannot review own submission or issue certificates
+  assert.equal(
+    (
+      await apiRequest(baseUrl, `/api/admin/assignments/submissions/${subId}/review`, {
+        method: 'PATCH',
+        token: studentToken,
+        body: { status: 'APPROVED', feedback: 'Self-approve attempt' },
+      })
+    ).status,
+    403
+  );
+  assert.equal(
+    (
+      await apiRequest(baseUrl, '/api/admin/certificates', {
+        method: 'POST',
+        token: studentToken,
+        body: { studentUserId, programTitle: 'Self Cert' },
+      })
+    ).status,
+    403
+  );
+
+  // =========================================================================
+  // PERSONA 3: Faculty / Admin (Review, Reject w/ Grade Cleanup, Approve, Certs, Blocked from Super Admin)
+  // =========================================================================
+  const facultyReg = await apiRequest(baseUrl, '/api/admin/register', {
+    method: 'POST',
+    body: {
+      username: 'qa_faculty',
+      email: 'qa.faculty@javamastery.test',
+      fullName: 'Prof. QA Faculty',
+      password: 'FacultyQaPass99!',
+      passcode: 'SuperSecret99!',
+    },
+  });
+  assert.equal(facultyReg.status, 201);
+  const facultyToken = facultyReg.json.token as string;
+
+  // Faculty is blocked from Super Admin governance routes
+  assert.equal((await apiRequest(baseUrl, '/api/super-admin/overview', { token: facultyToken })).status, 403);
+  assert.equal(
+    (
+      await apiRequest(baseUrl, '/api/super-admin/users', {
+        method: 'POST',
+        token: facultyToken,
+        body: { fullName: 'X', username: 'x123', email: 'x@test.dev', password: 'Password123!' },
+      })
+    ).status,
+    403
+  );
+
+  // Faculty opens single submission detail inside same window
+  const singleSub = await apiRequest(baseUrl, `/api/admin/assignments/submissions/${subId}`, { token: facultyToken });
+  assert.equal(singleSub.status, 200);
+  assert.equal(singleSub.json.files.length, 2);
+
+  // Faculty approves first with Grade A, then realizes edge case is missing and requests resubmission -> stale grade clears!
+  const approveFirst = await apiRequest(baseUrl, `/api/admin/assignments/submissions/${subId}/review`, {
+    method: 'PATCH',
+    token: facultyToken,
+    body: { status: 'APPROVED', feedback: 'Initial pass', gradeLabel: 'A (92/100)' },
+  });
+  assert.equal(approveFirst.status, 200);
+  assert.equal(approveFirst.json.submission.gradeLabel, 'A (92/100)');
+
+  // Resubmission without meaningful feedback is rejected (400)
+  const missingFeedbackReject = await apiRequest(baseUrl, `/api/admin/assignments/submissions/${subId}/review`, {
+    method: 'PATCH',
+    token: facultyToken,
+    body: { status: 'NEEDS_RESUBMISSION', feedback: 'no' },
+  });
+  assert.equal(missingFeedbackReject.status, 400);
+
+  const rejectWithFeedback = await apiRequest(baseUrl, `/api/admin/assignments/submissions/${subId}/review`, {
+    method: 'PATCH',
+    token: facultyToken,
+    body: { status: 'NEEDS_RESUBMISSION', feedback: 'Please handle 1xN rectangular matrices and resubmit.' },
+  });
+  assert.equal(rejectWithFeedback.status, 200);
+  assert.equal(rejectWithFeedback.json.submission.status, 'NEEDS_RESUBMISSION');
+  assert.equal(rejectWithFeedback.json.submission.gradeLabel, undefined, 'Stale passing grade must clear on NEEDS_RESUBMISSION');
+
+  // Student sees feedback and resubmits v2
+  const studentResub = await apiRequest(baseUrl, '/api/student/assignments/assign-java-2/submit', {
+    method: 'POST',
+    token: studentToken,
+    body: {
+      folderName: 'matrix-folder-v2',
+      notes: 'Fixed 1xN and Mx1 rectangular bounds',
+      files: [
+        {
+          name: 'MatrixSpiral.java',
+          relativePath: 'matrix-folder-v2/src/MatrixSpiral.java',
+          mimeType: 'text/x-java-source',
+          isBinary: false,
+          content: 'public class MatrixSpiral { /* fixed bounds */ }',
+          sizeBytes: 45,
+        },
+      ],
+    },
+  });
+  assert.equal(studentResub.status, 201);
+  assert.equal(studentResub.json.submission.attemptNumber, 2);
+  assert.equal(studentResub.json.submission.history.length, 1);
+  assert.equal(studentResub.json.submission.history[0].statusAtClose, 'NEEDS_RESUBMISSION');
+
+  // Faculty issues certificate to student
+  const facCert = await apiRequest(baseUrl, '/api/admin/certificates', {
+    method: 'POST',
+    token: facultyToken,
+    body: {
+      studentUserId,
+      recipientName: 'QA Fresh Student',
+      programTitle: 'CORE JAVA ALGORITHMS',
+      gradeOrScore: 'Grade A',
+    },
+  });
+  assert.equal(facCert.status, 201);
+  const certId = facCert.json.certificate.id as number;
+
+  // =========================================================================
+  // PERSONA 4: Super Admin (Governance + Records Sync + Submission Review + Cert Edit + Cleanup)
+  // =========================================================================
+  const superLogin = await apiRequest(baseUrl, '/api/super-admin/register', {
+    method: 'POST',
+    body: {
+      username: 'qa_super_admin',
+      email: 'qa.super@javamastery.test',
+      fullName: 'QA Super Admin',
+      password: 'SuperSecret99!',
+      passcode: 'SuperSecret99!',
+    },
+  });
+  assert.equal(superLogin.status, 201);
+  const superToken = superLogin.json.token as string;
+
+  // Super Admin creates a brand new student account and checks it immediately shows in All-Student Records matrix
+  const createdStu = await apiRequest(baseUrl, '/api/super-admin/users', {
+    method: 'POST',
+    token: superToken,
+    body: {
+      fullName: 'Matrix Sync Student',
+      username: 'matrix_sync_stu',
+      email: 'matrix.sync@javamastery.test',
+      password: 'SyncPass123!',
+      role: 'ROLE_USER',
+      planTier: 'FREE',
+    },
+  });
+  assert.equal(createdStu.status, 201);
+  const syncStuId = createdStu.json.user.id as number;
+
+  const recordsAfterCreate = await apiRequest(baseUrl, '/api/admin/assignments/records', { token: superToken });
+  assert.equal(recordsAfterCreate.status, 200);
+  const syncRow = recordsAfterCreate.json.students.find((s: any) => s.studentUserId === syncStuId);
+  assert.ok(syncRow, 'Newly created student must appear immediately in All Student Records matrix');
+  assert.equal(syncRow.submittedCount, 0);
+  assert.equal(syncRow.notSubmittedCount, recordsAfterCreate.json.assignments.length);
+  assert.equal(syncRow.byAssignment['assign-java-1'].status, 'NOT_SUBMITTED');
+
+  // Super Admin reviews and approves student's resubmission and edits Faculty's certificate
+  const superApprove = await apiRequest(baseUrl, `/api/admin/assignments/submissions/${subId}/review`, {
+    method: 'PATCH',
+    token: superToken,
+    body: {
+      status: 'APPROVED',
+      feedback: 'Rectangular matrix bounds verified by Super Admin.',
+      gradeLabel: 'A+ (100/100)',
+    },
+  });
+  assert.equal(superApprove.status, 200);
+  assert.equal(superApprove.json.submission.reviewedByRole, 'ROLE_SUPER_ADMIN');
+
+  const superEditCert = await apiRequest(baseUrl, `/api/admin/certificates/${certId}`, {
+    method: 'PATCH',
+    token: superToken,
+    body: {
+      bannerTitle: 'SUPER ADMIN HONORS AWARD',
+      gradeOrScore: 'With Distinction · 100%',
+    },
+  });
+  assert.equal(superEditCert.status, 200);
+  assert.equal(superEditCert.json.certificate.issuedByRole, 'ROLE_SUPER_ADMIN');
+
+  // Student sees updated certificate in their own portal
+  const studentViewCerts = await apiRequest(baseUrl, '/api/student/certificates', { token: studentToken });
+  assert.equal(studentViewCerts.status, 200);
+  assert.equal(studentViewCerts.json[0].bannerTitle, 'SUPER ADMIN HONORS AWARD');
+
+  // Super Admin deletes QA Fresh Student -> submissions & certificates for that user are cleaned up cleanly
+  const deleteQaStu = await apiRequest(baseUrl, `/api/super-admin/users/${studentUserId}`, {
+    method: 'DELETE',
+    token: superToken,
+  });
+  assert.equal(deleteQaStu.status, 200);
+
+  const recordsAfterDelete = await apiRequest(baseUrl, '/api/admin/assignments/records', { token: superToken });
+  assert.equal(recordsAfterDelete.status, 200);
+  assert.equal(recordsAfterDelete.json.students.some((s: any) => s.studentUserId === studentUserId), false);
+  assert.equal(recordsAfterDelete.json.submissions.some((s: any) => s.studentUserId === studentUserId), false);
+  assert.equal(recordsAfterDelete.json.certificates.some((c: any) => c.studentUserId === studentUserId), false);
+});
+
+
+
 

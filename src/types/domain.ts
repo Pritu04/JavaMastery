@@ -292,3 +292,121 @@ export interface CommunityPost {
   comments: CommunityComment[];
   createdAt: string;
 }
+
+export type AssignmentSubmissionStatus = 'SUBMITTED' | 'NEEDS_RESUBMISSION' | 'APPROVED';
+export type AssignmentRecordCellStatus = 'NOT_SUBMITTED' | AssignmentSubmissionStatus;
+
+export interface AssignmentFileItem {
+  id: string;
+  name: string;
+  relativePath: string;
+  mimeType: string;
+  sizeBytes: number;
+  isBinary: boolean;
+  content: string;
+}
+
+export interface AssignmentSubmissionHistoryEntry {
+  attemptNumber: number;
+  submittedAt: string;
+  notes: string;
+  fileCount: number;
+  folderName?: string;
+  statusAtClose?: AssignmentSubmissionStatus;
+  facultyFeedback?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+}
+
+export interface AssignmentSubmission {
+  id: number;
+  assignmentId: string;
+  assignmentTitle: string;
+  courseSlug: CourseSlug;
+  studentUserId: number;
+  studentUsername: string;
+  studentFullName: string;
+  studentEmail: string;
+  status: AssignmentSubmissionStatus;
+  attemptNumber: number;
+  notes: string;
+  folderName?: string;
+  files: AssignmentFileItem[];
+  facultyFeedback?: string;
+  gradeLabel?: string;
+  reviewedByUserId?: number;
+  reviewedByName?: string;
+  reviewedByRole?: UserRole;
+  reviewedAt?: string;
+  submittedAt: string;
+  updatedAt: string;
+  history: AssignmentSubmissionHistoryEntry[];
+}
+
+export interface StudentCertificate {
+  id: number;
+  certificateCode: string;
+  studentUserId: number;
+  recipientName: string;
+  studentUsername: string;
+  studentEmail: string;
+  certificateHeading: string;
+  bannerTitle: string;
+  contextLine: string;
+  programTitle: string;
+  gradeOrScore: string;
+  organizerLine: string;
+  signatureLabel: string;
+  issueDate: string;
+  remarks?: string;
+  issuedByUserId: number;
+  issuedByName: string;
+  issuedByRole: UserRole;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StudentAssignmentCell {
+  status: AssignmentRecordCellStatus;
+  submissionId?: number;
+  attemptNumber?: number;
+  fileCount?: number;
+  submittedAt?: string;
+  updatedAt?: string;
+  reviewedAt?: string;
+  facultyFeedback?: string;
+  gradeLabel?: string;
+}
+
+export interface StudentAssignmentRecordRow {
+  studentUserId: number;
+  fullName: string;
+  username: string;
+  email: string;
+  planTier: 'FREE' | 'PRO';
+  currentLevel: number;
+  xpPoints: number;
+  submittedCount: number;
+  approvedCount: number;
+  needsResubmissionCount: number;
+  pendingCount: number;
+  notSubmittedCount: number;
+  totalAssignments: number;
+  certificatesCount: number;
+  byAssignment: Record<string, StudentAssignmentCell>;
+}
+
+export interface AssignmentRecordsCatalogItem {
+  id: string;
+  title: string;
+  courseSlug: CourseSlug;
+  difficulty: QuestionDifficulty;
+}
+
+export interface AdminAssignmentRecordsResponse {
+  assignments: AssignmentRecordsCatalogItem[];
+  students: StudentAssignmentRecordRow[];
+  submissions: AssignmentSubmission[];
+  certificates: StudentCertificate[];
+}
+

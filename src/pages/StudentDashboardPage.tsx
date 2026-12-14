@@ -2,13 +2,18 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
 import {
+  AlertTriangle,
   ArrowRight,
   Award,
   BookOpen,
   CheckCircle2,
+  Clock,
   Code2,
+  Eye,
   Flame,
+  FolderUp,
   LayoutGrid,
+  RotateCcw,
   ShieldCheck,
   Swords,
 } from 'lucide-react';
@@ -16,9 +21,13 @@ import { CourseFlowDiagram } from '../components/CourseFlowDiagram';
 import { useAuth } from '../context/AuthContext';
 import { api, ensureArray, extractApiError } from '../services/api';
 import { ALL_TOPICS, COURSES, LEVEL_THRESHOLDS } from '../data/curriculum';
+import { PROGRAMMING_ASSIGNMENTS } from '../data/curriculum/practicePrograms';
 import { DEVSPACE_PROJECTS } from '../data/projects/devspaceProjects';
-import { DailyMission } from '../types/domain';
+import { AssignmentSubmission, DailyMission, StudentCertificate } from '../types/domain';
 import { formatPortalRoleLabel } from '../utils/accessControl';
+import { AssignmentSubmissionModal } from '../components/AssignmentSubmissionModal';
+import { SubmissionViewerModal } from '../components/SubmissionViewerModal';
+import { CertificateStudioModal } from '../components/CertificateStudioModal';
 
 const TOTAL_PROJECT_STEPS = DEVSPACE_PROJECTS.reduce((sum, proj) => sum + proj.steps.length, 0);
 
@@ -27,21 +36,35 @@ export function StudentDashboardPage() {
   const [missions, setMissions] = useState<DailyMission[]>([]);
   const [attempts, setAttempts] = useState<any[]>([]);
   const [streakDates, setStreakDates] = useState<string[]>([]);
+  const [assignmentSubmissions, setAssignmentSubmissions] = useState<AssignmentSubmission[]>([]);
+  const [certificates, setCertificates] = useState<StudentCertificate[]>([]);
+  const [resubmitTarget, setResubmitTarget] = useState<AssignmentSubmission | null>(null);
+  const [viewingSubmission, setViewingSubmission] = useState<AssignmentSubmission | null>(null);
+  const [viewingCert, setViewingCert] = useState<StudentCertificate | null>(null);
   const [loading, setLoading] = useState(false);
   const prefersReducedMotion = useReducedMotion();
 
-  useEffect(() => {
-    if (authLoading || !isAuthenticated || !user?.id) return;
+  const loadStudentWorkspace = () => {
     setLoading(true);
-    api
-      .get('/student/dashboard')
-      .then(({ data }) => {
-        setMissions(ensureArray<DailyMission>(data?.missions));
-        setAttempts(ensureArray(data?.attempts));
-        setStreakDates(ensureArray<string>(data?.streakCalendar));
+    Promise.all([
+      api.get('/student/dashboard'),
+      api.get<AssignmentSubmission[]>('/student/assignments/submissions'),
+      api.get<StudentCertificate[]>('/student/certificates'),
+    ])
+      .then(([dashRes, subRes, certRes]) => {
+        setMissions(ensureArray<DailyMission>(dashRes.data?.missions));
+        setAttempts(ensureArray(dashRes.data?.attempts));
+        setStreakDates(ensureArray<string>(dashRes.data?.streakCalendar));
+        setAssignmentSubmissions(ensureArray<AssignmentSubmission>(subRes.data));
+        setCertificates(ensureArray<StudentCertificate>(certRes.data));
       })
       .catch((err) => notify(extractApiError(err, 'Failed to load dashboard'), 'error'))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    if (authLoading || !isAuthenticated || !user?.id) return;
+    loadStudentWorkspace();
   }, [authLoading, isAuthenticated, user?.id]);
 
   if (authLoading) {
@@ -587,7 +610,204 @@ export function StudentDashboardPage() {
                 </div>
               )}
             </section>
+
+            {/* Assignment Submissions, Resubmission Requests & Official Certificates */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <section className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-2xs dark:border-slate-800 dark:bg-[#0F1624]">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                      My Assignment Submissions
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      {assignmentSubmissions.length} of {PROGRAMMING_ASSIGNMENTS.length} assignments submitted ·{' '}
+                      {assignmentSubmissions.filter((s) => s.status === 'APPROVED').length} approved ·{' '}
+                      {assignmentSubmissions.filter((s) => s.status === 'NEEDS_RESUBMISSION').length} need resubmission
+                    </p>
+                  </div>
+                  <Link
+                    to="/learn?tab=assignments"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#1463F3] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0F52D1] transition-colors"
+                  >
+                    <FolderUp className="h-3.5 w-3.5" />
+                    <span>Submit Assignments</span>
+                  </Link>
+                </div>
+
+                {assignmentSubmissions.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center space-y-2">
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      No assignment files or folders submitted yet. Open Programming Assignments to upload your solution files or folder.
+                    </p>
+                    <Link
+                      to="/learn?tab=assignments"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#1463F3] dark:text-sky-400 hover:underline"
+                    >
+                      Go to Assignments →
+                    </Link>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {assignmentSubmissions.map((sub) => (
+                      <div
+                        key={sub.id}
+                        className={`rounded-xl border p-4 space-y-2.5 text-xs ${
+                          sub.status === 'NEEDS_RESUBMISSION'
+                            ? 'border-amber-300 bg-amber-50/70 dark:border-amber-500/40 dark:bg-amber-950/20'
+                            : sub.status === 'APPROVED'
+                              ? 'border-emerald-200 bg-emerald-50/60 dark:border-emerald-500/35 dark:bg-emerald-950/15'
+                              : 'border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-[#090D16]'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <p className="font-semibold text-sm text-slate-900 dark:text-white">{sub.assignmentTitle}</p>
+                            <p className="text-slate-500 dark:text-slate-400 mt-0.5">
+                              {sub.folderName ? `Folder: ${sub.folderName} · ` : ''}
+                              {sub.files.length} file{sub.files.length === 1 ? '' : 's'} · Attempt #{sub.attemptNumber} · Updated{' '}
+                              {new Date(sub.updatedAt).toLocaleDateString()}
+                            </p>
+                          </div>
+                          {sub.status === 'APPROVED' ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                              <CheckCircle2 className="h-3 w-3" />
+                              Approved{sub.gradeLabel ? ` · ${sub.gradeLabel}` : ''}
+                            </span>
+                          ) : sub.status === 'NEEDS_RESUBMISSION' ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                              <AlertTriangle className="h-3 w-3" />
+                              Resubmit Requested
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-semibold text-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
+                              <Clock className="h-3 w-3" />
+                              Pending Review
+                            </span>
+                          )}
+                        </div>
+
+                        {sub.facultyFeedback && (
+                          <div className="rounded-lg bg-white/80 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 px-3 py-2 text-slate-700 dark:text-slate-200">
+                            <span className="font-semibold">Faculty Note:</span> {sub.facultyFeedback}
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setViewingSubmission(sub)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:border-[#1463F3] hover:text-[#1463F3] dark:border-slate-700 dark:bg-[#0F1624] dark:text-slate-200 cursor-pointer"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>View Files</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setResubmitTarget(sub)}
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold cursor-pointer ${
+                              sub.status === 'NEEDS_RESUBMISSION'
+                                ? 'bg-amber-600 text-white hover:bg-amber-500'
+                                : 'border border-blue-200 bg-blue-50 text-[#1463F3] hover:bg-blue-100 dark:border-blue-500/35 dark:bg-blue-950/35 dark:text-sky-300'
+                            }`}
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            <span>{sub.status === 'NEEDS_RESUBMISSION' ? 'Resubmit Assignment' : 'Update Files'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-2xs dark:border-slate-800 dark:bg-[#0F1624]">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                      My Official Certificates
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Verified credentials issued by Faculty &amp; Super Admin
+                    </p>
+                  </div>
+                  <Award className="h-5 w-5 text-amber-500 shrink-0" />
+                </div>
+
+                {certificates.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                    No certificates issued yet. Complete assignments and submit them for faculty approval to earn your verified certificate.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {certificates.map((cert) => (
+                      <div
+                        key={cert.id}
+                        className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 space-y-2.5 dark:border-amber-500/30 dark:bg-amber-950/15"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="font-mono text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                              {cert.certificateCode}
+                            </p>
+                            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white mt-0.5">
+                              {cert.programTitle}
+                            </h3>
+                            <p className="text-xs text-slate-600 dark:text-slate-300">
+                              {cert.gradeOrScore} · Issued {cert.issueDate}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setViewingCert(cert)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#1463F3] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0F52D1] transition-colors cursor-pointer"
+                        >
+                          <Award className="h-3.5 w-3.5" />
+                          <span>View &amp; Download Certificate</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
       </div>
+
+      <AssignmentSubmissionModal
+        open={Boolean(resubmitTarget)}
+        assignment={
+          resubmitTarget
+            ? PROGRAMMING_ASSIGNMENTS.find((a) => a.id === resubmitTarget.assignmentId) ?? null
+            : null
+        }
+        existingSubmission={resubmitTarget}
+        onClose={() => setResubmitTarget(null)}
+        onSubmitted={(updated) => {
+          setAssignmentSubmissions((prev) => {
+            const idx = prev.findIndex((x) => x.id === updated.id);
+            if (idx >= 0) {
+              const next = [...prev];
+              next[idx] = updated;
+              return next;
+            }
+            return [updated, ...prev];
+          });
+        }}
+      />
+
+      <SubmissionViewerModal
+        submission={viewingSubmission}
+        canReview={false}
+        onRequestResubmit={(sub) => setResubmitTarget(sub)}
+        onClose={() => setViewingSubmission(null)}
+      />
+
+      <CertificateStudioModal
+        open={Boolean(viewingCert)}
+        mode="view"
+        certificate={viewingCert}
+        onClose={() => setViewingCert(null)}
+      />
     </div>
   );
 }

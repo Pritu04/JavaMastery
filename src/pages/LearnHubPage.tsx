@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowRight,
   BookOpen,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Code2,
   Crown,
+  Eye,
   FileCode2,
+  FolderUp,
   Grid3X3,
   Laptop,
   Layers,
@@ -34,8 +38,9 @@ import {
   PROGRAMMING_ASSIGNMENTS,
   ProgrammingAssignmentItem,
 } from '../data/curriculum/practicePrograms';
-import { CourseSlug, TopicItem } from '../types/domain';
+import { AssignmentSubmission, CourseSlug, TopicItem } from '../types/domain';
 import { useAuth } from '../context/AuthContext';
+import { api, ensureArray } from '../services/api';
 import { CodeBlock } from '../components/CodeBlock';
 import { CodePlaygroundWindow } from '../components/CodePlaygroundWindow';
 import { CourseFlowDiagram } from '../components/CourseFlowDiagram';
@@ -43,6 +48,8 @@ import { DeepDivePanel } from '../components/DeepDivePanel';
 import { InternshipRoadmapView } from '../components/InternshipRoadmapView';
 import { MobileSheetModal, useIsMobileViewport } from '../components/MobileSheetModal';
 import { UpgradeModal } from '../components/UpgradeModal';
+import { AssignmentSubmissionModal } from '../components/AssignmentSubmissionModal';
+import { SubmissionViewerModal } from '../components/SubmissionViewerModal';
 import {
   canAccessTopic,
   FREE_LESSON_LIMIT,
@@ -131,7 +138,7 @@ export function LearnHubPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, notify } = useAuth();
   const runnerSectionRef = useRef<HTMLDivElement>(null);
 
   const rawTab = searchParams.get('tab');
@@ -225,6 +232,27 @@ export function LearnHubPage() {
   const [openPracticeIds, setOpenPracticeIds] = useState<Record<string, boolean>>({ 'assign-java-1': true });
   const [assignmentCustomCode, setAssignmentCustomCode] = useState<Record<string, string>>({});
   const [completedAssignments, setCompletedAssignments] = useState<string[]>(() => loadCompletedAssignments());
+  const [submissionsByAssignmentId, setSubmissionsByAssignmentId] = useState<Record<string, AssignmentSubmission>>({});
+  const [submitModalAssignmentId, setSubmitModalAssignmentId] = useState<string | null>(null);
+  const [viewingSubmission, setViewingSubmission] = useState<AssignmentSubmission | null>(null);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setSubmissionsByAssignmentId({});
+      return;
+    }
+    api
+      .get<AssignmentSubmission[]>('/student/assignments/submissions')
+      .then(({ data }) => {
+        const list = ensureArray<AssignmentSubmission>(data);
+        const map: Record<string, AssignmentSubmission> = {};
+        for (const sub of list) {
+          map[sub.assignmentId] = sub;
+        }
+        setSubmissionsByAssignmentId(map);
+      })
+      .catch(() => {});
+  }, [user?.id]);
 
   // Classic Logic Programs state
   const [programCategory, setProgramCategory] = useState<'ALL' | LogicProgramItem['category']>('ALL');
@@ -1098,8 +1126,16 @@ export function LearnHubPage() {
                 })}
               </div>
 
-              <div className="text-xs font-mono text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
-                Completed: {completedAssignmentSet.size} / {PROGRAMMING_ASSIGNMENTS.length} Assignments
+              <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums shrink-0">
+                <span className="text-emerald-700 dark:text-emerald-400">
+                  Completed: {completedAssignmentSet.size} / {PROGRAMMING_ASSIGNMENTS.length}
+                </span>
+                {Object.keys(submissionsByAssignmentId).length > 0 && (
+                  <span className="text-sky-700 dark:text-sky-300">
+                    Submitted: {Object.keys(submissionsByAssignmentId).length} · Approved:{' '}
+                    {Object.values(submissionsByAssignmentId).filter((s) => s.status === 'APPROVED').length}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -1216,6 +1252,7 @@ export function LearnHubPage() {
                 COURSES.find((c) => c.slug === assignment.courseSlug)?.title ?? assignment.courseSlug;
               const runnerInitial = assignmentCustomCode[assignment.id] ?? buildAssignmentStarter(assignment);
               const assignmentNum = assignmentIndexMap.get(assignment.id) ?? 1;
+              const submission = submissionsByAssignmentId[assignment.id] ?? null;
 
               return (
                 <article
@@ -1247,6 +1284,27 @@ export function LearnHubPage() {
                             )}
                           </>
                         )}
+                        {submission && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            {submission.status === 'APPROVED' ? (
+                              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Approved{submission.gradeLabel ? ` (${submission.gradeLabel})` : ''}
+                              </span>
+                            ) : submission.status === 'NEEDS_RESUBMISSION' ? (
+                              <span className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
+                                <AlertTriangle className="h-3.5 w-3.5" />
+                                Resubmission Requested (Attempt #{submission.attemptNumber})
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 font-semibold text-sky-700 dark:text-sky-300">
+                                <Clock className="h-3.5 w-3.5" />
+                                Submitted · Attempt #{submission.attemptNumber} ({submission.files.length} files)
+                              </span>
+                            )}
+                          </>
+                        )}
                       </div>
                       <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">{assignment.title}</h2>
                       <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{assignment.problemStatement}</p>
@@ -1265,6 +1323,33 @@ export function LearnHubPage() {
                       <span>{done ? 'Solved' : 'Mark Completed'}</span>
                     </button>
                   </div>
+
+                  {submission && submission.facultyFeedback && (
+                    <div
+                      className={`rounded-xl border px-4 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        submission.status === 'NEEDS_RESUBMISSION'
+                          ? 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100'
+                          : 'border-emerald-300 bg-emerald-50 text-emerald-950 dark:border-emerald-500/40 dark:bg-emerald-950/25 dark:text-emerald-100'
+                      }`}
+                    >
+                      <div className="space-y-0.5">
+                        <p className="font-semibold">
+                          Faculty Review ({submission.reviewedByName ?? 'Faculty'})
+                        </p>
+                        <p className="leading-relaxed">{submission.facultyFeedback}</p>
+                      </div>
+                      {submission.status === 'NEEDS_RESUBMISSION' && (
+                        <button
+                          type="button"
+                          onClick={() => setSubmitModalAssignmentId(assignment.id)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-500 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          <span>Resubmit Assignment</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   {/* Input / Output + Steps */}
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1293,7 +1378,7 @@ export function LearnHubPage() {
                     </div>
                   </div>
 
-                  {/* Practice Runner + Solution Toggle */}
+                  {/* Practice Runner + Solution Toggle + File/Folder Submission */}
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="button"
@@ -1375,6 +1460,57 @@ export function LearnHubPage() {
                         className="rounded-lg border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-700 hover:border-cyan-500 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-cyan-400 dark:hover:text-white cursor-pointer"
                       >
                         Load Solution into Runner
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!user) {
+                          notify('Please sign in or use Demo Student to submit assignment files or folders.', 'info');
+                          navigate('/auth');
+                          return;
+                        }
+                        if (assignmentLocked) {
+                          openUpgradePrompt({
+                            reason: 'pro-chapter',
+                            title: `Unlock Submission: ${assignment.title}`,
+                            subtitle:
+                              'Upgrade to JavaMastery Pro to submit solutions for all 28 assignments for faculty review and certificates.',
+                            targetUrl: '/learn?tab=assignments',
+                          });
+                          return;
+                        }
+                        setSubmitModalAssignmentId(assignment.id);
+                      }}
+                      className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                        submission?.status === 'NEEDS_RESUBMISSION'
+                          ? 'bg-amber-600 text-white hover:bg-amber-500'
+                          : 'border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/60'
+                      }`}
+                    >
+                      {submission?.status === 'NEEDS_RESUBMISSION' ? (
+                        <RotateCcw className="h-3.5 w-3.5" />
+                      ) : (
+                        <FolderUp className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {submission?.status === 'NEEDS_RESUBMISSION'
+                          ? 'Resubmit Files / Folder'
+                          : submission
+                            ? 'Resubmit / Update Files'
+                            : 'Submit Files / Folder'}
+                      </span>
+                    </button>
+
+                    {submission && (
+                      <button
+                        type="button"
+                        onClick={() => setViewingSubmission(submission)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-[#1463F3] hover:text-[#1463F3] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-sky-400 cursor-pointer"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        <span>View Submitted ({submission.files.length})</span>
                       </button>
                     )}
                   </div>
@@ -2123,6 +2259,35 @@ export function LearnHubPage() {
         subtitle={upgradeModal.subtitle}
         reason={upgradeModal.reason}
         targetUrl={upgradeModal.targetUrl}
+      />
+
+      <AssignmentSubmissionModal
+        open={Boolean(submitModalAssignmentId)}
+        assignment={PROGRAMMING_ASSIGNMENTS.find((a) => a.id === submitModalAssignmentId) ?? null}
+        existingSubmission={submitModalAssignmentId ? submissionsByAssignmentId[submitModalAssignmentId] ?? null : null}
+        editorCode={
+          submitModalAssignmentId
+            ? assignmentCustomCode[submitModalAssignmentId] ??
+              (() => {
+                const found = PROGRAMMING_ASSIGNMENTS.find((a) => a.id === submitModalAssignmentId);
+                return found ? buildAssignmentStarter(found) : undefined;
+              })()
+            : undefined
+        }
+        onClose={() => setSubmitModalAssignmentId(null)}
+        onSubmitted={(updated) => {
+          setSubmissionsByAssignmentId((prev) => ({ ...prev, [updated.assignmentId]: updated }));
+          if (!completedAssignmentSet.has(updated.assignmentId)) {
+            toggleAssignmentDone(updated.assignmentId);
+          }
+        }}
+      />
+
+      <SubmissionViewerModal
+        submission={viewingSubmission}
+        canReview={false}
+        onRequestResubmit={(sub) => setSubmitModalAssignmentId(sub.assignmentId)}
+        onClose={() => setViewingSubmission(null)}
       />
     </div>
   );

@@ -17,6 +17,7 @@ import { RoleAuditLog, UserProfile, UserRole } from '../types/domain';
 import { api, ensureArray, extractApiError } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { formatPortalRoleLabel, isStandardUserRole } from '../utils/accessControl';
+import { FacultyAssignmentsAndCertificates } from '../components/FacultyAssignmentsAndCertificates';
 
 interface SuperAdminStats {
   totalAccounts: number;
@@ -56,6 +57,7 @@ export function SuperAdminDashboardPage() {
   const [accounts, setAccounts] = useState<UserProfile[]>([]);
   const [auditLogs, setAuditLogs] = useState<RoleAuditLog[]>([]);
   const [loadingData, setLoadingData] = useState(false);
+  const [recordsRefreshTick, setRecordsRefreshTick] = useState(0);
 
   // Directory filters & inline delete confirmation
   const [searchQuery, setSearchQuery] = useState('');
@@ -80,6 +82,7 @@ export function SuperAdminDashboardPage() {
       setStats(data?.stats ?? null);
       setAccounts(ensureArray<UserProfile>(data?.users));
       setAuditLogs(ensureArray<RoleAuditLog>(data?.auditLogs));
+      setRecordsRefreshTick((t) => t + 1);
     } catch (err) {
       notify(extractApiError(err, 'Failed to load Super Admin governance data'), 'error');
     } finally {
@@ -477,6 +480,12 @@ export function SuperAdminDashboardPage() {
                 <Shield className="h-4 w-4" />
                 <span>Faculty / Admin Console</span>
               </Link>
+              <a
+                href="#assignments-certificates"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/15 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/25 backdrop-blur-xs transition-colors whitespace-nowrap"
+              >
+                <span>Assignments &amp; Certificates</span>
+              </a>
               <button
                 type="button"
                 onClick={handleSwitchToUser}
@@ -1030,6 +1039,11 @@ export function SuperAdminDashboardPage() {
           </div>
         )}
       </section>
+
+      {/* 6. Student Assignment Submissions, All-Student Records Matrix & Certificates */}
+      <div id="assignments-certificates">
+        <FacultyAssignmentsAndCertificates refreshTrigger={recordsRefreshTick} />
+      </div>
     </div>
   );
 }

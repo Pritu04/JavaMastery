@@ -1,11 +1,28 @@
+import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { Award, CheckCircle2, Lock } from 'lucide-react';
+import { Award, CheckCircle2, Eye, Lock } from 'lucide-react';
 import { ACHIEVEMENTS, LEVEL_THRESHOLDS } from '../data/curriculum';
 import { useAuth } from '../context/AuthContext';
+import { api, ensureArray } from '../services/api';
+import { StudentCertificate } from '../types/domain';
+import { CertificateStudioModal } from '../components/CertificateStudioModal';
 
 export function AchievementsPage() {
-  const { user } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const unlocked = new Set(user?.unlockedAchievementCodes ?? []);
+  const [certificates, setCertificates] = useState<StudentCertificate[]>([]);
+  const [viewingCert, setViewingCert] = useState<StudentCertificate | null>(null);
+
+  useEffect(() => {
+    if (!isAuthenticated || !user?.id) {
+      setCertificates([]);
+      return;
+    }
+    api
+      .get<StudentCertificate[]>('/student/certificates')
+      .then(({ data }) => setCertificates(ensureArray<StudentCertificate>(data)))
+      .catch(() => {});
+  }, [isAuthenticated, user?.id]);
 
   return (
     <div className="mx-auto max-w-6xl p-4 sm:p-6 lg:p-8 space-y-10">
@@ -16,6 +33,63 @@ export function AchievementsPage() {
           Earn badges automatically through verified lesson completions, 100% quiz scores, streaks, and BattleZone podiums.
         </p>
       </div>
+
+      {/* Official Issued Certificates */}
+      {isAuthenticated && (
+        <section className="rounded-2xl border border-amber-200 bg-white p-6 shadow-xs dark:shadow-none dark:border-amber-500/30 dark:bg-[#0B1120] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
+                Official Faculty &amp; Super Admin Certificates
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Download high-resolution A4 PDF, 300 DPI PNG, or SVG copies of your verified credentials.
+              </p>
+            </div>
+            <span className="font-mono text-xs font-semibold text-amber-700 dark:text-amber-300">
+              {certificates.length} Issued
+            </span>
+          </div>
+
+          {certificates.length === 0 ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              No official certificates issued yet. Submit assignments and complete assessments to earn yours.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {certificates.map((cert) => (
+                <div
+                  key={cert.id}
+                  className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 flex flex-col justify-between gap-3 dark:border-amber-500/30 dark:bg-amber-950/15"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-mono font-semibold text-amber-700 dark:text-amber-300">
+                        {cert.certificateCode}
+                      </span>
+                      <span className="text-slate-500 dark:text-slate-400">{cert.issueDate}</span>
+                    </div>
+                    <h3 className="font-display text-base font-bold text-slate-900 dark:text-white mt-1">
+                      {cert.programTitle}
+                    </h3>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                      {cert.recipientName} · {cert.gradeOrScore}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setViewingCert(cert)}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1463F3] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0F52D1] transition-colors cursor-pointer"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    <span>View &amp; Download Certificate</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
         {/* Badge Grid */}
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -83,6 +157,13 @@ export function AchievementsPage() {
             })}
           </div>
         </section>
+
+      <CertificateStudioModal
+        open={Boolean(viewingCert)}
+        mode="view"
+        certificate={viewingCert}
+        onClose={() => setViewingCert(null)}
+      />
     </div>
   );
 }

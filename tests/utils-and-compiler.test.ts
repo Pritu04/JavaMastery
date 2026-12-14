@@ -45,11 +45,18 @@ import {
   trackRouteVisit,
 } from '../src/utils/navigationHistory.ts';
 import { extractJavaClassName } from '../src/utils/intellijExport.ts';
+import {
+  base64ToUint8Array,
+  buildSubmissionZipBytes,
+  formatBytes,
+  isLikelyTextFile,
+  readBrowserFilesForSubmission,
+} from '../src/utils/assignmentFiles.ts';
 import { ensureArray, extractApiError, getInMemoryToken, setInMemoryToken } from '../src/services/api.ts';
 import { ALL_TOPICS } from '../src/data/curriculum/index.ts';
 import { LOGIC_PROGRAMS, PATTERN_PROGRAMS, PROGRAMMING_ASSIGNMENTS } from '../src/data/curriculum/practicePrograms.ts';
 import { DEVSPACE_PROJECTS } from '../src/data/projects/devspaceProjects.ts';
-import type { UserProfile } from '../src/types/domain.ts';
+import type { AssignmentSubmission, UserProfile } from '../src/types/domain.ts';
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>();
@@ -399,3 +406,68 @@ test('roleTheme, inviteLink, navigationHistory, intellijExport, and api utilitie
     }
   }
 });
+
+test('assignmentFiles filters build artifacts, reads text & binary folder files, and builds valid ZIP archives', async () => {
+  assert.equal(isLikelyTextFile({ name: 'Main.java', type: '' }), true);
+  assert.equal(isLikelyTextFile({ name: 'pom.xml', type: '' }), true);
+  assert.equal(isLikelyTextFile({ name: 'diagram.png', type: 'image/png' }), false);
+  assert.equal(formatBytes(0), '0 B');
+  assert.equal(formatBytes(512), '512 B');
+  assert.equal(formatBytes(2048), '2.0 KB');
+  assert.equal(formatBytes(2 * 1024 * 1024), '2.00 MB');
+
+  const javaFile = new File(['public class App {}'], 'App.java', { type: 'text/x-java-source' });
+  Object.defineProperty(javaFile, 'webkitRelativePath', { value: 'student-hw/src/App.java' });
+
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+  const pngFile = new File([pngBytes], 'output.png', { type: 'image/png' });
+  Object.defineProperty(pngFile, 'webkitRelativePath', { value: 'student-hw/docs/output.png' });
+
+  const ignoredNodeModule = new File(['module.exports = {};'], 'index.js', { type: 'text/javascript' });
+  Object.defineProperty(ignoredNodeModule, 'webkitRelativePath', { value: 'student-hw/node_modules/pkg/index.js' });
+
+  const ignoredDsStore = new File(['junk'], '.DS_Store', { type: 'application/octet-stream' });
+  Object.defineProperty(ignoredDsStore, 'webkitRelativePath', { value: 'student-hw/.DS_Store' });
+
+  const parsed = await readBrowserFilesForSubmission([javaFile, pngFile, ignoredNodeModule, ignoredDsStore]);
+  assert.equal(parsed.folderName, 'student-hw');
+  assert.equal(parsed.files.length, 2);
+  assert.equal(parsed.files[0].relativePath, 'student-hw/src/App.java');
+  assert.equal(parsed.files[0].isBinary, false);
+  assert.equal(parsed.files[0].content, 'public class App {}');
+  assert.equal(parsed.files[1].relativePath, 'student-hw/docs/output.png');
+  assert.equal(parsed.files[1].isBinary, true);
+  assert.deepEqual(Array.from(base64ToUint8Array(parsed.files[1].content)), [0x89, 0x50, 0x4e, 0x47]);
+
+  await assert.rejects(() => readBrowserFilesForSubmission([]), /at least one file/i);
+
+  const mockSubmission: AssignmentSubmission = {
+    id: 1,
+    assignmentId: 'assign-java-1',
+    assignmentTitle: 'Two-Sum HashMap Solver',
+    courseSlug: 'core-java',
+    studentUserId: 10,
+    studentUsername: 'test_student',
+    studentFullName: 'Test Student',
+    studentEmail: 'test@student.dev',
+    status: 'SUBMITTED',
+    attemptNumber: 1,
+    notes: 'Test ZIP',
+    folderName: 'student-hw',
+    files: parsed.files,
+    submittedAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    history: [],
+  };
+
+  const zipBytes = buildSubmissionZipBytes(mockSubmission);
+  const dv = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
+  // First entry local file header signature PK\x03\x04
+  assert.equal(dv.getUint32(0, true), 0x04034b50);
+  // End of central directory signature PK\x05\x06 at last 22 bytes
+  const eocdOffset = zipBytes.length - 22;
+  assert.equal(dv.getUint32(eocdOffset, true), 0x06054b50);
+  assert.equal(dv.getUint16(eocdOffset + 8, true), 2);
+  assert.equal(dv.getUint16(eocdOffset + 10, true), 2);
+});
+

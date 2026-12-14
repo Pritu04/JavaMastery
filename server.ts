@@ -14,6 +14,7 @@ import {
   LEVEL_THRESHOLDS,
 } from './src/data/curriculum/index.ts';
 import { DEVSPACE_PROJECTS } from './src/data/projects/devspaceProjects.ts';
+import { PROGRAMMING_ASSIGNMENTS } from './src/data/curriculum/practicePrograms.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = process.env.JM_DATA_DIR ? path.resolve(process.env.JM_DATA_DIR) : path.resolve('.data');
@@ -248,6 +249,78 @@ interface ServerPost {
   createdAt: string;
 }
 
+interface ServerAssignmentFileItem {
+  id: string;
+  name: string;
+  relativePath: string;
+  mimeType: string;
+  sizeBytes: number;
+  isBinary: boolean;
+  content: string;
+}
+
+type ServerAssignmentStatus = 'SUBMITTED' | 'NEEDS_RESUBMISSION' | 'APPROVED';
+
+interface ServerAssignmentHistoryEntry {
+  attemptNumber: number;
+  submittedAt: string;
+  notes: string;
+  fileCount: number;
+  folderName?: string;
+  statusAtClose?: ServerAssignmentStatus;
+  facultyFeedback?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+}
+
+interface ServerAssignmentSubmission {
+  id: number;
+  assignmentId: string;
+  assignmentTitle: string;
+  courseSlug: 'core-java' | 'advanced-java' | 'sql' | 'react-js';
+  studentUserId: number;
+  studentUsername: string;
+  studentFullName: string;
+  studentEmail: string;
+  status: ServerAssignmentStatus;
+  attemptNumber: number;
+  notes: string;
+  folderName?: string;
+  files: ServerAssignmentFileItem[];
+  facultyFeedback?: string;
+  gradeLabel?: string;
+  reviewedByUserId?: number;
+  reviewedByName?: string;
+  reviewedByRole?: 'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN';
+  reviewedAt?: string;
+  submittedAt: string;
+  updatedAt: string;
+  history: ServerAssignmentHistoryEntry[];
+}
+
+interface ServerStudentCertificate {
+  id: number;
+  certificateCode: string;
+  studentUserId: number;
+  recipientName: string;
+  studentUsername: string;
+  studentEmail: string;
+  certificateHeading: string;
+  bannerTitle: string;
+  contextLine: string;
+  programTitle: string;
+  gradeOrScore: string;
+  organizerLine: string;
+  signatureLabel: string;
+  issueDate: string;
+  remarks?: string;
+  issuedByUserId: number;
+  issuedByName: string;
+  issuedByRole: 'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN';
+  createdAt: string;
+  updatedAt: string;
+}
+
 export function computeLevel(xp: number): { level: number; title: string } {
   let matched = LEVEL_THRESHOLDS[0];
   for (const t of LEVEL_THRESHOLDS) {
@@ -262,6 +335,8 @@ let nextCompId = 1;
 let nextPostId = 1;
 let nextCommentId = 1;
 let nextAuditId = 1;
+let nextSubmissionId = 1;
+let nextCertificateId = 1;
 
 const usersById = new Map<number, ServerUser>();
 const usersByEmail = new Map<string, ServerUser>();
@@ -270,6 +345,8 @@ const customQuestionsByTopic = new Map<string, InternalQuizQuestion[]>();
 const competitionsById = new Map<number, ServerCompetition>();
 const communityPosts: ServerPost[] = [];
 const auditLogs: AuditLogEntry[] = [];
+const assignmentSubmissions: ServerAssignmentSubmission[] = [];
+const studentCertificates: ServerStudentCertificate[] = [];
 const customTopicOverrides = new Map<string, { title: string; introduction: string; difficulty: 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED' }>();
 
 // Admin & Super Admin claim state (securecoder-persona compliant)
@@ -481,6 +558,139 @@ communityPosts.push(
   }
 );
 
+// Seed realistic initial assignment submissions for immediate Faculty/Student preview
+const firstAssign = PROGRAMMING_ASSIGNMENTS[0];
+const secondAssign = PROGRAMMING_ASSIGNMENTS[1];
+if (firstAssign && secondAssign) {
+  assignmentSubmissions.push(
+    {
+      id: nextSubmissionId++,
+      assignmentId: firstAssign.id,
+      assignmentTitle: firstAssign.title,
+      courseSlug: firstAssign.courseSlug,
+      studentUserId: demoStudent.id,
+      studentUsername: demoStudent.username,
+      studentFullName: demoStudent.fullName,
+      studentEmail: demoStudent.email,
+      status: 'SUBMITTED',
+      attemptNumber: 1,
+      notes: 'Submitted complete Java solution folder with helper methods and sample test output.',
+      folderName: 'assignment-1-number-analyzer',
+      files: [
+        {
+          id: 'seed-f1',
+          name: 'NumberAnalyzerAssignment.java',
+          relativePath: 'assignment-1-number-analyzer/src/NumberAnalyzerAssignment.java',
+          mimeType: 'text/x-java-source',
+          sizeBytes: Buffer.byteLength(firstAssign.solutionCode, 'utf8'),
+          isBinary: false,
+          content: firstAssign.solutionCode,
+        },
+        {
+          id: 'seed-f2',
+          name: 'README.md',
+          relativePath: 'assignment-1-number-analyzer/README.md',
+          mimeType: 'text/markdown',
+          sizeBytes: 120,
+          isBinary: false,
+          content: `# ${firstAssign.title}\n\nStudent: ${demoStudent.fullName}\nStatus: Tested locally with JDK 21.\n`,
+        },
+      ],
+      submittedAt: new Date(Date.now() - 7200 * 1000).toISOString(),
+      updatedAt: new Date(Date.now() - 7200 * 1000).toISOString(),
+      history: [],
+    },
+    {
+      id: nextSubmissionId++,
+      assignmentId: secondAssign.id,
+      assignmentTitle: secondAssign.title,
+      courseSlug: secondAssign.courseSlug,
+      studentUserId: demoStudent.id,
+      studentUsername: demoStudent.username,
+      studentFullName: demoStudent.fullName,
+      studentEmail: demoStudent.email,
+      status: 'NEEDS_RESUBMISSION',
+      attemptNumber: 1,
+      notes: 'Initial star pyramid draft submitted.',
+      files: [
+        {
+          id: 'seed-f3',
+          name: 'PatternAssignment.java',
+          relativePath: 'PatternAssignment.java',
+          mimeType: 'text/x-java-source',
+          sizeBytes: 245,
+          isBinary: false,
+          content: `public class PatternAssignment {\n    public static void main(String[] args) {\n        for (int i = 1; i <= 4; i++) {\n            System.out.println("*".repeat(i));\n        }\n    }\n}\n`,
+        },
+      ],
+      facultyFeedback: 'Please include both printPyramid(int rows) with centered spaces AND printFloydsTriangle(int rows), then resubmit.',
+      reviewedByUserId: 0,
+      reviewedByName: 'Prof. Kavita Rao',
+      reviewedByRole: 'ROLE_ADMIN',
+      reviewedAt: new Date(Date.now() - 3600 * 1000).toISOString(),
+      submittedAt: new Date(Date.now() - 10800 * 1000).toISOString(),
+      updatedAt: new Date(Date.now() - 3600 * 1000).toISOString(),
+      history: [],
+    },
+    {
+      id: nextSubmissionId++,
+      assignmentId: firstAssign.id,
+      assignmentTitle: firstAssign.title,
+      courseSlug: firstAssign.courseSlug,
+      studentUserId: peer1.id,
+      studentUsername: peer1.username,
+      studentFullName: peer1.fullName,
+      studentEmail: peer1.email,
+      status: 'APPROVED',
+      attemptNumber: 1,
+      notes: 'Implemented prime check up to sqrt(n) and Fibonacci loop.',
+      files: [
+        {
+          id: 'seed-f4',
+          name: 'NumberAnalyzerAssignment.java',
+          relativePath: 'NumberAnalyzerAssignment.java',
+          mimeType: 'text/x-java-source',
+          sizeBytes: Buffer.byteLength(firstAssign.solutionCode, 'utf8'),
+          isBinary: false,
+          content: firstAssign.solutionCode,
+        },
+      ],
+      facultyFeedback: 'Clean helper decomposition and optimal O(sqrt(n)) prime check!',
+      gradeLabel: 'Grade A+ · 100/100',
+      reviewedByUserId: 0,
+      reviewedByName: 'Prof. Kavita Rao',
+      reviewedByRole: 'ROLE_ADMIN',
+      reviewedAt: new Date(Date.now() - 1800 * 1000).toISOString(),
+      submittedAt: new Date(Date.now() - 14400 * 1000).toISOString(),
+      updatedAt: new Date(Date.now() - 1800 * 1000).toISOString(),
+      history: [],
+    }
+  );
+}
+
+studentCertificates.push({
+  id: nextCertificateId++,
+  certificateCode: 'JM-CERT-2026-0001',
+  studentUserId: peer1.id,
+  recipientName: peer1.fullName,
+  studentUsername: peer1.username,
+  studentEmail: peer1.email,
+  certificateHeading: 'CERTIFICATE OF COMPLETION',
+  bannerTitle: 'JAVA MASTERY GRADUATE',
+  contextLine: 'for successfully completing assignments, labs, and assessments in',
+  programTitle: 'FULL-STACK JAVA & SPRING BOOT PROGRAM',
+  gradeOrScore: 'With Distinction · Grade A+',
+  organizerLine: 'Issued by Priti Gaikwad · JavaMastery Academy',
+  signatureLabel: 'Faculty & Program Director',
+  issueDate: new Date().toISOString().slice(0, 10),
+  remarks: 'Verified full-stack capstone and Core Java mastery.',
+  issuedByUserId: 0,
+  issuedByName: 'Prof. Kavita Rao',
+  issuedByRole: 'ROLE_ADMIN',
+  createdAt: new Date(Date.now() - 3600 * 1000).toISOString(),
+  updatedAt: new Date(Date.now() - 3600 * 1000).toISOString(),
+});
+
 // --- Lightweight Disk Persistence for Users, Admin/Super-Admin Claims, Audit Logs & Party Competitions ---
 function savePersistedState() {
   if (!persistenceEnabled) return;
@@ -492,11 +702,15 @@ function savePersistedState() {
       nextAuditId,
       nextPostId,
       nextCommentId,
+      nextSubmissionId,
+      nextCertificateId,
       adminClaimedHash,
       adminClaimEmail,
       superAdminClaimedHash,
       superAdminClaimEmail,
       auditLogs,
+      assignmentSubmissions,
+      studentCertificates,
       communityPosts: communityPosts.map((p) => ({
         id: p.id,
         userId: p.userId,
@@ -631,6 +845,24 @@ function loadPersistedState() {
       }
       if (typeof raw.nextPostId === 'number') nextPostId = raw.nextPostId;
       if (typeof raw.nextCommentId === 'number') nextCommentId = raw.nextCommentId;
+    }
+    if (Array.isArray(raw.assignmentSubmissions)) {
+      assignmentSubmissions.length = 0;
+      for (const s of raw.assignmentSubmissions) {
+        if (s && typeof s.assignmentId === 'string' && Array.isArray(s.files)) {
+          assignmentSubmissions.push(s);
+        }
+      }
+      if (typeof raw.nextSubmissionId === 'number') nextSubmissionId = raw.nextSubmissionId;
+    }
+    if (Array.isArray(raw.studentCertificates)) {
+      studentCertificates.length = 0;
+      for (const cert of raw.studentCertificates) {
+        if (cert && typeof cert.certificateCode === 'string') {
+          studentCertificates.push(cert);
+        }
+      }
+      if (typeof raw.nextCertificateId === 'number') nextCertificateId = raw.nextCertificateId;
     }
   } catch {
     // Ignore corrupted state file and use clean seed data
@@ -1058,7 +1290,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     }
     next();
   });
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '25mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, status: 'UP', uptimeSeconds: Math.round(process.uptime()) });
@@ -1712,6 +1944,16 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     }
     usersById.delete(target.id);
     usersByEmail.delete(target.email);
+    for (let i = assignmentSubmissions.length - 1; i >= 0; i--) {
+      if (assignmentSubmissions[i].studentUserId === target.id) {
+        assignmentSubmissions.splice(i, 1);
+      }
+    }
+    for (let i = studentCertificates.length - 1; i >= 0; i--) {
+      if (studentCertificates[i].studentUserId === target.id) {
+        studentCertificates.splice(i, 1);
+      }
+    }
     appendAuditLog({
       actorUserId: actor.id,
       actorEmail: actor.email,
@@ -2822,6 +3064,448 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       difficulty: difficulty === 'BEGINNER' || difficulty === 'INTERMEDIATE' || difficulty === 'ADVANCED' ? difficulty : topic.difficulty,
     });
     res.json({ updated: true });
+  });
+
+  // --- Assignment File/Folder Submissions, Review, Resubmissions & Student Records Matrix ---
+  function sanitizeSubmissionPath(rawPath: string, fallbackName: string): string {
+    const cleaned = String(rawPath || fallbackName || 'submission.txt')
+      .replace(/\\/g, '/')
+      .split('/')
+      .filter((seg) => seg && seg !== '.' && seg !== '..')
+      .join('/');
+    return cleaned || 'submission.txt';
+  }
+
+  function sanitizeSubmissionFiles(rawFiles: unknown): { files: ServerAssignmentFileItem[]; error?: string } {
+    if (!Array.isArray(rawFiles) || rawFiles.length === 0) {
+      return { files: [], error: 'Attach at least one file or folder to submit the assignment.' };
+    }
+    if (rawFiles.length > 80) {
+      return { files: [], error: 'Maximum 80 files allowed per assignment submission.' };
+    }
+    const normalized: ServerAssignmentFileItem[] = [];
+    let totalBytes = 0;
+    for (let i = 0; i < rawFiles.length; i++) {
+      const f = rawFiles[i] as Record<string, unknown>;
+      if (!f || typeof f !== 'object') continue;
+      const rawName = String(f.name ?? `file-${i + 1}.txt`).trim();
+      const safeName = path.basename(rawName.replace(/\\/g, '/')) || `file-${i + 1}.txt`;
+      const relPath = sanitizeSubmissionPath(String(f.relativePath ?? safeName), safeName);
+      const isBinary = Boolean(f.isBinary);
+      const content = typeof f.content === 'string' ? f.content : '';
+      const approxBytes = isBinary ? Math.floor((content.length * 3) / 4) : Buffer.byteLength(content, 'utf8');
+      totalBytes += approxBytes;
+      if (totalBytes > 15 * 1024 * 1024) {
+        return { files: [], error: 'Total submission size exceeds the 15 MB limit.' };
+      }
+      normalized.push({
+        id: `file-${Date.now()}-${i}-${crypto.randomBytes(3).toString('hex')}`,
+        name: safeName,
+        relativePath: relPath,
+        mimeType: String(f.mimeType || (isBinary ? 'application/octet-stream' : 'text/plain')),
+        sizeBytes: typeof f.sizeBytes === 'number' && f.sizeBytes >= 0 ? f.sizeBytes : approxBytes,
+        isBinary,
+        content,
+      });
+    }
+    if (normalized.length === 0) {
+      return { files: [], error: 'Attach at least one valid file to submit.' };
+    }
+    return { files: normalized };
+  }
+
+  app.get('/api/student/assignments/submissions', requireAuth, (req: AuthedRequest, res) => {
+    const uid = req.user!.id;
+    const mine = assignmentSubmissions
+      .filter((s) => s.studentUserId === uid)
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    res.json(mine);
+  });
+
+  app.post('/api/student/assignments/:assignmentId/submit', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.user!;
+    const assignmentId = String(req.params.assignmentId ?? '').trim();
+    const assignment = PROGRAMMING_ASSIGNMENTS.find((a) => a.id === assignmentId);
+    if (!assignment) {
+      res.status(404).json({ error: 'Assignment not found' });
+      return;
+    }
+
+    const { files: rawFiles, notes, folderName } = req.body ?? {};
+    const parsed = sanitizeSubmissionFiles(rawFiles);
+    if (parsed.error) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+
+    const cleanNotes = String(notes ?? '').trim().slice(0, 2000);
+    const cleanFolder = folderName ? String(folderName).trim().slice(0, 120) : undefined;
+    const nowIso = new Date().toISOString();
+
+    const existing = assignmentSubmissions.find(
+      (s) => s.studentUserId === user.id && s.assignmentId === assignment.id
+    );
+
+    let savedSubmission: ServerAssignmentSubmission;
+    if (existing) {
+      existing.history.unshift({
+        attemptNumber: existing.attemptNumber,
+        submittedAt: existing.submittedAt,
+        notes: existing.notes,
+        fileCount: existing.files.length,
+        folderName: existing.folderName,
+        statusAtClose: existing.status,
+        facultyFeedback: existing.facultyFeedback,
+        reviewedByName: existing.reviewedByName,
+        reviewedAt: existing.reviewedAt,
+      });
+      existing.attemptNumber += 1;
+      existing.status = 'SUBMITTED';
+      existing.notes = cleanNotes;
+      existing.folderName = cleanFolder;
+      existing.files = parsed.files;
+      existing.facultyFeedback = undefined;
+      existing.gradeLabel = undefined;
+      existing.reviewedByUserId = undefined;
+      existing.reviewedByName = undefined;
+      existing.reviewedByRole = undefined;
+      existing.reviewedAt = undefined;
+      existing.submittedAt = nowIso;
+      existing.updatedAt = nowIso;
+      existing.studentFullName = user.fullName;
+      existing.studentUsername = user.username;
+      existing.studentEmail = user.email;
+      savedSubmission = existing;
+    } else {
+      savedSubmission = {
+        id: nextSubmissionId++,
+        assignmentId: assignment.id,
+        assignmentTitle: assignment.title,
+        courseSlug: assignment.courseSlug,
+        studentUserId: user.id,
+        studentUsername: user.username,
+        studentFullName: user.fullName,
+        studentEmail: user.email,
+        status: 'SUBMITTED',
+        attemptNumber: 1,
+        notes: cleanNotes,
+        folderName: cleanFolder,
+        files: parsed.files,
+        submittedAt: nowIso,
+        updatedAt: nowIso,
+        history: [],
+      };
+      assignmentSubmissions.unshift(savedSubmission);
+    }
+
+    const xpAwarded = awardXpIdempotent(user, 'ASSIGNMENT_SUBMIT', assignment.id, 30);
+    savePersistedState();
+    res.status(201).json({
+      submission: savedSubmission,
+      xpAwarded,
+      user: serializeUser(user),
+    });
+  });
+
+  app.get('/api/assignments/submissions/:id/files/:fileId/download', requireAuth, (req: AuthedRequest, res) => {
+    const subId = Number(req.params.id);
+    const fileId = String(req.params.fileId ?? '');
+    const sub = assignmentSubmissions.find((s) => s.id === subId);
+    if (!sub) {
+      res.status(404).json({ error: 'Submission not found' });
+      return;
+    }
+    const actor = req.user!;
+    if (sub.studentUserId !== actor.id && !isAdminRole(actor.role)) {
+      res.status(403).json({ error: 'You do not have permission to download files from this submission' });
+      return;
+    }
+    const file = sub.files.find((f) => f.id === fileId);
+    if (!file) {
+      res.status(404).json({ error: 'File not found in submission' });
+      return;
+    }
+    const safeFilename = path.basename(file.name).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const buf = file.isBinary ? Buffer.from(file.content, 'base64') : Buffer.from(file.content, 'utf8');
+    res.setHeader('Content-Type', file.mimeType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+    res.send(buf);
+  });
+
+  app.get('/api/admin/assignments/records', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+    const maskDemo = Boolean(
+      req.isDemoPreview && (process.env.ADMIN_PASSCODE?.trim() || process.env.SUPER_ADMIN_PASSCODE?.trim())
+    );
+    const assignmentsCatalog = PROGRAMMING_ASSIGNMENTS.map((a) => ({
+      id: a.id,
+      title: a.title,
+      courseSlug: a.courseSlug,
+      difficulty: a.difficulty,
+    }));
+
+    const studentAccounts = Array.from(usersById.values())
+      .filter((u) => normalizeRole(u.role) === 'ROLE_USER')
+      .sort((a, b) => a.fullName.localeCompare(b.fullName));
+
+    const students = studentAccounts.map((student) => {
+      const byAssignment: Record<string, any> = {};
+      let submittedCount = 0;
+      let approvedCount = 0;
+      let needsResubmissionCount = 0;
+      let pendingCount = 0;
+
+      for (const a of assignmentsCatalog) {
+        const sub = assignmentSubmissions.find(
+          (s) => s.studentUserId === student.id && s.assignmentId === a.id
+        );
+        if (sub) {
+          submittedCount++;
+          if (sub.status === 'APPROVED') approvedCount++;
+          else if (sub.status === 'NEEDS_RESUBMISSION') needsResubmissionCount++;
+          else pendingCount++;
+          byAssignment[a.id] = {
+            status: sub.status,
+            submissionId: sub.id,
+            attemptNumber: sub.attemptNumber,
+            fileCount: sub.files.length,
+            submittedAt: sub.submittedAt,
+            updatedAt: sub.updatedAt,
+            reviewedAt: sub.reviewedAt,
+            facultyFeedback: sub.facultyFeedback,
+            gradeLabel: sub.gradeLabel,
+          };
+        } else {
+          byAssignment[a.id] = { status: 'NOT_SUBMITTED' };
+        }
+      }
+
+      const certsForStudent = studentCertificates.filter((c) => c.studentUserId === student.id);
+      return {
+        studentUserId: student.id,
+        fullName: student.fullName,
+        username: student.username,
+        email: maskDemo ? maskEmailForDemo(student.email) : student.email,
+        planTier: student.planTier ?? 'FREE',
+        currentLevel: student.currentLevel,
+        xpPoints: student.xpPoints,
+        submittedCount,
+        approvedCount,
+        needsResubmissionCount,
+        pendingCount,
+        notSubmittedCount: Math.max(0, assignmentsCatalog.length - submittedCount),
+        totalAssignments: assignmentsCatalog.length,
+        certificatesCount: certsForStudent.length,
+        byAssignment,
+      };
+    });
+
+    const safeSubmissions = assignmentSubmissions
+      .slice()
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+      .map((s) => (maskDemo ? { ...s, studentEmail: maskEmailForDemo(s.studentEmail) } : s));
+
+    const safeCertificates = studentCertificates
+      .slice()
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+      .map((c) => (maskDemo ? { ...c, studentEmail: maskEmailForDemo(c.studentEmail) } : c));
+
+    res.json({
+      assignments: assignmentsCatalog,
+      students,
+      submissions: safeSubmissions,
+      certificates: safeCertificates,
+    });
+  });
+
+  app.get('/api/admin/assignments/submissions/:id', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+    const sub = assignmentSubmissions.find((s) => s.id === Number(req.params.id));
+    if (!sub) {
+      res.status(404).json({ error: 'Submission not found' });
+      return;
+    }
+    const maskDemo = Boolean(
+      req.isDemoPreview && (process.env.ADMIN_PASSCODE?.trim() || process.env.SUPER_ADMIN_PASSCODE?.trim())
+    );
+    res.json(maskDemo ? { ...sub, studentEmail: maskEmailForDemo(sub.studentEmail) } : sub);
+  });
+
+  app.patch('/api/admin/assignments/submissions/:id/review', requireAuth, requireAdmin, requireLiveAdminMutation, (req: AuthedRequest, res) => {
+    const sub = assignmentSubmissions.find((s) => s.id === Number(req.params.id));
+    if (!sub) {
+      res.status(404).json({ error: 'Submission not found' });
+      return;
+    }
+    const { status, feedback, gradeLabel } = req.body ?? {};
+    if (status !== 'APPROVED' && status !== 'NEEDS_RESUBMISSION') {
+      res.status(400).json({ error: 'Review status must be APPROVED or NEEDS_RESUBMISSION' });
+      return;
+    }
+    const cleanFeedback = String(feedback ?? '').trim().slice(0, 2000);
+    if (status === 'NEEDS_RESUBMISSION' && cleanFeedback.length < 3) {
+      res.status(400).json({ error: 'Please provide feedback explaining what needs to be fixed before requesting resubmission.' });
+      return;
+    }
+
+    const actor = req.user!;
+    const nowIso = new Date().toISOString();
+    sub.status = status;
+    sub.facultyFeedback = cleanFeedback || (status === 'APPROVED' ? 'Approved by Faculty.' : undefined);
+    sub.gradeLabel = gradeLabel
+      ? String(gradeLabel).trim().slice(0, 60)
+      : status === 'NEEDS_RESUBMISSION'
+        ? undefined
+        : sub.gradeLabel;
+    sub.reviewedByUserId = actor.id;
+    sub.reviewedByName = actor.fullName;
+    sub.reviewedByRole = actor.role;
+    sub.reviewedAt = nowIso;
+    sub.updatedAt = nowIso;
+
+    if (status === 'APPROVED') {
+      const student = usersById.get(sub.studentUserId);
+      if (student) {
+        awardXpIdempotent(student, 'ASSIGNMENT_APPROVED', sub.assignmentId, 50);
+      }
+    }
+
+    savePersistedState();
+    res.json({ submission: sub });
+  });
+
+  // --- Certificates (Issued, Edited, Viewed by Faculty & Super Admin; Viewed/Downloaded by Students) ---
+  app.get('/api/student/certificates', requireAuth, (req: AuthedRequest, res) => {
+    const uid = req.user!.id;
+    const mine = studentCertificates
+      .filter((c) => c.studentUserId === uid)
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    res.json(mine);
+  });
+
+  app.get('/api/admin/certificates', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
+    const maskDemo = Boolean(
+      req.isDemoPreview && (process.env.ADMIN_PASSCODE?.trim() || process.env.SUPER_ADMIN_PASSCODE?.trim())
+    );
+    const list = studentCertificates
+      .slice()
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+      .map((c) => (maskDemo ? { ...c, studentEmail: maskEmailForDemo(c.studentEmail) } : c));
+    res.json(list);
+  });
+
+  app.post('/api/admin/certificates', requireAuth, requireAdmin, requireLiveAdminMutation, (req: AuthedRequest, res) => {
+    const actor = req.user!;
+    const {
+      studentUserId,
+      recipientName,
+      certificateHeading,
+      bannerTitle,
+      contextLine,
+      programTitle,
+      gradeOrScore,
+      organizerLine,
+      signatureLabel,
+      issueDate,
+      remarks,
+    } = req.body ?? {};
+
+    const student = usersById.get(Number(studentUserId));
+    if (!student) {
+      res.status(404).json({ error: 'Selected student account was not found' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const certId = nextCertificateId++;
+    const code = `JM-CERT-${new Date().getFullYear()}-${String(certId).padStart(4, '0')}`;
+    const cert: ServerStudentCertificate = {
+      id: certId,
+      certificateCode: code,
+      studentUserId: student.id,
+      recipientName: String(recipientName ?? student.fullName).trim() || student.fullName,
+      studentUsername: student.username,
+      studentEmail: student.email,
+      certificateHeading: String(certificateHeading ?? 'CERTIFICATE OF COMPLETION').trim() || 'CERTIFICATE OF COMPLETION',
+      bannerTitle: String(bannerTitle ?? 'JAVA MASTERY GRADUATE').trim() || 'JAVA MASTERY GRADUATE',
+      contextLine:
+        String(contextLine ?? 'for successfully completing required assignments and assessments in').trim() ||
+        'for successfully completing required assignments and assessments in',
+      programTitle:
+        String(programTitle ?? 'FULL-STACK JAVA & SPRING BOOT PROGRAM').trim() ||
+        'FULL-STACK JAVA & SPRING BOOT PROGRAM',
+      gradeOrScore: String(gradeOrScore ?? 'With Distinction · Grade A+').trim(),
+      organizerLine:
+        String(organizerLine ?? `Issued by ${actor.fullName} · JavaMastery Academy`).trim() ||
+        `Issued by ${actor.fullName}`,
+      signatureLabel: String(signatureLabel ?? 'Faculty / Program Director').trim() || 'Faculty / Program Director',
+      issueDate: String(issueDate ?? nowIso.slice(0, 10)).trim() || nowIso.slice(0, 10),
+      remarks: remarks ? String(remarks).trim().slice(0, 500) : undefined,
+      issuedByUserId: actor.id,
+      issuedByName: actor.fullName,
+      issuedByRole: actor.role,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    studentCertificates.unshift(cert);
+    savePersistedState();
+    res.status(201).json({ certificate: cert });
+  });
+
+  app.patch('/api/admin/certificates/:id', requireAuth, requireAdmin, requireLiveAdminMutation, (req: AuthedRequest, res) => {
+    const cert = studentCertificates.find((c) => c.id === Number(req.params.id));
+    if (!cert) {
+      res.status(404).json({ error: 'Certificate not found' });
+      return;
+    }
+    const actor = req.user!;
+    const body = req.body ?? {};
+    if (typeof body.recipientName === 'string' && body.recipientName.trim()) {
+      cert.recipientName = body.recipientName.trim().slice(0, 100);
+    }
+    if (typeof body.certificateHeading === 'string' && body.certificateHeading.trim()) {
+      cert.certificateHeading = body.certificateHeading.trim().slice(0, 80);
+    }
+    if (typeof body.bannerTitle === 'string' && body.bannerTitle.trim()) {
+      cert.bannerTitle = body.bannerTitle.trim().slice(0, 60);
+    }
+    if (typeof body.contextLine === 'string' && body.contextLine.trim()) {
+      cert.contextLine = body.contextLine.trim().slice(0, 160);
+    }
+    if (typeof body.programTitle === 'string' && body.programTitle.trim()) {
+      cert.programTitle = body.programTitle.trim().slice(0, 120);
+    }
+    if (typeof body.gradeOrScore === 'string') {
+      cert.gradeOrScore = body.gradeOrScore.trim().slice(0, 80);
+    }
+    if (typeof body.organizerLine === 'string' && body.organizerLine.trim()) {
+      cert.organizerLine = body.organizerLine.trim().slice(0, 120);
+    }
+    if (typeof body.signatureLabel === 'string' && body.signatureLabel.trim()) {
+      cert.signatureLabel = body.signatureLabel.trim().slice(0, 80);
+    }
+    if (typeof body.issueDate === 'string' && body.issueDate.trim()) {
+      cert.issueDate = body.issueDate.trim().slice(0, 40);
+    }
+    if (typeof body.remarks === 'string') {
+      cert.remarks = body.remarks.trim().slice(0, 500) || undefined;
+    }
+    cert.issuedByUserId = actor.id;
+    cert.issuedByName = actor.fullName;
+    cert.issuedByRole = actor.role;
+    cert.updatedAt = new Date().toISOString();
+
+    savePersistedState();
+    res.json({ certificate: cert });
+  });
+
+  app.delete('/api/admin/certificates/:id', requireAuth, requireAdmin, requireLiveAdminMutation, (req, res) => {
+    const idx = studentCertificates.findIndex((c) => c.id === Number(req.params.id));
+    if (idx < 0) {
+      res.status(404).json({ error: 'Certificate not found' });
+      return;
+    }
+    const [removed] = studentCertificates.splice(idx, 1);
+    savePersistedState();
+    res.json({ deleted: true, id: removed.id });
   });
 
   // Community Discussions

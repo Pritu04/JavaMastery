@@ -18,6 +18,7 @@ import { CompetitionSummary } from '../types/domain';
 import { api, ensureArray, extractApiError } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { formatPortalRoleLabel } from '../utils/accessControl';
+import { FacultyAssignmentsAndCertificates } from '../components/FacultyAssignmentsAndCertificates';
 
 export function AdminDashboardPage() {
   const { user, authLoading, isAdmin, isSuperAdmin, claimOrLoginAdmin, loginDemoStudent, loginDemoFaculty, logout, notify } = useAuth();
@@ -386,6 +387,12 @@ export function AdminDashboardPage() {
               >
                 <span>Create Arena Room</span>
                 <ArrowRight className="h-4 w-4" />
+              </a>
+              <a
+                href="#assignments-certificates"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/15 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/25 backdrop-blur-xs transition-colors whitespace-nowrap"
+              >
+                <span>Assignments &amp; Certificates</span>
               </a>
               <button
                 type="button"
@@ -836,6 +843,11 @@ export function AdminDashboardPage() {
             </table>
           </div>
         </section>
+      </div>
+
+      {/* 5. Student Assignment Submissions, All-Student Records Matrix & Certificates */}
+      <div id="assignments-certificates">
+        <FacultyAssignmentsAndCertificates />
       </div>
     </div>
   );
