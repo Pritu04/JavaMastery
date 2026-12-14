@@ -1064,26 +1064,53 @@ export function LandingPage() {
                       <span>Demo Student</span>
                     </button>
 
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={handleDemoFaculty}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-2.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-500/35 dark:bg-blue-950/30 dark:text-blue-300 dark:hover:bg-blue-950/50 transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <Shield className="h-3.5 w-3.5 shrink-0" />
-                      <span>Demo Faculty</span>
-                    </button>
+                    {adminStatus?.envPasscodeConfigured ? (
+                      <Link
+                        to="/admin"
+                        title="ADMIN_PASSCODE is configured — unlock Faculty Console with passcode"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-2.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-500/35 dark:bg-blue-950/30 dark:text-blue-300 dark:hover:bg-blue-950/50 transition-colors whitespace-nowrap"
+                      >
+                        <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                        <span>Faculty Passcode</span>
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={handleDemoFaculty}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-2.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-500/35 dark:bg-blue-950/30 dark:text-blue-300 dark:hover:bg-blue-950/50 transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <Shield className="h-3.5 w-3.5 shrink-0" />
+                        <span>Demo Faculty</span>
+                      </button>
+                    )}
 
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={handleDemoSuperAdmin}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/70 px-2.5 py-2 text-xs font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-500/35 dark:bg-purple-950/30 dark:text-purple-300 dark:hover:bg-purple-950/50 transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <Crown className="h-3.5 w-3.5 shrink-0" />
-                      <span>Demo Super Admin</span>
-                    </button>
+                    {superStatus?.envPasscodeConfigured ? (
+                      <Link
+                        to="/super-admin"
+                        title="SUPER_ADMIN_PASSCODE is configured — unlock Super Admin Console with passcode"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/70 px-2.5 py-2 text-xs font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-500/35 dark:bg-purple-950/30 dark:text-purple-300 dark:hover:bg-purple-950/50 transition-colors whitespace-nowrap"
+                      >
+                        <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                        <span>Admin Passcode</span>
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={handleDemoSuperAdmin}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/70 px-2.5 py-2 text-xs font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-500/35 dark:bg-purple-950/30 dark:text-purple-300 dark:hover:bg-purple-950/50 transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <Crown className="h-3.5 w-3.5 shrink-0" />
+                        <span>Demo Super Admin</span>
+                      </button>
+                    )}
                   </div>
+                  {(adminStatus?.envPasscodeConfigured || superStatus?.envPasscodeConfigured) && (
+                    <p className="text-center text-[11px] text-slate-500 dark:text-slate-400">
+                      Server passcode protection is active — Faculty &amp; Super Admin demo shortcuts require your configured passcode.
+                    </p>
+                  )}
                 </div>
               </div>
             )}
