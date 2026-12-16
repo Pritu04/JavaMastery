@@ -8,7 +8,6 @@ coverage/
 !.env.example
 .data/
 dist-hostinger/
-dist-hostinger.zip
 hostinger-php/api/curriculum-data.json
 hostinger-php/api/data/state.json
 hostinger-php/api/data/state.lock

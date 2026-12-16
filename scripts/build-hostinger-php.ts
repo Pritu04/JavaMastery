@@ -140,7 +140,13 @@ const curriculumJson = JSON.stringify({
 
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
-fs.cpSync(distDir, outDir, { recursive: true });
+fs.cpSync(distDir, outDir, {
+  recursive: true,
+  filter: (srcPath) => {
+    const rel = path.relative(distDir, srcPath).split(path.sep).join('/');
+    return rel !== 'assets/aistudio' && !rel.startsWith('assets/aistudio/');
+  },
+});
 
 fs.copyFileSync(path.join(phpTemplateDir, '.htaccess'), path.join(outDir, '.htaccess'));
 
