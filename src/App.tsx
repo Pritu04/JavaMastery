@@ -289,10 +289,17 @@ function AppShell() {
 }
 
 export default function App() {
+  const runtimeCfg =
+    typeof window !== 'undefined'
+      ? ((window as unknown as { __JM_HOSTINGER_CONFIG__?: { appBasePath?: string } }).__JM_HOSTINGER_CONFIG__ ?? {})
+      : {};
+  const rawBase = (runtimeCfg.appBasePath || import.meta.env.BASE_URL || '/').trim();
+  const routerBase = rawBase === '/' ? '/' : `/${rawBase.replace(/^\/+|\/+$/g, '')}`;
+
   return (
     <ThemeProvider>
       <AuthProvider>
-        <BrowserRouter>
+        <BrowserRouter basename={routerBase}>
           <AppShell />
         </BrowserRouter>
       </AuthProvider>

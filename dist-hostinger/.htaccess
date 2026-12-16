@@ -1,0 +1,41 @@
+Options -MultiViews
+RewriteEngine On
+
+# Block access to hidden dotfiles such as .env or .git
+<FilesMatch "^\.">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+# Forward Authorization Bearer header to PHP under Hostinger LiteSpeed / FastCGI / CGI
+<IfModule mod_setenvif.c>
+  SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
+</IfModule>
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+# Route all api/* requests (both root /api/* and subfolder /subdir/api/*) to PHP API controller
+RewriteRule ^api(/.*)?$ api/index.php [L,QSA]
+
+# Serve existing static files and directories directly
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# Fallback React Router client paths to index.html
+RewriteRule ^ index.html [L]
+
+<IfModule mod_headers.c>
+  <FilesMatch "(\.html|hostinger-config\.js)$">
+    Header set Cache-Control "no-store, no-cache, must-revalidate"
+  </FilesMatch>
+  <FilesMatch "\.(js|css|jpg|jpeg|png|webp|svg|ico|woff2?)$">
+    Header set Cache-Control "public, max-age=604800"
+  </FilesMatch>
+</IfModule>
+

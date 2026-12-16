@@ -163,6 +163,36 @@ fs.copyFileSync(path.join(phpTemplateDir, 'api', 'data', '.htaccess'), path.join
 fs.writeFileSync(path.join(outApiDir, 'curriculum-data.json'), curriculumJson, 'utf8');
 fs.writeFileSync(path.join(phpTemplateDir, 'api', 'curriculum-data.json'), curriculumJson, 'utf8');
 
+const deployGuide = `JavaMastery — Hostinger PHP Subdomain & Domain Deployment Guide
+===================================================================
+
+Option 1: Deploy Both Frontend + PHP API on a Hostinger Subdomain (Recommended)
+1. In Hostinger hPanel -> Domains -> Subdomains, create a subdomain (e.g. learn.yourdomain.com).
+   Note its Document Root folder (for example: public_html/learn).
+2. In Hostinger hPanel -> Advanced -> PHP Configuration, ensure PHP 8.1 / 8.2 / 8.3 is active.
+3. Upload all contents inside dist-hostinger/ (or upload dist-hostinger.zip and click Extract)
+   directly into that subdomain folder so index.html, .htaccess, hostinger-config.js, assets/,
+   and api/ sit at the root of the subdomain folder.
+4. Visit https://learn.yourdomain.com/api/health -> should return:
+   {"ok":true,"status":"UP","runtime":"php"}
+5. Visit https://learn.yourdomain.com/ and register your first Super Admin account!
+
+Option 2: Separate PHP Backend Domain + Frontend Subdomain
+1. Upload dist-hostinger/ to your PHP domain/subdomain (e.g. https://api.yourdomain.com).
+2. On your frontend domain/subdomain, open hostinger-config.js and set:
+   window.__JM_HOSTINGER_CONFIG__ = {
+     apiBaseUrl: 'https://api.yourdomain.com',
+     appBasePath: ''
+   };
+3. Optional: Restrict CORS in api/.env with:
+   ALLOWED_ORIGINS=https://learn.yourdomain.com
+
+Password Recovery on Hostinger PHP:
+- Works 100% inbuilt via Email ID, Mobile Number, Username, optional Recovery PIN,
+  and Super Admin Console one-time codes (no SMTP secrets required).
+`;
+fs.writeFileSync(path.join(outDir, 'HOSTINGER-SUBDOMAIN-DEPLOY.txt'), deployGuide, 'utf8');
+
 writeZipArchive(outDir, outZip);
 
 console.log(

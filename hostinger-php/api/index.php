@@ -12,6 +12,23 @@ header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: strict-origin-when-cross-origin');
 header('Cache-Control: no-store, no-cache, must-revalidate');
 
+$originHeader = trim((string) ($_SERVER['HTTP_ORIGIN'] ?? ''));
+if ($originHeader !== '' && preg_match('#^https?://[^/\s]+$#i', $originHeader)) {
+    $allowedRaw = trim((string) (getenv('ALLOWED_ORIGINS') ?: ($_ENV['ALLOWED_ORIGINS'] ?? $_SERVER['ALLOWED_ORIGINS'] ?? '')));
+    $originAllowed = true;
+    if ($allowedRaw !== '' && $allowedRaw !== '*') {
+        $allowedList = array_values(array_filter(array_map('trim', explode(',', $allowedRaw))));
+        $originAllowed = in_array($originHeader, $allowedList, true);
+    }
+    if ($originAllowed) {
+        header('Access-Control-Allow-Origin: ' . $originHeader);
+        header('Vary: Origin');
+        header('Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS');
+        header('Access-Control-Allow-Headers: Authorization, Content-Type');
+        header('Access-Control-Max-Age: 86400');
+    }
+}
+
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
     http_response_code(204);
     exit;
@@ -717,11 +734,76 @@ function createInitialState(array $curriculum): array
     ];
 }
 
+function normalizeMobileNumber($raw): string
+{
+    return (string) preg_replace('/\D+/', '', trim((string) ($raw ?? '')));
+}
+
+function cleanDisplayMobileNumber($raw): string
+{
+    $trimmed = trim((string) ($raw ?? ''));
+    $digits = normalizeMobileNumber($trimmed);
+    if ($digits === '') {
+        return '';
+    }
+    return str_starts_with($trimmed, '+') ? '+' . $digits : $digits;
+}
+
+function mobilesMatch($a, $b): bool
+{
+    $da = normalizeMobileNumber($a);
+    $db = normalizeMobileNumber($b);
+    if ($da === '' || $db === '') {
+        return false;
+    }
+    if ($da === $db) {
+        return true;
+    }
+    return strlen($da) >= 10 && strlen($db) >= 10 && substr($da, -10) === substr($db, -10);
+}
+
+function findMobileConflict(array $state, string $digits, ?int $excludeUserId = null): ?array
+{
+    if ($digits === '') {
+        return null;
+    }
+    foreach ($state['users'] as $u) {
+        if ($excludeUserId !== null && (int) ($u['id'] ?? 0) === $excludeUserId) {
+            continue;
+        }
+        if (!empty($u['mobileNumber']) && mobilesMatch($digits, (string) $u['mobileNumber'])) {
+            return $u;
+        }
+    }
+    return null;
+}
+
 function findUserByEmail(array $state, string $email): ?array
 {
     $clean = strtolower(trim($email));
     foreach ($state['users'] as $u) {
         if (strtolower((string) $u['email']) === $clean) {
+            return $u;
+        }
+    }
+    return null;
+}
+
+function findUserByIdentifier(array $state, string $identifier): ?array
+{
+    $trimmed = trim($identifier);
+    if ($trimmed === '') {
+        return null;
+    }
+    if (str_contains($trimmed, '@')) {
+        return findUserByEmail($state, $trimmed);
+    }
+    $digits = normalizeMobileNumber($trimmed);
+    if (strlen($digits) < 7) {
+        return null;
+    }
+    foreach ($state['users'] as $u) {
+        if (!empty($u['mobileNumber']) && mobilesMatch($digits, (string) $u['mobileNumber'])) {
             return $u;
         }
     }
@@ -751,11 +833,13 @@ function createUser(
     int $streak = 1,
     ?string $planTier = null,
     string $status = 'ACTIVE',
-    string $jwtSecret = ''
+    string $jwtSecret = '',
+    ?string $mobileNumber = null
 ): array {
     $id = (int) $state['nextUserId']++;
     $lvl = computeLevel($xp, $curriculum['levelThresholds']);
     $norm = normalizeRole($role);
+    $cleanMobile = $mobileNumber !== null ? cleanDisplayMobileNumber($mobileNumber) : '';
     $user = [
         'id' => $id,
         'username' => $username,
@@ -776,6 +860,9 @@ function createUser(
         'activeDates' => [gmdate('Y-m-d')],
         'createdAt' => gmdate('c'),
     ];
+    if ($cleanMobile !== '') {
+        $user['mobileNumber'] = $cleanMobile;
+    }
     $state['users'][(string) $id] = $user;
     return $user;
 }
@@ -855,7 +942,7 @@ function serializeUser(array $u, array $state, array $curriculum, bool $includeE
         }
     }
     $norm = normalizeRole($u['role'] ?? 'ROLE_USER');
-    return [
+    $out = [
         'id' => (int) $u['id'],
         'username' => (string) $u['username'],
         'email' => $includeEmail ? (string) $u['email'] : 'Hidden (Super Admin only)',
@@ -876,6 +963,13 @@ function serializeUser(array $u, array $state, array $curriculum, bool $includeE
         'competitionsWon' => $won,
         'createdAt' => $u['createdAt'] ?? gmdate('c'),
     ];
+    if ($includeEmail) {
+        if (!empty($u['mobileNumber'])) {
+            $out['mobileNumber'] = (string) $u['mobileNumber'];
+        }
+        $out['hasRecoveryPin'] = !empty($u['recoveryPinHash']);
+    }
+    return $out;
 }
 
 function appendAuditLog(array &$state, array $entry): void
@@ -1197,6 +1291,8 @@ if ($method === 'GET' && $path === '/shared-app-status') {
 if ($method === 'POST' && $path === '/auth/register') {
     $username = trim((string) ($body['username'] ?? ''));
     $email = strtolower(trim((string) ($body['email'] ?? '')));
+    $rawMobile = trim((string) ($body['mobileNumber'] ?? ''));
+    $mobileDigits = normalizeMobileNumber($rawMobile);
     $password = (string) ($body['password'] ?? '');
     $fullName = trim((string) ($body['fullName'] ?? ''));
     $rawRole = (string) ($body['role'] ?? 'ROLE_USER');
@@ -1210,11 +1306,17 @@ if ($method === 'POST' && $path === '/auth/register') {
     if ($username === '' || $email === '' || $fullName === '' || strlen($password) < $minLen) {
         respondJson(400, ['error' => "Username, email, full name, and {$minLen}+ char password are required"]);
     }
+    if ($rawMobile !== '' && (strlen($mobileDigits) < 7 || strlen($mobileDigits) > 15)) {
+        respondJson(400, ['error' => 'Please enter a valid 7 to 15 digit mobile number']);
+    }
     if (!str_contains($email, '@')) {
         respondJson(400, ['error' => 'A valid email address is required']);
     }
     if (findUserByEmail($state, $email) !== null) {
         respondJson(409, ['error' => 'Email is already registered']);
+    }
+    if ($mobileDigits !== '' && findMobileConflict($state, $mobileDigits) !== null) {
+        respondJson(409, ['error' => 'Mobile number is already registered with another account']);
     }
     if (findUserByUsername($state, $username) !== null) {
         respondJson(409, ['error' => 'Username is already taken']);
@@ -1232,7 +1334,8 @@ if ($method === 'POST' && $path === '/auth/register') {
         1,
         $requestedRole === 'ROLE_ADMIN' ? 'PRO' : 'FREE',
         'PENDING',
-        $jwtSecret
+        $jwtSecret,
+        $rawMobile !== '' ? $rawMobile : null
     );
     appendAuditLog($state, [
         'actorUserId' => $user['id'],
@@ -1317,21 +1420,86 @@ if ($method === 'POST' && $path === '/auth/change-password') {
     respondJson(200, ['ok' => true, 'message' => 'Password updated successfully.']);
 }
 
+if ($method === 'PATCH' && $path === '/auth/recovery-profile') {
+    $actor = requireAuthUser($state, $jwtSecret);
+    if (!empty($actor['_isDemoPreview'])) {
+        respondJson(403, ['error' => 'Demo preview accounts cannot modify recovery settings.']);
+    }
+    $uidKey = (string) $actor['id'];
+    $target = &$state['users'][$uidKey];
+    if (array_key_exists('mobileNumber', $body)) {
+        $rawMobile = trim((string) ($body['mobileNumber'] ?? ''));
+        if ($rawMobile === '') {
+            unset($target['mobileNumber']);
+        } else {
+            $digits = normalizeMobileNumber($rawMobile);
+            if (strlen($digits) < 7 || strlen($digits) > 15) {
+                respondJson(400, ['error' => 'Please enter a valid 7 to 15 digit mobile number']);
+            }
+            if (findMobileConflict($state, $digits, (int) $target['id']) !== null) {
+                respondJson(409, ['error' => 'That mobile number is already linked to another account']);
+            }
+            $target['mobileNumber'] = cleanDisplayMobileNumber($rawMobile);
+        }
+    }
+    if (array_key_exists('recoveryPin', $body)) {
+        $cleanPin = trim((string) ($body['recoveryPin'] ?? ''));
+        if ($cleanPin !== '') {
+            if (strlen($cleanPin) < 4 || strlen($cleanPin) > 12) {
+                respondJson(400, ['error' => 'Recovery PIN must be 4 to 12 characters']);
+            }
+            $target['recoveryPinHash'] = password_hash($cleanPin, PASSWORD_DEFAULT);
+        }
+    }
+    $saveState();
+    respondJson(200, [
+        'ok' => true,
+        'message' => 'Inbuilt recovery details saved.',
+        'user' => serializeUser($target, $state, $curriculum, true),
+    ]);
+}
+
+if ($method === 'GET' && $path === '/auth/forgot-password/status') {
+    respondJson(200, [
+        'inbuiltRecoveryAvailable' => true,
+        'emailConfigured' => false,
+    ]);
+}
+
 if ($method === 'POST' && $path === '/auth/forgot-password/request') {
-    $cleanEmail = strtolower(trim((string) ($body['email'] ?? '')));
-    if ($cleanEmail === '' || !str_contains($cleanEmail, '@')) {
-        respondJson(400, ['error' => 'Please enter a valid email address']);
+    $rawIdentifier = trim((string) ($body['identifier'] ?? $body['email'] ?? ''));
+    $roleHint = (string) ($body['roleHint'] ?? '');
+    if ($rawIdentifier === '') {
+        respondJson(400, ['error' => 'Please enter your registered email ID or mobile number']);
+    }
+    $isEmailInput = str_contains($rawIdentifier, '@');
+    $digitsInput = normalizeMobileNumber($rawIdentifier);
+    if (!$isEmailInput && strlen($digitsInput) < 7) {
+        respondJson(400, ['error' => 'Please enter a valid email address or mobile number (7+ digits)']);
     }
     pruneExpiredResetRequests($state);
-    $target = findUserByEmail($state, $cleanEmail);
-    $genericMsg = 'Reset request logged! Obtain your one-time recovery code from the Super Admin Console (or enter your server passcode if you are a Super Admin / Admin) to set a new password.';
-    if (!$target || ($target['status'] ?? 'ACTIVE') !== 'ACTIVE') {
-        respondJson(200, ['ok' => true, 'message' => $genericMsg]);
+    $target = findUserByIdentifier($state, $rawIdentifier);
+    $hintIsSuper = $roleHint === 'super-admin';
+
+    if (!$target) {
+        respondJson(404, [
+            'error' => $hintIsSuper
+                ? 'No registered Super Admin account was found for that email ID or mobile number.'
+                : 'No registered account was found for that email ID or mobile number. Please check your details or register first.',
+        ]);
     }
+    $status = $target['status'] ?? 'ACTIVE';
+    if ($status === 'PENDING') {
+        respondJson(403, ['error' => 'This account is still pending Super Admin approval. Once approved, you can sign in or recover your password.']);
+    }
+    if ($status !== 'ACTIVE') {
+        respondJson(403, ['error' => 'This account is currently suspended or declined. Please contact a Super Admin for assistance.']);
+    }
+
     $rawCode = generateRecoveryCode(8);
     $createdAt = gmdate('c');
     $expiresAt = gmdate('c', time() + 1800);
-    $state['passwordResetRequests'][$target['email']] = [
+    $reqRecord = [
         'userId' => (int) $target['id'],
         'email' => $target['email'],
         'username' => $target['username'],
@@ -1340,9 +1508,14 @@ if ($method === 'POST' && $path === '/auth/forgot-password/request') {
         'codeHash' => password_hash($rawCode, PASSWORD_DEFAULT),
         'encryptedCode' => encryptCredential($rawCode, $jwtSecret),
         'attempts' => 0,
+        'emailSent' => false,
         'createdAt' => $createdAt,
         'expiresAt' => $expiresAt,
     ];
+    if (!empty($target['mobileNumber'])) {
+        $reqRecord['mobileNumber'] = (string) $target['mobileNumber'];
+    }
+    $state['passwordResetRequests'][$target['email']] = $reqRecord;
     appendAuditLog($state, [
         'actorUserId' => $target['id'],
         'actorEmail' => $target['email'],
@@ -1350,28 +1523,129 @@ if ($method === 'POST' && $path === '/auth/forgot-password/request') {
         'action' => 'PASSWORD_RESET_REQUESTED',
         'targetUserId' => $target['id'],
         'targetEmail' => $target['email'],
-        'detail' => "Password reset requested for @{$target['username']} ({$target['role']})",
+        'detail' => "Password reset requested for @{$target['username']} ({$target['role']}) — inbuilt & Super Admin Console recovery ready",
     ]);
     $saveState();
-    respondJson(200, ['ok' => true, 'message' => $genericMsg]);
+
+    $targetIsSuper = isSuperAdminRole($target['role']);
+    $hasMobileOnFile = !empty($target['mobileNumber']);
+    $hasRecoveryPin = !empty($target['recoveryPinHash']);
+    $inbuiltVerifyAvailable = $hasMobileOnFile || $hasRecoveryPin;
+
+    if ($inbuiltVerifyAvailable) {
+        $msg = $targetIsSuper
+            ? 'Account verified! Complete your password reset right below using Inbuilt Verification (your matching Email ID, Mobile Number & Username—no Secrets required).'
+            : 'Account found and logged in the Super Admin Console! Reset your password right below using Inbuilt Verification (matching Email ID, Mobile Number & Username) or enter the code from Super Admin.';
+    } else {
+        $msg = $targetIsSuper
+            ? 'Account found! Enter your one-time recovery code or SUPER_ADMIN_PASSCODE below (add a Mobile Number or Recovery PIN in Profile anytime for instant inbuilt recovery).'
+            : 'Reset request logged in the Super Admin Console! Ask your Super Admin for your one-time recovery code (add a Mobile Number or Recovery PIN in Profile anytime for instant inbuilt recovery).';
+    }
+
+    respondJson(200, [
+        'ok' => true,
+        'emailConfigured' => false,
+        'emailSent' => false,
+        'inbuiltVerifyAvailable' => $inbuiltVerifyAvailable,
+        'hasMobileOnFile' => $hasMobileOnFile,
+        'hasRecoveryPin' => $hasRecoveryPin,
+        'superAdminRecoveryAvailable' => !$targetIsSuper,
+        'message' => $msg,
+    ]);
 }
 
 if ($method === 'POST' && $path === '/auth/forgot-password/reset') {
-    $cleanEmail = strtolower(trim((string) ($body['email'] ?? '')));
-    $rawCode = trim((string) ($body['recoveryCode'] ?? ''));
+    $lookupValue = trim((string) ($body['identifier'] ?? $body['email'] ?? $body['mobileNumber'] ?? ''));
     $cleanNext = (string) ($body['newPassword'] ?? '');
-    if ($cleanEmail === '' || !str_contains($cleanEmail, '@') || $rawCode === '' || $cleanNext === '') {
-        respondJson(400, ['error' => 'Email, recovery code (or authorization passcode), and new password are required']);
+    if ($lookupValue === '' || $cleanNext === '') {
+        respondJson(400, ['error' => 'Registered email ID or mobile number and new password are required']);
     }
     pruneExpiredResetRequests($state);
-    $found = findUserByEmail($state, $cleanEmail);
+    $found = findUserByIdentifier($state, $lookupValue);
     if (!$found || ($found['status'] ?? 'ACTIVE') !== 'ACTIVE') {
-        respondJson(401, ['error' => 'Invalid or expired recovery code for an active account']);
+        respondJson(401, ['error' => 'No active account matched those details, or the reset window expired.']);
     }
     $target = &$state['users'][(string) $found['id']];
     $minLen = isAdminRole($target['role']) ? 8 : 6;
     if (strlen($cleanNext) < $minLen) {
         respondJson(400, ['error' => "New password must be at least {$minLen} characters"]);
+    }
+
+    $verificationMethod = (string) ($body['verificationMethod'] ?? '');
+    if ($verificationMethod === 'inbuilt') {
+        $hasMobile = !empty($target['mobileNumber']);
+        $hasPin = !empty($target['recoveryPinHash']);
+        if (!$hasMobile && !$hasPin) {
+            respondJson(400, [
+                'error' => 'No Mobile Number or Recovery PIN is saved on this account yet. Use a recovery code from Super Admin (or save a Mobile Number / Recovery PIN in Profile once signed in).',
+            ]);
+        }
+
+        $targetEmail = strtolower((string) $target['email']);
+        if (!isset($state['passwordResetRequests'][$targetEmail]) || !is_array($state['passwordResetRequests'][$targetEmail])) {
+            $placeholderCode = generateRecoveryCode(8);
+            $newReq = [
+                'userId' => (int) $target['id'],
+                'email' => $targetEmail,
+                'username' => $target['username'],
+                'fullName' => $target['fullName'],
+                'role' => $target['role'],
+                'codeHash' => password_hash($placeholderCode, PASSWORD_DEFAULT),
+                'encryptedCode' => encryptCredential($placeholderCode, $jwtSecret),
+                'attempts' => 0,
+                'emailSent' => false,
+                'createdAt' => gmdate('c'),
+                'expiresAt' => gmdate('c', time() + 1800),
+            ];
+            if ($hasMobile) {
+                $newReq['mobileNumber'] = (string) $target['mobileNumber'];
+            }
+            $state['passwordResetRequests'][$targetEmail] = $newReq;
+        }
+        $reqEntry = &$state['passwordResetRequests'][$targetEmail];
+        if ((int) ($reqEntry['attempts'] ?? 0) >= 5) {
+            respondJson(429, ['error' => 'Too many invalid verification attempts. Please wait before trying again or ask a Super Admin for a recovery code.']);
+        }
+
+        $cleanInputEmail = strtolower(trim((string) ($body['email'] ?? '')));
+        $cleanInputUser = strtolower(trim((string) ($body['username'] ?? '')));
+        $cleanInputMobile = trim((string) ($body['mobileNumber'] ?? ''));
+        $cleanInputPin = trim((string) ($body['recoveryPin'] ?? ''));
+
+        $emailMatched = $cleanInputEmail === $targetEmail;
+        $usernameMatched = $cleanInputUser === strtolower((string) $target['username']);
+        $mobileMatched = $hasMobile ? mobilesMatch($cleanInputMobile, (string) $target['mobileNumber']) : true;
+        $pinValid = ($hasPin && $cleanInputPin !== '') ? password_verify($cleanInputPin, (string) $target['recoveryPinHash']) : false;
+        $pinMatched = $hasPin ? ($hasMobile ? ($cleanInputPin === '' || $pinValid) : $pinValid) : true;
+
+        if (!$emailMatched || !$usernameMatched || !$mobileMatched || !$pinMatched) {
+            $reqEntry['attempts'] = (int) ($reqEntry['attempts'] ?? 0) + 1;
+            $saveState();
+            if ($reqEntry['attempts'] >= 5) {
+                respondJson(429, ['error' => 'Too many invalid verification attempts. Please wait before trying again or ask a Super Admin for a recovery code.']);
+            }
+            respondJson(401, [
+                'error' => 'Account details did not match our records. Verify your registered Email ID, Mobile Number, Username, and Recovery PIN (if set).',
+            ]);
+        }
+
+        applyUpdatedPassword($state, $target, $cleanNext, $jwtSecret);
+        appendAuditLog($state, [
+            'actorUserId' => $target['id'],
+            'actorEmail' => $target['email'],
+            'actorRole' => $target['role'],
+            'action' => 'PASSWORD_RESET',
+            'targetUserId' => $target['id'],
+            'targetEmail' => $target['email'],
+            'detail' => "Inbuilt Email/Mobile verification completed for @{$target['username']}",
+        ]);
+        $saveState();
+        respondJson(200, ['ok' => true, 'message' => 'Password updated successfully! You can now sign in with your new password.']);
+    }
+
+    $rawCode = trim((string) ($body['recoveryCode'] ?? ''));
+    if ($rawCode === '') {
+        respondJson(400, ['error' => 'Recovery code (or authorization passcode) and new password are required']);
     }
 
     $envSaPass = getConfigVar('SUPER_ADMIN_PASSCODE');
@@ -1380,27 +1654,28 @@ if ($method === 'POST' && $path === '/auth/forgot-password/reset') {
     $usedEnvAdminPasscode = $target['role'] === 'ROLE_ADMIN' && $envAdminPass !== '' && hash_equals($envAdminPass, $rawCode);
 
     if (!$usedEnvSaPasscode && !$usedEnvAdminPasscode) {
-        $reqEntry = $state['passwordResetRequests'][$cleanEmail] ?? null;
+        $targetEmail = strtolower((string) $target['email']);
+        $reqEntry = $state['passwordResetRequests'][$targetEmail] ?? null;
         if (!is_array($reqEntry)) {
             respondJson(401, ['error' => 'Invalid or expired recovery code. Request a reset or check with Super Admin.']);
         }
         $exp = strtotime((string) ($reqEntry['expiresAt'] ?? ''));
         if ($exp === false || time() > $exp) {
-            unset($state['passwordResetRequests'][$cleanEmail]);
+            unset($state['passwordResetRequests'][$targetEmail]);
             $saveState();
             respondJson(401, ['error' => 'Recovery code has expired. Please request a new password reset.']);
         }
         if ((int) ($reqEntry['attempts'] ?? 0) >= 5) {
-            unset($state['passwordResetRequests'][$cleanEmail]);
+            unset($state['passwordResetRequests'][$targetEmail]);
             $saveState();
             respondJson(429, ['error' => 'Too many invalid recovery attempts. Please request a new password reset.']);
         }
         $normalizedInput = normalizeRecoveryCode($rawCode);
         if ($normalizedInput === '' || !password_verify($normalizedInput, (string) ($reqEntry['codeHash'] ?? ''))) {
             $attempts = (int) ($reqEntry['attempts'] ?? 0) + 1;
-            $state['passwordResetRequests'][$cleanEmail]['attempts'] = $attempts;
+            $state['passwordResetRequests'][$targetEmail]['attempts'] = $attempts;
             if ($attempts >= 5) {
-                unset($state['passwordResetRequests'][$cleanEmail]);
+                unset($state['passwordResetRequests'][$targetEmail]);
             }
             $saveState();
             respondJson(401, ['error' => 'Invalid recovery code. Please check the code and try again.']);
@@ -1433,11 +1708,16 @@ if ($method === 'GET' && $path === '/admin/bootstrap-status') {
 if ($method === 'POST' && $path === '/admin/register') {
     $username = trim((string) ($body['username'] ?? ''));
     $email = strtolower(trim((string) ($body['email'] ?? '')));
+    $rawMobile = trim((string) ($body['mobileNumber'] ?? ''));
+    $mobileDigits = normalizeMobileNumber($rawMobile);
     $fullName = trim((string) ($body['fullName'] ?? ''));
     $password = (string) ($body['password'] ?? '');
 
     if ($username === '' || $email === '' || $fullName === '' || strlen($password) < 8) {
         respondJson(400, ['error' => 'Full name, username, email, and 8+ char password are required']);
+    }
+    if ($rawMobile !== '' && (strlen($mobileDigits) < 7 || strlen($mobileDigits) > 15)) {
+        respondJson(400, ['error' => 'Please enter a valid 7 to 15 digit mobile number']);
     }
     if (!str_contains($email, '@')) {
         respondJson(400, ['error' => 'A valid email address is required']);
@@ -1445,11 +1725,14 @@ if ($method === 'POST' && $path === '/admin/register') {
     if (findUserByEmail($state, $email) !== null) {
         respondJson(409, ['error' => 'Email is already registered']);
     }
+    if ($mobileDigits !== '' && findMobileConflict($state, $mobileDigits) !== null) {
+        respondJson(409, ['error' => 'Mobile number is already registered with another account']);
+    }
     if (findUserByUsername($state, $username) !== null) {
         respondJson(409, ['error' => 'Username is already taken']);
     }
 
-    $adminUser = createUser($state, $curriculum, $username, $email, $fullName, $password, 'ROLE_ADMIN', 0, 1, 'PRO', 'PENDING', $jwtSecret);
+    $adminUser = createUser($state, $curriculum, $username, $email, $fullName, $password, 'ROLE_ADMIN', 0, 1, 'PRO', 'PENDING', $jwtSecret, $rawMobile !== '' ? $rawMobile : null);
     appendAuditLog($state, [
         'actorUserId' => $adminUser['id'],
         'actorEmail' => $adminUser['email'],
@@ -1560,6 +1843,8 @@ if ($method === 'POST' && $path === '/super-admin/register') {
     $envPass = getConfigVar('SUPER_ADMIN_PASSCODE');
     $username = trim((string) ($body['username'] ?? ''));
     $email = strtolower(trim((string) ($body['email'] ?? '')));
+    $rawMobile = trim((string) ($body['mobileNumber'] ?? ''));
+    $mobileDigits = normalizeMobileNumber($rawMobile);
     $fullName = trim((string) ($body['fullName'] ?? ''));
     $password = (string) ($body['password'] ?? '');
     $suppliedPasscode = trim((string) ($body['passcode'] ?? ''));
@@ -1567,11 +1852,17 @@ if ($method === 'POST' && $path === '/super-admin/register') {
     if ($username === '' || $email === '' || $fullName === '' || strlen($password) < 8) {
         respondJson(400, ['error' => 'Full name, username, email, and 8+ char password are required']);
     }
+    if ($rawMobile !== '' && (strlen($mobileDigits) < 7 || strlen($mobileDigits) > 15)) {
+        respondJson(400, ['error' => 'Please enter a valid 7 to 15 digit mobile number']);
+    }
     if (!str_contains($email, '@')) {
         respondJson(400, ['error' => 'A valid email address is required']);
     }
     if (findUserByEmail($state, $email) !== null) {
         respondJson(409, ['error' => 'Email is already registered']);
+    }
+    if ($mobileDigits !== '' && findMobileConflict($state, $mobileDigits) !== null) {
+        respondJson(409, ['error' => 'Mobile number is already registered with another account']);
     }
     if (findUserByUsername($state, $username) !== null) {
         respondJson(409, ['error' => 'Username is already taken']);
@@ -1587,7 +1878,7 @@ if ($method === 'POST' && $path === '/super-admin/register') {
         }
     }
 
-    $saUser = createUser($state, $curriculum, $username, $email, $fullName, $password, 'ROLE_SUPER_ADMIN', 2500, 1, 'PRO', 'ACTIVE', $jwtSecret);
+    $saUser = createUser($state, $curriculum, $username, $email, $fullName, $password, 'ROLE_SUPER_ADMIN', 2500, 1, 'PRO', 'ACTIVE', $jwtSecret, $rawMobile !== '' ? $rawMobile : null);
     $isInitialClaim = ($envPass === '' && empty($state['superAdminClaimedHash']));
     if ($isInitialClaim) {
         $state['superAdminClaimedHash'] = $saUser['passwordHash'];
@@ -1700,19 +1991,26 @@ if ($method === 'GET' && $path === '/super-admin/overview') {
     }, array_values($state['users']));
 
     $activeResetRequests = array_map(function ($r) use ($jwtSecret) {
-        return [
+        $item = [
             'userId' => (int) $r['userId'],
             'email' => (string) $r['email'],
             'username' => (string) $r['username'],
             'fullName' => (string) $r['fullName'],
             'role' => (string) $r['role'],
             'recoveryCode' => !empty($r['encryptedCode']) ? decryptCredential((string) $r['encryptedCode'], $jwtSecret) : null,
+            'emailSent' => !empty($r['emailSent']),
+            'emailSentAt' => $r['emailSentAt'] ?? null,
             'createdAt' => (string) $r['createdAt'],
             'expiresAt' => (string) $r['expiresAt'],
         ];
+        if (!empty($r['mobileNumber'])) {
+            $item['mobileNumber'] = (string) $r['mobileNumber'];
+        }
+        return $item;
     }, array_values($state['passwordResetRequests']));
 
     respondJson(200, [
+        'emailConfigured' => false,
         'stats' => [
             'totalAccounts' => count($allUsers),
             'superAdmins' => count(array_filter($allUsers, fn ($u) => $u['role'] === 'ROLE_SUPER_ADMIN')),
@@ -1727,6 +2025,16 @@ if ($method === 'GET' && $path === '/super-admin/overview') {
         'users' => $allUsers,
         'passwordResetRequests' => $activeResetRequests,
         'auditLogs' => array_slice($state['auditLogs'], 0, 50),
+    ]);
+}
+
+if ($method === 'POST' && $path === '/super-admin/test-email') {
+    $actor = requireAuthUser($state, $jwtSecret);
+    if (!isSuperAdminRole($actor['role'])) {
+        respondJson(403, ['error' => 'Super Admin privileges required']);
+    }
+    respondJson(400, [
+        'error' => 'Hostinger PHP hosting uses inbuilt Email & Mobile recovery with no external SMTP secrets required.',
     ]);
 }
 
@@ -1779,7 +2087,7 @@ if ($method === 'POST' && preg_match('#^/super-admin/users/(\d+)/reset-code$#', 
     $rawCode = generateRecoveryCode(8);
     $createdAt = gmdate('c');
     $expiresAt = gmdate('c', time() + 1800);
-    $state['passwordResetRequests'][$target['email']] = [
+    $reqRecord = [
         'userId' => (int) $target['id'],
         'email' => $target['email'],
         'username' => $target['username'],
@@ -1788,9 +2096,14 @@ if ($method === 'POST' && preg_match('#^/super-admin/users/(\d+)/reset-code$#', 
         'codeHash' => password_hash($rawCode, PASSWORD_DEFAULT),
         'encryptedCode' => encryptCredential($rawCode, $jwtSecret),
         'attempts' => 0,
+        'emailSent' => false,
         'createdAt' => $createdAt,
         'expiresAt' => $expiresAt,
     ];
+    if (!empty($target['mobileNumber'])) {
+        $reqRecord['mobileNumber'] = (string) $target['mobileNumber'];
+    }
+    $state['passwordResetRequests'][$target['email']] = $reqRecord;
     appendAuditLog($state, [
         'actorUserId' => $actor['id'],
         'actorEmail' => $actor['email'],
@@ -1801,16 +2114,21 @@ if ($method === 'POST' && preg_match('#^/super-admin/users/(\d+)/reset-code$#', 
         'detail' => "Generated one-time recovery code for @{$target['username']}",
     ]);
     $saveState();
-    respondJson(200, [
+    $resp = [
         'userId' => (int) $target['id'],
         'email' => $target['email'],
         'username' => $target['username'],
         'fullName' => $target['fullName'],
         'role' => $target['role'],
         'recoveryCode' => $rawCode,
+        'emailSent' => false,
         'createdAt' => $createdAt,
         'expiresAt' => $expiresAt,
-    ]);
+    ];
+    if (!empty($target['mobileNumber'])) {
+        $resp['mobileNumber'] = (string) $target['mobileNumber'];
+    }
+    respondJson(200, $resp);
 }
 
 if ($method === 'POST' && $path === '/super-admin/users') {
@@ -1822,12 +2140,17 @@ if ($method === 'POST' && $path === '/super-admin/users') {
     $fullName = trim((string) ($body['fullName'] ?? ''));
     $username = trim((string) ($body['username'] ?? ''));
     $email = strtolower(trim((string) ($body['email'] ?? '')));
+    $rawMobile = trim((string) ($body['mobileNumber'] ?? ''));
+    $mobileDigits = normalizeMobileNumber($rawMobile);
     $password = (string) ($body['password'] ?? '');
     $role = (string) ($body['role'] ?? '');
     $planTier = (string) ($body['planTier'] ?? '');
 
     if ($fullName === '' || $username === '' || $email === '' || $password === '') {
         respondJson(400, ['error' => 'Full name, username, email, and password are required']);
+    }
+    if ($rawMobile !== '' && (strlen($mobileDigits) < 7 || strlen($mobileDigits) > 15)) {
+        respondJson(400, ['error' => 'Please enter a valid 7 to 15 digit mobile number']);
     }
     if (!in_array($role, ['ROLE_USER', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN'], true)) {
         respondJson(400, ['error' => 'Role must be ROLE_USER, ROLE_ADMIN, or ROLE_SUPER_ADMIN']);
@@ -1842,11 +2165,14 @@ if ($method === 'POST' && $path === '/super-admin/users') {
     if (findUserByEmail($state, $email) !== null) {
         respondJson(409, ['error' => 'Email is already registered']);
     }
+    if ($mobileDigits !== '' && findMobileConflict($state, $mobileDigits) !== null) {
+        respondJson(409, ['error' => 'Mobile number is already registered with another account']);
+    }
     if (findUserByUsername($state, $username) !== null) {
         respondJson(409, ['error' => 'Username is already taken']);
     }
     $safePlan = ($planTier === 'PRO' || $role !== 'ROLE_USER') ? 'PRO' : 'FREE';
-    $created = createUser($state, $curriculum, $username, $email, $fullName, $password, $role, 0, 1, $safePlan, 'ACTIVE', $jwtSecret);
+    $created = createUser($state, $curriculum, $username, $email, $fullName, $password, $role, 0, 1, $safePlan, 'ACTIVE', $jwtSecret, $rawMobile !== '' ? $rawMobile : null);
     appendAuditLog($state, [
         'actorUserId' => $actor['id'],
         'actorEmail' => $actor['email'],

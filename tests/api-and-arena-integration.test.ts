@@ -2158,8 +2158,12 @@ test('Hostinger PHP production bundle, security rules, and full Student/Faculty/
     '/auth/login',
     '/auth/me',
     '/auth/change-password',
+    '/auth/recovery-profile',
+    '/auth/forgot-password/status',
     '/auth/forgot-password/request',
     '/auth/forgot-password/reset',
+    'inbuiltVerifyAvailable',
+    'Access-Control-Allow-Origin',
     '/student/dashboard',
     '/student/upgrade-plan',
     '/student/assignments/submissions',
@@ -2180,6 +2184,7 @@ test('Hostinger PHP production bundle, security rules, and full Student/Faculty/
     '/super-admin/register',
     '/super-admin/bootstrap-claim',
     '/super-admin/overview',
+    '/super-admin/test-email',
     '/super-admin/users',
     '/approve',
     '/reset-code',
@@ -2193,9 +2198,19 @@ test('Hostinger PHP production bundle, security rules, and full Student/Faculty/
   const distZip = path.join(root, 'dist-hostinger.zip');
   assert.equal(fs.existsSync(path.join(distHostinger, 'index.html')), true, 'dist-hostinger/index.html must exist');
   assert.equal(fs.existsSync(path.join(distHostinger, '.htaccess')), true, 'dist-hostinger/.htaccess must exist');
+  assert.equal(fs.existsSync(path.join(distHostinger, 'hostinger-config.js')), true, 'dist-hostinger/hostinger-config.js must exist');
+  assert.equal(fs.existsSync(path.join(distHostinger, 'HOSTINGER-SUBDOMAIN-DEPLOY.txt')), true, 'dist-hostinger/HOSTINGER-SUBDOMAIN-DEPLOY.txt must exist');
   assert.equal(fs.existsSync(path.join(distHostinger, 'api', 'index.php')), true, 'dist-hostinger/api/index.php must exist');
   assert.equal(fs.existsSync(path.join(distHostinger, 'api', '.htaccess')), true, 'dist-hostinger/api/.htaccess must exist');
   assert.equal(fs.existsSync(path.join(distHostinger, 'api', 'data', '.htaccess')), true, 'dist-hostinger/api/data/.htaccess must exist');
+
+  // Verify dist-hostinger is NOT listed in .gitignore
+  const gitignoreContent = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
+  assert.equal(
+    /^\s*dist-hostinger(\/|\.zip)?\s*$/m.test(gitignoreContent),
+    false,
+    '.gitignore must not ignore dist-hostinger'
+  );
 
   const curriculumDataPath = path.join(distHostinger, 'api', 'curriculum-data.json');
   assert.equal(fs.existsSync(curriculumDataPath), true, 'dist-hostinger/api/curriculum-data.json must exist');

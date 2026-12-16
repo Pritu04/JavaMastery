@@ -1,19 +1,37 @@
 import axios from 'axios';
 
-function resolveApiBase(raw: string | undefined): string {
+function resolveApiBase(raw: string | undefined, appBase: string | undefined): string {
   const trimmed = (raw ?? '').trim();
   if (/^https?:\/\/[^/\s]+/i.test(trimmed)) {
     try {
       const parsed = new URL(trimmed);
-      return `${parsed.origin}${parsed.pathname.replace(/\/$/, '')}/api`;
+      const cleanPath = parsed.pathname.replace(/\/+$/, '');
+      if (cleanPath.endsWith('/api')) {
+        return `${parsed.origin}${cleanPath}`;
+      }
+      return `${parsed.origin}${cleanPath}/api`;
     } catch {
       return '/api';
     }
   }
-  return '/api';
+  if (trimmed.startsWith('/')) {
+    const cleanCustom = trimmed.replace(/\/+$/, '');
+    return cleanCustom.endsWith('/api') ? cleanCustom : `${cleanCustom}/api`;
+  }
+  const cleanAppBase = (appBase ?? '/').trim().replace(/\/+$/, '');
+  return cleanAppBase && cleanAppBase !== '/' ? `${cleanAppBase}/api` : '/api';
 }
 
-const API_BASE = resolveApiBase(import.meta.env?.VITE_API_BASE_URL);
+const runtimeHostingerConfig =
+  typeof window !== 'undefined'
+    ? ((window as unknown as { __JM_HOSTINGER_CONFIG__?: { apiBaseUrl?: string; appBasePath?: string } })
+        .__JM_HOSTINGER_CONFIG__ ?? {})
+    : {};
+
+const API_BASE = resolveApiBase(
+  runtimeHostingerConfig.apiBaseUrl || import.meta.env?.VITE_API_BASE_URL,
+  runtimeHostingerConfig.appBasePath || import.meta.env?.BASE_URL
+);
 
 const SESSION_TOKEN_KEY = 'jm_session_token';
 const PUBLIC_AUTH_PATHS = [
