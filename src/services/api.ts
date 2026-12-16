@@ -19,11 +19,12 @@ const SESSION_TOKEN_KEY = 'jm_session_token';
 const PUBLIC_AUTH_PATHS = [
   '/auth/login',
   '/auth/register',
-  '/auth/demo-student',
-  '/auth/demo-faculty',
-  '/auth/demo-super-admin',
+  '/auth/forgot-password/request',
+  '/auth/forgot-password/reset',
   '/admin/bootstrap-claim',
   '/admin/bootstrap-status',
+  '/super-admin/bootstrap-claim',
+  '/super-admin/bootstrap-status',
 ];
 
 function isValidJwtFormat(token: unknown): token is string {

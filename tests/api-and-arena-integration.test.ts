@@ -108,12 +108,30 @@ test('Full-stack API & WebSocket integration across Auth, RBAC, Quizzes, DevSpac
   assert.equal(missingRoute.status, 404);
   assert.equal(typeof missingRoute.json.error, 'string');
 
-  // 2. Auth lifecycle (register, duplicate check, login, me, demo student)
+  // 2. Auth lifecycle (register -> pending approval -> Super Admin approval -> login, demo routes removed)
   const shortPwd = await apiRequest(baseUrl, '/api/auth/register', {
     method: 'POST',
     body: { username: 'shorty', email: 'short@test.dev', fullName: 'Short Pass', password: '123' },
   });
   assert.equal(shortPwd.status, 400);
+
+  // Claim initial Super Admin first so we can inspect credentials and approve pending users
+  const bootStatus = await apiRequest(baseUrl, '/api/admin/bootstrap-status');
+  assert.equal(bootStatus.status, 200);
+  assert.equal(bootStatus.json.superAdminClaimed, false);
+
+  const superReg = await apiRequest(baseUrl, '/api/super-admin/register', {
+    method: 'POST',
+    body: {
+      username: 'super_chief',
+      email: 'super@javamastery.test',
+      fullName: 'Super Chief',
+      password: 'SuperSecret99!',
+    },
+  });
+  assert.equal(superReg.status, 201);
+  assert.equal(superReg.json.user.role, 'ROLE_SUPER_ADMIN');
+  const superToken = superReg.json.token as string;
 
   const reg = await apiRequest(baseUrl, '/api/auth/register', {
     method: 'POST',
@@ -125,9 +143,10 @@ test('Full-stack API & WebSocket integration across Auth, RBAC, Quizzes, DevSpac
     },
   });
   assert.equal(reg.status, 201);
-  assert.ok(reg.json.token);
+  assert.equal(reg.json.pendingApproval, true);
+  assert.equal(reg.json.token, undefined, 'Pending registration must not issue an auth token');
   assert.equal(reg.json.user.role, 'ROLE_USER');
-  const studentToken = reg.json.token as string;
+  assert.equal(reg.json.user.status, 'PENDING');
   const studentId = reg.json.user.id as number;
 
   const dupReg = await apiRequest(baseUrl, '/api/auth/register', {
@@ -147,11 +166,34 @@ test('Full-stack API & WebSocket integration across Auth, RBAC, Quizzes, DevSpac
   });
   assert.equal(wrongLogin.status, 401);
 
+  const pendingLogin = await apiRequest(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'learner@javamastery.test', password: 'Password123!' },
+  });
+  assert.equal(pendingLogin.status, 403, 'Pending account cannot sign in until Super Admin approves');
+
+  // Super Admin can see registered email and password before and after approval
+  const superPreOverview = await apiRequest(baseUrl, '/api/super-admin/overview', { token: superToken });
+  assert.equal(superPreOverview.status, 200);
+  const pendingRow = superPreOverview.json.users.find((u: any) => u.id === studentId);
+  assert.ok(pendingRow);
+  assert.equal(pendingRow.email, 'learner@javamastery.test');
+  assert.equal(pendingRow.registeredPassword, 'Password123!');
+
+  // Approve the student account
+  const approveStu = await apiRequest(baseUrl, `/api/super-admin/users/${studentId}/approve`, {
+    method: 'POST',
+    token: superToken,
+  });
+  assert.equal(approveStu.status, 200);
+  assert.equal(approveStu.json.user.status, 'ACTIVE');
+
   const okLogin = await apiRequest(baseUrl, '/api/auth/login', {
     method: 'POST',
     body: { email: 'learner@javamastery.test', password: 'Password123!' },
   });
   assert.equal(okLogin.status, 200);
+  const studentToken = okLogin.json.token as string;
 
   const meRes = await apiRequest(baseUrl, '/api/auth/me', { token: studentToken });
   assert.equal(meRes.status, 200);
@@ -160,32 +202,17 @@ test('Full-stack API & WebSocket integration across Auth, RBAC, Quizzes, DevSpac
   const unauthMe = await apiRequest(baseUrl, '/api/auth/me');
   assert.equal(unauthMe.status, 401);
 
-  const demoLogin = await apiRequest(baseUrl, '/api/auth/demo-student', { method: 'POST' });
-  assert.equal(demoLogin.status, 200);
-  assert.ok(demoLogin.json.token);
+  // All 3 demo login routes are removed
+  for (const demoPath of ['/api/auth/demo-student', '/api/auth/demo-faculty', '/api/auth/demo-super-admin']) {
+    const demoRes = await apiRequest(baseUrl, demoPath, { method: 'POST' });
+    assert.equal(demoRes.status, 404, `${demoPath} must be removed`);
+  }
 
-  // 3. RBAC, Admin & Super Admin Governance + Audit Logs
+  // 3. RBAC, Faculty Registration Approval, Credential Privacy & Super Admin Governance
   const blockedAdmin = await apiRequest(baseUrl, '/api/admin/overview', { token: studentToken });
   assert.equal(blockedAdmin.status, 403);
   const blockedSuper = await apiRequest(baseUrl, '/api/super-admin/overview', { token: studentToken });
   assert.equal(blockedSuper.status, 403);
-
-  const bootStatus = await apiRequest(baseUrl, '/api/admin/bootstrap-status');
-  assert.equal(bootStatus.status, 200);
-  assert.equal(bootStatus.json.superAdminClaimed, false);
-
-  const superReg = await apiRequest(baseUrl, '/api/super-admin/register', {
-    method: 'POST',
-    body: {
-      username: 'super_chief',
-      email: 'super@javamastery.test',
-      fullName: 'Super Chief',
-      password: 'SuperSecret99!',
-    },
-  });
-  assert.equal(superReg.status, 201);
-  assert.equal(superReg.json.user.role, 'ROLE_SUPER_ADMIN');
-  const superToken = superReg.json.token as string;
 
   const adminReg = await apiRequest(baseUrl, '/api/admin/register', {
     method: 'POST',
@@ -194,31 +221,44 @@ test('Full-stack API & WebSocket integration across Auth, RBAC, Quizzes, DevSpac
       email: 'admin@javamastery.test',
       fullName: 'Mentor Admin',
       password: 'AdminSecret99!',
-      passcode: 'SuperSecret99!',
     },
   });
   assert.equal(adminReg.status, 201);
+  assert.equal(adminReg.json.pendingApproval, true);
+  assert.equal(adminReg.json.token, undefined);
   assert.equal(adminReg.json.user.role, 'ROLE_ADMIN');
-  const adminToken = adminReg.json.token as string;
+  assert.equal(adminReg.json.user.status, 'PENDING');
+  const adminId = adminReg.json.user.id as number;
 
-  // Admin can access admin overview, but cannot access Super Admin governance routes
+  const pendingAdminLogin = await apiRequest(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'admin@javamastery.test', password: 'AdminSecret99!' },
+  });
+  assert.equal(pendingAdminLogin.status, 403);
+
+  const approveAdmin = await apiRequest(baseUrl, `/api/super-admin/users/${adminId}/approve`, {
+    method: 'POST',
+    token: superToken,
+  });
+  assert.equal(approveAdmin.status, 200);
+
+  const adminLogin = await apiRequest(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'admin@javamastery.test', password: 'AdminSecret99!' },
+  });
+  assert.equal(adminLogin.status, 200);
+  const adminToken = adminLogin.json.token as string;
+
+  // Admin can access admin overview, but cannot see other users' emails/passwords or Super Admin routes
   const adminOk = await apiRequest(baseUrl, '/api/admin/overview', { token: adminToken });
   assert.equal(adminOk.status, 200);
+  const studentInAdmin = adminOk.json.users.find((u: any) => u.id === studentId);
+  assert.ok(studentInAdmin);
+  assert.equal(studentInAdmin.email, 'Hidden (Super Admin only)');
+  assert.equal(studentInAdmin.registeredPassword, undefined);
 
   const adminBlockedSuper = await apiRequest(baseUrl, '/api/super-admin/overview', { token: adminToken });
   assert.equal(adminBlockedSuper.status, 403);
-
-  const demoFaculty = await apiRequest(baseUrl, '/api/auth/demo-faculty', { method: 'POST' });
-  assert.equal(demoFaculty.status, 200);
-  assert.equal(demoFaculty.json.user.role, 'ROLE_ADMIN');
-  const demoFacultyOverview = await apiRequest(baseUrl, '/api/admin/overview', { token: demoFaculty.json.token });
-  assert.equal(demoFacultyOverview.status, 200);
-
-  const demoSuperAdmin = await apiRequest(baseUrl, '/api/auth/demo-super-admin', { method: 'POST' });
-  assert.equal(demoSuperAdmin.status, 200);
-  assert.equal(demoSuperAdmin.json.user.role, 'ROLE_SUPER_ADMIN');
-  const demoSuperOverview = await apiRequest(baseUrl, '/api/super-admin/overview', { token: demoSuperAdmin.json.token });
-  assert.equal(demoSuperOverview.status, 200);
 
   // Super Admin lists users, promotes, updates plan, suspends & deletes a managed user
   const userList = await apiRequest(baseUrl, '/api/super-admin/overview', { token: superToken });
@@ -614,10 +654,28 @@ test('Full-stack API & WebSocket integration across Auth, RBAC, Quizzes, DevSpac
   assert.equal(createdEntry.comments.length, 1);
 
   // Another student cannot delete someone else's post
-  const demoStudentToken = demoLogin.json.token as string;
+  const peerCreated = await apiRequest(baseUrl, '/api/super-admin/users', {
+    method: 'POST',
+    token: superToken,
+    body: {
+      fullName: 'Peer Student',
+      username: 'peer_student_2',
+      email: 'peer2@javamastery.test',
+      password: 'PeerPassword123!',
+      role: 'ROLE_USER',
+      planTier: 'FREE',
+    },
+  });
+  assert.equal(peerCreated.status, 201);
+  const peerLogin = await apiRequest(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'peer2@javamastery.test', password: 'PeerPassword123!' },
+  });
+  assert.equal(peerLogin.status, 200);
+  const peerStudentToken = peerLogin.json.token as string;
   const forbiddenDelete = await apiRequest(baseUrl, `/api/community/posts/${postId}`, {
     method: 'DELETE',
-    token: demoStudentToken,
+    token: peerStudentToken,
   });
   assert.equal(forbiddenDelete.status, 403);
 
@@ -668,7 +726,20 @@ test('User-side end-to-end student workflow: signup -> learn -> quiz -> DevSpace
     await runtime.close();
   });
 
-  // 1. User registers a fresh learner account
+  // 1. Claim Super Admin, register a fresh learner account, and approve it
+  const superReg = await apiRequest(baseUrl, '/api/super-admin/register', {
+    method: 'POST',
+    body: {
+      username: 'ux_super',
+      email: 'ux.super@javamastery.dev',
+      fullName: 'UX Super Admin',
+      password: 'UxSuperPass@2026',
+      passcode: 'SuperSecret99!',
+    },
+  });
+  assert.equal(superReg.status, 201);
+  const superToken = superReg.json.token as string;
+
   const reg = await apiRequest(baseUrl, '/api/auth/register', {
     method: 'POST',
     body: {
@@ -679,8 +750,21 @@ test('User-side end-to-end student workflow: signup -> learn -> quiz -> DevSpace
     },
   });
   assert.equal(reg.status, 201);
-  const token = reg.json.token as string;
+  assert.equal(reg.json.pendingApproval, true);
   assert.equal(reg.json.user.xpPoints, 0);
+
+  const approveLearner = await apiRequest(baseUrl, `/api/super-admin/users/${reg.json.user.id}/approve`, {
+    method: 'POST',
+    token: superToken,
+  });
+  assert.equal(approveLearner.status, 200);
+
+  const loginLearner = await apiRequest(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'learner.ux@javamastery.dev', password: 'UserFlow@2026' },
+  });
+  assert.equal(loginLearner.status, 200);
+  const token = loginLearner.json.token as string;
 
   // 2. Learner browses curriculum topics and opens Topic 1
   const topicsRes = await apiRequest(baseUrl, '/api/topics');
@@ -742,7 +826,10 @@ test('User-side end-to-end student workflow: signup -> learn -> quiz -> DevSpace
   assert.equal(lb.status, 200);
   assert.ok(Array.isArray(lb.json.global));
   assert.ok(Array.isArray(lb.json.hallOfFame));
-  assert.ok(lb.json.global.some((entry: any) => entry.username === 'learner_ux'));
+  const learnerLbEntry = lb.json.global.find((entry: any) => entry.username === 'learner_ux');
+  assert.ok(learnerLbEntry);
+  assert.equal(learnerLbEntry.email, 'Hidden (Super Admin only)', 'Public leaderboard must not expose user email');
+  assert.equal(learnerLbEntry.registeredPassword, undefined, 'Public leaderboard must not expose passwords');
 
   const dashAfter = await apiRequest(baseUrl, '/api/student/dashboard', { token });
   assert.equal(dashAfter.status, 200);
@@ -750,7 +837,7 @@ test('User-side end-to-end student workflow: signup -> learn -> quiz -> DevSpace
   assert.ok(dashAfter.json.user.xpPoints > 0);
 });
 
-test('Demo Faculty and Demo Super Admin stay accessible in read-only preview mode when server passcodes are configured', async (t) => {
+test('Demo login endpoints remain removed, pending approvals gate login, and credentials are strictly visible to Super Admin only', async (t) => {
   const prevAdminPass = process.env.ADMIN_PASSCODE;
   const prevSuperPass = process.env.SUPER_ADMIN_PASSCODE;
   process.env.ADMIN_PASSCODE = 'test-admin-secret-123';
@@ -769,7 +856,13 @@ test('Demo Faculty and Demo Super Admin stay accessible in read-only preview mod
   assert.ok(addr && typeof addr === 'object');
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
-  // Register a regular external user so we can verify email masking in demo preview mode
+  // Demo endpoints return 404 even when server passcodes are set
+  for (const demoPath of ['/api/auth/demo-student', '/api/auth/demo-faculty', '/api/auth/demo-super-admin']) {
+    const res = await apiRequest(baseUrl, demoPath, { method: 'POST' });
+    assert.equal(res.status, 404);
+  }
+
+  // Self-register a Student and a Faculty member -> both are PENDING and cannot sign in
   const studentReg = await apiRequest(baseUrl, '/api/auth/register', {
     method: 'POST',
     body: {
@@ -777,68 +870,134 @@ test('Demo Faculty and Demo Super Admin stay accessible in read-only preview mod
       email: 'private.user@example.com',
       fullName: 'Private Student',
       password: 'Password123!',
+      role: 'ROLE_USER',
     },
   });
   assert.equal(studentReg.status, 201);
+  assert.equal(studentReg.json.pendingApproval, true);
+  assert.equal(studentReg.json.token, undefined);
 
-  // Demo Faculty signs in cleanly with isDemoPreview = true
-  const demoFaculty = await apiRequest(baseUrl, '/api/auth/demo-faculty', { method: 'POST' });
-  assert.equal(demoFaculty.status, 200);
-  assert.equal(demoFaculty.json.user.role, 'ROLE_ADMIN');
-  assert.equal(demoFaculty.json.user.isDemoPreview, true);
-
-  const facultyMe = await apiRequest(baseUrl, '/api/auth/me', { token: demoFaculty.json.token });
-  assert.equal(facultyMe.status, 200);
-  assert.equal(facultyMe.json.user.isDemoPreview, true);
-
-  const facultyOverview = await apiRequest(baseUrl, '/api/admin/overview', { token: demoFaculty.json.token });
-  assert.equal(facultyOverview.status, 200);
-  const maskedStudent = facultyOverview.json.users.find((u: any) => u.username === 'private_student');
-  assert.ok(maskedStudent);
-  assert.equal(maskedStudent.email, 'p***@example.com');
-
-  // Mutating admin endpoints are blocked in demo preview mode when ADMIN_PASSCODE is active
-  const blockedAddQ = await apiRequest(baseUrl, '/api/admin/questions', {
+  const facultyReg = await apiRequest(baseUrl, '/api/auth/register', {
     method: 'POST',
-    token: demoFaculty.json.token,
     body: {
-      topicId: 'core-java-1',
-      prompt: 'Test?',
-      optionA: '1',
-      optionB: '2',
-      optionC: '3',
-      optionD: '4',
-      correctLabel: 'A',
+      username: 'private_faculty',
+      email: 'private.faculty@example.com',
+      fullName: 'Private Faculty',
+      password: 'FacultyPass123!',
+      role: 'ROLE_ADMIN',
     },
   });
-  assert.equal(blockedAddQ.status, 403);
+  assert.equal(facultyReg.status, 201);
+  assert.equal(facultyReg.json.pendingApproval, true);
+  assert.equal(facultyReg.json.user.role, 'ROLE_ADMIN');
 
-  // Demo Super Admin signs in cleanly with isDemoPreview = true
-  const demoSuper = await apiRequest(baseUrl, '/api/auth/demo-super-admin', { method: 'POST' });
-  assert.equal(demoSuper.status, 200);
-  assert.equal(demoSuper.json.user.role, 'ROLE_SUPER_ADMIN');
-  assert.equal(demoSuper.json.user.isDemoPreview, true);
-
-  const superOverview = await apiRequest(baseUrl, '/api/super-admin/overview', { token: demoSuper.json.token });
-  assert.equal(superOverview.status, 200);
-  const maskedInSuper = superOverview.json.users.find((u: any) => u.username === 'private_student');
-  assert.ok(maskedInSuper);
-  assert.equal(maskedInSuper.email, 'p***@example.com');
-
-  // Mutating super-admin endpoints are blocked in demo preview mode when SUPER_ADMIN_PASSCODE is active
-  const blockedCreate = await apiRequest(baseUrl, '/api/super-admin/users', {
+  // Cannot escalate to Super Admin via public registration
+  const escalateReg = await apiRequest(baseUrl, '/api/auth/register', {
     method: 'POST',
-    token: demoSuper.json.token,
     body: {
-      fullName: 'Hacker',
-      username: 'hacker_acc',
-      email: 'hacker@example.com',
+      username: 'escalate_try',
+      email: 'escalate@example.com',
+      fullName: 'Escalate Try',
       password: 'Password123!',
       role: 'ROLE_SUPER_ADMIN',
+    },
+  });
+  assert.equal(escalateReg.status, 403);
+
+  // Super Admin unlocks with SUPER_ADMIN_PASSCODE (even with surrounding whitespace) and inspects pending email + password
+  const superClaim = await apiRequest(baseUrl, '/api/super-admin/bootstrap-claim', {
+    method: 'POST',
+    body: { email: 'root@javamastery.dev', fullName: 'Root Super Admin', password: ' test-super-secret-456 ' },
+  });
+  assert.equal(superClaim.status, 200);
+  const superToken = superClaim.json.token as string;
+
+  const saStatusAfter = await apiRequest(baseUrl, '/api/super-admin/bootstrap-status');
+  assert.equal(saStatusAfter.status, 200);
+  assert.equal(saStatusAfter.json.superAdminExists, true);
+
+  // Registering another Super Admin with trimmed SUPER_ADMIN_PASSCODE succeeds and signs in with own password
+  const secondSa = await apiRequest(baseUrl, '/api/super-admin/register', {
+    method: 'POST',
+    body: {
+      fullName: 'Second Super',
+      username: 'second_super',
+      email: 'second.super@example.com',
+      password: 'OwnSuperPassword99!',
+      passcode: ' test-super-secret-456 ',
+    },
+  });
+  assert.equal(secondSa.status, 201);
+  const secondSaLogin = await apiRequest(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'second.super@example.com', password: 'OwnSuperPassword99!' },
+  });
+  assert.equal(secondSaLogin.status, 200);
+  assert.equal(secondSaLogin.json.user.role, 'ROLE_SUPER_ADMIN');
+
+  const superOverview = await apiRequest(baseUrl, '/api/super-admin/overview', { token: superToken });
+  assert.equal(superOverview.status, 200);
+  const stuEntry = superOverview.json.users.find((u: any) => u.username === 'private_student');
+  const facEntry = superOverview.json.users.find((u: any) => u.username === 'private_faculty');
+  assert.equal(stuEntry.email, 'private.user@example.com');
+  assert.equal(stuEntry.registeredPassword, 'Password123!');
+  assert.equal(facEntry.email, 'private.faculty@example.com');
+  assert.equal(facEntry.registeredPassword, 'FacultyPass123!');
+
+  // Super Admin declines student, approves faculty, and creates & deletes a new student & faculty
+  const rejectStu = await apiRequest(baseUrl, `/api/super-admin/users/${stuEntry.id}/status`, {
+    method: 'PATCH',
+    token: superToken,
+    body: { status: 'REJECTED' },
+  });
+  assert.equal(rejectStu.status, 200);
+  const rejectedLogin = await apiRequest(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'private.user@example.com', password: 'Password123!' },
+  });
+  assert.equal(rejectedLogin.status, 403);
+
+  const approveFac = await apiRequest(baseUrl, `/api/super-admin/users/${facEntry.id}/approve`, {
+    method: 'POST',
+    token: superToken,
+  });
+  assert.equal(approveFac.status, 200);
+  const facLogin = await apiRequest(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'private.faculty@example.com', password: 'FacultyPass123!' },
+  });
+  assert.equal(facLogin.status, 200);
+  const facToken = facLogin.json.token as string;
+
+  // Approved Faculty cannot see other accounts' email IDs or passwords
+  const facOverview = await apiRequest(baseUrl, '/api/admin/overview', { token: facToken });
+  assert.equal(facOverview.status, 200);
+  const stuFromFac = facOverview.json.users.find((u: any) => u.username === 'private_student');
+  assert.ok(stuFromFac);
+  assert.equal(stuFromFac.email, 'Hidden (Super Admin only)');
+  assert.equal(stuFromFac.registeredPassword, undefined);
+
+  // Super Admin directly adds & deletes both a Student and a Faculty account
+  const addedFaculty = await apiRequest(baseUrl, '/api/super-admin/users', {
+    method: 'POST',
+    token: superToken,
+    body: {
+      fullName: 'Added Faculty',
+      username: 'added_faculty',
+      email: 'added.faculty@example.com',
+      password: 'AddedFacPass123!',
+      role: 'ROLE_ADMIN',
       planTier: 'PRO',
     },
   });
-  assert.equal(blockedCreate.status, 403);
+  assert.equal(addedFaculty.status, 201);
+  assert.equal(addedFaculty.json.user.registeredPassword, 'AddedFacPass123!');
+
+  const delFac = await apiRequest(baseUrl, `/api/super-admin/users/${addedFaculty.json.user.id}`, {
+    method: 'DELETE',
+    token: superToken,
+  });
+  assert.equal(delFac.status, 200);
 });
 
 test('Assignment file/folder submissions, faculty resubmission workflow, student records matrix, and certificates CRUD', async (t) => {
@@ -853,32 +1012,7 @@ test('Assignment file/folder submissions, faculty resubmission workflow, student
     await runtime.close();
   });
 
-  // Register a student, claim Super Admin, and register Faculty Admin
-  const studentReg = await apiRequest(baseUrl, '/api/auth/register', {
-    method: 'POST',
-    body: {
-      username: 'assign_student',
-      email: 'assign.student@javamastery.test',
-      fullName: 'Ananya Student',
-      password: 'Password123!',
-    },
-  });
-  assert.equal(studentReg.status, 201);
-  const studentToken = studentReg.json.token as string;
-  const studentUserId = studentReg.json.user.id as number;
-
-  const otherStudentReg = await apiRequest(baseUrl, '/api/auth/register', {
-    method: 'POST',
-    body: {
-      username: 'other_student',
-      email: 'other.student@javamastery.test',
-      fullName: 'Other Student',
-      password: 'Password123!',
-    },
-  });
-  assert.equal(otherStudentReg.status, 201);
-  const otherStudentToken = otherStudentReg.json.token as string;
-
+  // Claim Super Admin, register students & Faculty Admin, approve pending users, and sign in
   const superReg = await apiRequest(baseUrl, '/api/super-admin/register', {
     method: 'POST',
     body: {
@@ -892,6 +1026,29 @@ test('Assignment file/folder submissions, faculty resubmission workflow, student
   assert.equal(superReg.status, 201);
   const superToken = superReg.json.token as string;
 
+  const studentReg = await apiRequest(baseUrl, '/api/auth/register', {
+    method: 'POST',
+    body: {
+      username: 'assign_student',
+      email: 'assign.student@javamastery.test',
+      fullName: 'Ananya Student',
+      password: 'Password123!',
+    },
+  });
+  assert.equal(studentReg.status, 201);
+  const studentUserId = studentReg.json.user.id as number;
+
+  const otherStudentReg = await apiRequest(baseUrl, '/api/auth/register', {
+    method: 'POST',
+    body: {
+      username: 'other_student',
+      email: 'other.student@javamastery.test',
+      fullName: 'Other Student',
+      password: 'Password123!',
+    },
+  });
+  assert.equal(otherStudentReg.status, 201);
+
   const facultyReg = await apiRequest(baseUrl, '/api/admin/register', {
     method: 'POST',
     body: {
@@ -899,11 +1056,36 @@ test('Assignment file/folder submissions, faculty resubmission workflow, student
       email: 'faculty.rev@javamastery.test',
       fullName: 'Prof. Sharma',
       password: 'FacultyPassword99!',
-      passcode: 'SuperSecret99!',
     },
   });
   assert.equal(facultyReg.status, 201);
-  const facultyToken = facultyReg.json.token as string;
+
+  for (const uid of [studentUserId, otherStudentReg.json.user.id, facultyReg.json.user.id]) {
+    const appRes = await apiRequest(baseUrl, `/api/super-admin/users/${uid}/approve`, {
+      method: 'POST',
+      token: superToken,
+    });
+    assert.equal(appRes.status, 200);
+  }
+
+  const studentToken = (
+    await apiRequest(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { email: 'assign.student@javamastery.test', password: 'Password123!' },
+    })
+  ).json.token as string;
+  const otherStudentToken = (
+    await apiRequest(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { email: 'other.student@javamastery.test', password: 'Password123!' },
+    })
+  ).json.token as string;
+  const facultyToken = (
+    await apiRequest(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { email: 'faculty.rev@javamastery.test', password: 'FacultyPassword99!' },
+    })
+  ).json.token as string;
 
   // 1. Student submits a multi-file folder for assign-java-1
   const submit1 = await apiRequest(baseUrl, '/api/student/assignments/assign-java-1/submit', {
@@ -1096,6 +1278,19 @@ test('4-Persona E2E QA: Visitor/User -> Student -> Faculty -> Super Admin workfl
   assert.equal((await apiRequest(baseUrl, '/api/competitions')).status, 200);
   assert.equal((await apiRequest(baseUrl, '/api/community/posts')).status, 200);
 
+  const superLogin = await apiRequest(baseUrl, '/api/super-admin/register', {
+    method: 'POST',
+    body: {
+      username: 'qa_super_admin',
+      email: 'qa.super@javamastery.test',
+      fullName: 'QA Super Admin',
+      password: 'SuperSecret99!',
+      passcode: 'SuperSecret99!',
+    },
+  });
+  assert.equal(superLogin.status, 201);
+  const superToken = superLogin.json.token as string;
+
   const userReg = await apiRequest(baseUrl, '/api/auth/register', {
     method: 'POST',
     body: {
@@ -1106,10 +1301,21 @@ test('4-Persona E2E QA: Visitor/User -> Student -> Faculty -> Super Admin workfl
     },
   });
   assert.equal(userReg.status, 201);
+  assert.equal(userReg.json.pendingApproval, true);
   assert.equal(userReg.json.user.role, 'ROLE_USER');
   assert.equal(userReg.json.user.planTier, 'FREE');
-  const studentToken = userReg.json.token as string;
   const studentUserId = userReg.json.user.id as number;
+
+  assert.equal(
+    (await apiRequest(baseUrl, `/api/super-admin/users/${studentUserId}/approve`, { method: 'POST', token: superToken })).status,
+    200
+  );
+  const studentLoginRes = await apiRequest(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'qa.student@javamastery.test', password: 'QaPassword123!' },
+  });
+  assert.equal(studentLoginRes.status, 200);
+  const studentToken = studentLoginRes.json.token as string;
 
   // Student/User cannot access Faculty or Super Admin APIs
   assert.equal((await apiRequest(baseUrl, '/api/admin/assignments/records', { token: studentToken })).status, 403);
@@ -1117,16 +1323,8 @@ test('4-Persona E2E QA: Visitor/User -> Student -> Faculty -> Super Admin workfl
   assert.equal((await apiRequest(baseUrl, '/api/super-admin/overview', { token: studentToken })).status, 403);
 
   // =========================================================================
-  // PERSONA 2: Student (Demo Student seeded state + Fresh Student binary/folder upload & security)
+  // PERSONA 2: Student (Binary/folder upload & security)
   // =========================================================================
-  const demoStudentLogin = await apiRequest(baseUrl, '/api/auth/demo-student', { method: 'POST' });
-  assert.equal(demoStudentLogin.status, 200);
-  const demoStudentToken = demoStudentLogin.json.token as string;
-
-  const demoSubs = await apiRequest(baseUrl, '/api/student/assignments/submissions', { token: demoStudentToken });
-  assert.equal(demoSubs.status, 200);
-  assert.ok(Array.isArray(demoSubs.json) && demoSubs.json.length >= 2);
-  assert.ok(demoSubs.json.some((s: any) => s.status === 'NEEDS_RESUBMISSION' && typeof s.facultyFeedback === 'string'));
 
   // Fresh student cannot submit to an unknown assignment or empty file list
   const badAssign = await apiRequest(baseUrl, '/api/student/assignments/unknown-assign-999/submit', {
@@ -1221,11 +1419,20 @@ test('4-Persona E2E QA: Visitor/User -> Student -> Faculty -> Super Admin workfl
       email: 'qa.faculty@javamastery.test',
       fullName: 'Prof. QA Faculty',
       password: 'FacultyQaPass99!',
-      passcode: 'SuperSecret99!',
     },
   });
   assert.equal(facultyReg.status, 201);
-  const facultyToken = facultyReg.json.token as string;
+  assert.equal(facultyReg.json.pendingApproval, true);
+  assert.equal(
+    (await apiRequest(baseUrl, `/api/super-admin/users/${facultyReg.json.user.id}/approve`, { method: 'POST', token: superToken })).status,
+    200
+  );
+  const facultyLoginRes = await apiRequest(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'qa.faculty@javamastery.test', password: 'FacultyQaPass99!' },
+  });
+  assert.equal(facultyLoginRes.status, 200);
+  const facultyToken = facultyLoginRes.json.token as string;
 
   // Faculty is blocked from Super Admin governance routes
   assert.equal((await apiRequest(baseUrl, '/api/super-admin/overview', { token: facultyToken })).status, 403);
@@ -1312,18 +1519,6 @@ test('4-Persona E2E QA: Visitor/User -> Student -> Faculty -> Super Admin workfl
   // =========================================================================
   // PERSONA 4: Super Admin (Governance + Records Sync + Submission Review + Cert Edit + Cleanup)
   // =========================================================================
-  const superLogin = await apiRequest(baseUrl, '/api/super-admin/register', {
-    method: 'POST',
-    body: {
-      username: 'qa_super_admin',
-      email: 'qa.super@javamastery.test',
-      fullName: 'QA Super Admin',
-      password: 'SuperSecret99!',
-      passcode: 'SuperSecret99!',
-    },
-  });
-  assert.equal(superLogin.status, 201);
-  const superToken = superLogin.json.token as string;
 
   // Super Admin creates a brand new student account and checks it immediately shows in All-Student Records matrix
   const createdStu = await apiRequest(baseUrl, '/api/super-admin/users', {
@@ -1392,6 +1587,348 @@ test('4-Persona E2E QA: Visitor/User -> Student -> Faculty -> Super Admin workfl
   assert.equal(recordsAfterDelete.json.certificates.some((c: any) => c.studentUserId === studentUserId), false);
 });
 
+test('Forgot password, authenticated change password, and Super Admin recovery flows across all roles', async (t) => {
+  const prevSuperPass = process.env.SUPER_ADMIN_PASSCODE;
+  process.env.SUPER_ADMIN_PASSCODE = 'ResetPasscode#2026';
 
+  const runtime = await bootstrapServer({
+    port: 0,
+    host: '127.0.0.1',
+    enableVite: false,
+    persistState: false,
+  });
+  const baseUrl = `http://127.0.0.1:${runtime.port}`;
+  t.after(async () => {
+    await runtime.close();
+    if (prevSuperPass === undefined) delete process.env.SUPER_ADMIN_PASSCODE;
+    else process.env.SUPER_ADMIN_PASSCODE = prevSuperPass;
+  });
 
+  // Register a Super Admin, Student, and Faculty account
+  const saReg = await apiRequest(baseUrl, '/api/super-admin/register', {
+    method: 'POST',
+    body: {
+      fullName: 'Recovery Super',
+      username: 'recovery_sa',
+      email: 'recovery.sa@javamastery.test',
+      password: 'OldSuperPassword1!',
+      passcode: 'ResetPasscode#2026',
+    },
+  });
+  assert.equal(saReg.status, 201);
+  const superToken = saReg.json.token as string;
+
+  const stuCreated = await apiRequest(baseUrl, '/api/super-admin/users', {
+    method: 'POST',
+    token: superToken,
+    body: {
+      fullName: 'Recovery Student',
+      username: 'recovery_stu',
+      email: 'recovery.stu@javamastery.test',
+      password: 'OldStudentPass1!',
+      role: 'ROLE_USER',
+      planTier: 'FREE',
+    },
+  });
+  assert.equal(stuCreated.status, 201);
+  const stuId = stuCreated.json.user.id as number;
+
+  const facCreated = await apiRequest(baseUrl, '/api/super-admin/users', {
+    method: 'POST',
+    token: superToken,
+    body: {
+      fullName: 'Recovery Faculty',
+      username: 'recovery_fac',
+      email: 'recovery.fac@javamastery.test',
+      password: 'OldFacultyPass1!',
+      role: 'ROLE_ADMIN',
+      planTier: 'PRO',
+    },
+  });
+  assert.equal(facCreated.status, 201);
+  const facId = facCreated.json.user.id as number;
+
+  // 1. Authenticated Student changes their own password
+  const stuLogin1 = await apiRequest(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'recovery.stu@javamastery.test', password: 'OldStudentPass1!' },
+  });
+  assert.equal(stuLogin1.status, 200);
+  const stuToken = stuLogin1.json.token as string;
+
+  const badChange = await apiRequest(baseUrl, '/api/auth/change-password', {
+    method: 'POST',
+    token: stuToken,
+    body: { currentPassword: 'WrongCurrentPassword', newPassword: 'NewStudentPass2!' },
+  });
+  assert.equal(badChange.status, 401);
+
+  const okChange = await apiRequest(baseUrl, '/api/auth/change-password', {
+    method: 'POST',
+    token: stuToken,
+    body: { currentPassword: 'OldStudentPass1!', newPassword: 'NewStudentPass2!' },
+  });
+  assert.equal(okChange.status, 200);
+
+  const stuLoginNew = await apiRequest(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'recovery.stu@javamastery.test', password: 'NewStudentPass2!' },
+  });
+  assert.equal(stuLoginNew.status, 200);
+
+  // 2. Unauthenticated Forgot Password for Student: request -> recoveryCode never leaked publicly -> Super Admin sees code -> reset succeeds (single-use)
+  const fpReq = await apiRequest(baseUrl, '/api/auth/forgot-password/request', {
+    method: 'POST',
+    body: { email: 'recovery.stu@javamastery.test' },
+  });
+  assert.equal(fpReq.status, 200);
+  assert.equal(fpReq.json.recoveryCode, undefined, 'Public forgot-password response must never leak recoveryCode');
+
+  const saOverview = await apiRequest(baseUrl, '/api/super-admin/overview', { token: superToken });
+  assert.equal(saOverview.status, 200);
+  const stuResetReq = saOverview.json.passwordResetRequests.find((r: any) => r.email === 'recovery.stu@javamastery.test');
+  assert.ok(stuResetReq && typeof stuResetReq.recoveryCode === 'string' && stuResetReq.recoveryCode.length === 8);
+
+  const badOtpReset = await apiRequest(baseUrl, '/api/auth/forgot-password/reset', {
+    method: 'POST',
+    body: {
+      email: 'recovery.stu@javamastery.test',
+      recoveryCode: 'WRONGCODE',
+      newPassword: 'RecoveredPass3!',
+    },
+  });
+  assert.equal(badOtpReset.status, 401);
+
+  const okOtpReset = await apiRequest(baseUrl, '/api/auth/forgot-password/reset', {
+    method: 'POST',
+    body: {
+      email: 'recovery.stu@javamastery.test',
+      recoveryCode: stuResetReq.recoveryCode,
+      newPassword: 'RecoveredPass3!',
+    },
+  });
+  assert.equal(okOtpReset.status, 200);
+
+  // Code is single-use
+  const reuseOtp = await apiRequest(baseUrl, '/api/auth/forgot-password/reset', {
+    method: 'POST',
+    body: {
+      email: 'recovery.stu@javamastery.test',
+      recoveryCode: stuResetReq.recoveryCode,
+      newPassword: 'AnotherPass4!',
+    },
+  });
+  assert.equal(reuseOtp.status, 401);
+
+  const stuLoginRecovered = await apiRequest(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'recovery.stu@javamastery.test', password: 'RecoveredPass3!' },
+  });
+  assert.equal(stuLoginRecovered.status, 200);
+
+  // 3. Super Admin Forgot Password using server SUPER_ADMIN_PASSCODE
+  const saReset = await apiRequest(baseUrl, '/api/auth/forgot-password/reset', {
+    method: 'POST',
+    body: {
+      email: 'recovery.sa@javamastery.test',
+      recoveryCode: 'ResetPasscode#2026',
+      newPassword: 'NewSuperPassword2!',
+    },
+  });
+  assert.equal(saReset.status, 200);
+  const saLoginNew = await apiRequest(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'recovery.sa@javamastery.test', password: 'NewSuperPassword2!' },
+  });
+  assert.equal(saLoginNew.status, 200);
+
+  // 4. Super Admin directly resets Faculty password & generates recovery code
+  const directReset = await apiRequest(baseUrl, `/api/super-admin/users/${facId}/password`, {
+    method: 'PATCH',
+    token: superToken,
+    body: { newPassword: 'DirectFacultyPass2!' },
+  });
+  assert.equal(directReset.status, 200);
+  assert.equal(directReset.json.user.registeredPassword, 'DirectFacultyPass2!');
+
+  const facLoginNew = await apiRequest(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'recovery.fac@javamastery.test', password: 'DirectFacultyPass2!' },
+  });
+  assert.equal(facLoginNew.status, 200);
+
+  const genCode = await apiRequest(baseUrl, `/api/super-admin/users/${stuId}/reset-code`, {
+    method: 'POST',
+    token: superToken,
+  });
+  assert.equal(genCode.status, 200);
+  assert.equal(typeof genCode.json.recoveryCode, 'string');
+});
+
+test('Hostinger PHP production bundle, security rules, and full Student/Faculty/Super-Admin route parity', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = process.cwd();
+
+  const phpApiPath = path.join(root, 'hostinger-php', 'api', 'index.php');
+  const rootHtaccessPath = path.join(root, 'hostinger-php', '.htaccess');
+  const apiHtaccessPath = path.join(root, 'hostinger-php', 'api', '.htaccess');
+  const dataHtaccessPath = path.join(root, 'hostinger-php', 'api', 'data', '.htaccess');
+
+  assert.equal(fs.existsSync(phpApiPath), true, 'hostinger-php/api/index.php must exist');
+  assert.equal(fs.existsSync(rootHtaccessPath), true, 'hostinger-php/.htaccess must exist');
+  assert.equal(fs.existsSync(apiHtaccessPath), true, 'hostinger-php/api/.htaccess must exist');
+  assert.equal(fs.existsSync(dataHtaccessPath), true, 'hostinger-php/api/data/.htaccess must exist');
+
+  const rootHtaccess = fs.readFileSync(rootHtaccessPath, 'utf8');
+  assert.match(rootHtaccess, /HTTP_AUTHORIZATION/);
+  assert.match(rootHtaccess, /api\/index\.php/);
+  assert.match(rootHtaccess, /FilesMatch "\^\\\."/);
+
+  const apiHtaccess = fs.readFileSync(apiHtaccessPath, 'utf8');
+  assert.match(apiHtaccess, /curriculum-data\.json/);
+  assert.match(apiHtaccess, /Deny from all|Require all denied/);
+
+  const dataHtaccess = fs.readFileSync(dataHtaccessPath, 'utf8');
+  assert.match(dataHtaccess, /Deny from all|Require all denied/);
+
+  const phpSource = fs.readFileSync(phpApiPath, 'utf8');
+  assert.equal(phpSource.startsWith('<?php'), true, 'PHP entry must start with <?php');
+
+  // Verify deprecated demo auth endpoints were completely removed from PHP backend too
+  for (const removedRoute of ['/auth/demo-student', '/auth/demo-faculty', '/auth/demo-super-admin']) {
+    assert.equal(phpSource.includes(removedRoute), false, `PHP backend must not expose ${removedRoute}`);
+  }
+
+  // Verify no hardcoded passcodes exist in PHP backend
+  assert.equal(phpSource.includes('Sadmin@1234'), false, 'Passcodes must come from env/config, never hardcoded');
+
+  // Verify balanced braces and parentheses outside PHP strings and comments
+  let braceDepth = 0;
+  let parenDepth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  for (let i = 0; i < phpSource.length; i++) {
+    const ch = phpSource[i];
+    const next = phpSource[i + 1] ?? '';
+    if (inLineComment) {
+      if (ch === '\n') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i++;
+      }
+      continue;
+    }
+    if (inSingle) {
+      if (ch === '\\') {
+        i++;
+      } else if (ch === "'") {
+        inSingle = false;
+      }
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '\\') {
+        i++;
+      } else if (ch === '"') {
+        inDouble = false;
+      }
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      inLineComment = true;
+      i++;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i++;
+      continue;
+    }
+    if (ch === '#') {
+      inLineComment = true;
+      continue;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      continue;
+    }
+    if (ch === '{') braceDepth++;
+    else if (ch === '}') braceDepth--;
+    else if (ch === '(') parenDepth++;
+    else if (ch === ')') parenDepth--;
+    assert.ok(braceDepth >= 0, `Unmatched closing brace in PHP at index ${i}`);
+    assert.ok(parenDepth >= 0, `Unmatched closing paren in PHP at index ${i}`);
+  }
+  assert.equal(braceDepth, 0, 'All PHP curly braces must be balanced');
+  assert.equal(parenDepth, 0, 'All PHP parentheses must be balanced');
+
+  // Verify 1:1 PHP endpoint coverage for Student, Faculty/Admin, and Super Admin workflows
+  const requiredPhpPatterns = [
+    '/health',
+    '/shared-app-status',
+    '/auth/register',
+    '/auth/login',
+    '/auth/me',
+    '/auth/change-password',
+    '/auth/forgot-password/request',
+    '/auth/forgot-password/reset',
+    '/student/dashboard',
+    '/student/upgrade-plan',
+    '/student/assignments/submissions',
+    '/student/certificates',
+    '/quiz-attempts/history',
+    '/leaderboard',
+    '/competitions',
+    '/competitions/party',
+    '/admin/bootstrap-status',
+    '/admin/register',
+    '/admin/bootstrap-claim',
+    '/admin/overview',
+    '/admin/questions',
+    '/admin/competitions',
+    '/admin/assignments/records',
+    '/admin/certificates',
+    '/super-admin/bootstrap-status',
+    '/super-admin/register',
+    '/super-admin/bootstrap-claim',
+    '/super-admin/overview',
+    '/super-admin/users',
+    '/approve',
+    '/reset-code',
+  ];
+  for (const routeFragment of requiredPhpPatterns) {
+    assert.equal(phpSource.includes(routeFragment), true, `PHP backend must handle route fragment ${routeFragment}`);
+  }
+
+  // Verify built Hostinger production artifacts (dist-hostinger/ and dist-hostinger.zip)
+  const distHostinger = path.join(root, 'dist-hostinger');
+  const distZip = path.join(root, 'dist-hostinger.zip');
+  assert.equal(fs.existsSync(path.join(distHostinger, 'index.html')), true, 'dist-hostinger/index.html must exist');
+  assert.equal(fs.existsSync(path.join(distHostinger, '.htaccess')), true, 'dist-hostinger/.htaccess must exist');
+  assert.equal(fs.existsSync(path.join(distHostinger, 'api', 'index.php')), true, 'dist-hostinger/api/index.php must exist');
+  assert.equal(fs.existsSync(path.join(distHostinger, 'api', '.htaccess')), true, 'dist-hostinger/api/.htaccess must exist');
+  assert.equal(fs.existsSync(path.join(distHostinger, 'api', 'data', '.htaccess')), true, 'dist-hostinger/api/data/.htaccess must exist');
+
+  const curriculumDataPath = path.join(distHostinger, 'api', 'curriculum-data.json');
+  assert.equal(fs.existsSync(curriculumDataPath), true, 'dist-hostinger/api/curriculum-data.json must exist');
+  const curriculumData = JSON.parse(fs.readFileSync(curriculumDataPath, 'utf8'));
+  assert.ok(Array.isArray(curriculumData.topics) && curriculumData.topics.length >= 100);
+  assert.ok(Array.isArray(curriculumData.assignments) && curriculumData.assignments.length >= 4);
+  assert.ok(curriculumData.quizzesByTopic && Object.keys(curriculumData.quizzesByTopic).length >= 100);
+
+  assert.equal(fs.existsSync(distZip), true, 'dist-hostinger.zip must exist');
+  const zipBuf = fs.readFileSync(distZip);
+  assert.ok(zipBuf.length > 100_000, 'dist-hostinger.zip must contain full production assets');
+  assert.equal(zipBuf.readUInt32LE(0), 0x04034b50, 'dist-hostinger.zip must begin with valid PK ZIP header');
+});
 

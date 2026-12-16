@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   BookOpenCheck,
@@ -17,19 +17,20 @@ import { ALL_TOPICS } from '../data/curriculum';
 import { CompetitionSummary } from '../types/domain';
 import { api, ensureArray, extractApiError } from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import { formatPortalRoleLabel } from '../utils/accessControl';
+import { formatPortalRoleLabel, isAdminOrHigher } from '../utils/accessControl';
 import { FacultyAssignmentsAndCertificates } from '../components/FacultyAssignmentsAndCertificates';
+import { ForgotPasswordModal } from '../components/ForgotPasswordModal';
 
 export function AdminDashboardPage() {
-  const { user, authLoading, isAdmin, isSuperAdmin, claimOrLoginAdmin, loginDemoStudent, loginDemoFaculty, logout, notify } = useAuth();
-  const navigate = useNavigate();
+  const { user, authLoading, isAdmin, isSuperAdmin, login, claimOrLoginAdmin, notify } = useAuth();
 
   // Bootstrap status
   const [bootstrap, setBootstrap] = useState<{ envPasscodeConfigured: boolean; adminClaimed: boolean } | null>(null);
-  const [adminEmail, setAdminEmail] = useState('faculty@javamastery.dev');
-  const [adminName, setAdminName] = useState('Faculty Administrator');
+  const [adminEmail, setAdminEmail] = useState('');
+  const [adminName, setAdminName] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [authError, setAuthError] = useState('');
+  const [forgotOpen, setForgotOpen] = useState(false);
 
   // Faculty / Admin workspace data
   const [stats, setStats] = useState<any>(null);
@@ -81,17 +82,26 @@ export function AdminDashboardPage() {
     e.preventDefault();
     setAuthError('');
     try {
+      const needsFirstClaim = bootstrap && !bootstrap.envPasscodeConfigured && !bootstrap.adminClaimed;
+      if (!needsFirstClaim) {
+        try {
+          const logged = await login(adminEmail, adminPassword);
+          if (!isAdminOrHigher(logged.role)) {
+            setAuthError(`Account @${logged.username} does not have Faculty / Admin privileges.`);
+            return;
+          }
+          setAdminPassword('');
+          return;
+        } catch (loginErr) {
+          const msg = (loginErr as Error).message || '';
+          if (msg.toLowerCase().includes('pending') || msg.toLowerCase().includes('declined') || msg.toLowerCase().includes('suspended')) {
+            setAuthError(msg);
+            return;
+          }
+        }
+      }
       await claimOrLoginAdmin(adminEmail, adminName, adminPassword);
       setAdminPassword('');
-    } catch (err) {
-      setAuthError((err as Error).message);
-    }
-  };
-
-  const handleDemoFaculty = async () => {
-    setAuthError('');
-    try {
-      await loginDemoFaculty();
     } catch (err) {
       setAuthError((err as Error).message);
     }
@@ -188,12 +198,12 @@ export function AdminDashboardPage() {
           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
             {needsFirstClaim
               ? 'No Faculty / Admin password has been claimed yet. Choose an 8+ character password to lock and initialize the Faculty / Admin Console.'
-              : 'Enter the Faculty / Admin passcode or claimed password to manage competitions, quizzes, and students.'}
+              : 'Sign in with your Super-Admin-approved Faculty / Admin email and password to manage competitions, quizzes, and assignments.'}
           </p>
 
           {user && !isAdmin && (
             <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-900 dark:border-blue-500/35 dark:bg-blue-950/35 dark:text-blue-100">
-              Currently signed in as {formatPortalRoleLabel(user.role)} <span className="font-semibold">@{user.username}</span>. Unlocking below switches your session to Faculty / Admin.
+              Currently signed in as {formatPortalRoleLabel(user.role)} <span className="font-semibold">@{user.username}</span>. Sign in with a Faculty / Admin account below.
             </div>
           )}
 
@@ -204,44 +214,54 @@ export function AdminDashboardPage() {
           )}
 
           <form onSubmit={handleClaimOrLogin} className="space-y-4">
+            <div>
+              <label htmlFor="admin-claim-email" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Faculty / Admin Email
+              </label>
+              <input
+                id="admin-claim-email"
+                name="adminEmail"
+                type="email"
+                autoComplete="email"
+                required
+                value={adminEmail}
+                onChange={(e) => setAdminEmail(e.target.value)}
+                placeholder="Enter Faculty / Admin email"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-[#090D16] dark:text-white dark:placeholder-slate-500"
+              />
+            </div>
             {needsFirstClaim && (
-              <>
-                <div>
-                  <label htmlFor="admin-claim-email" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Faculty / Admin Email
-                  </label>
-                  <input
-                    id="admin-claim-email"
-                    name="adminEmail"
-                    type="email"
-                    autoComplete="email"
-                    required
-                    value={adminEmail}
-                    onChange={(e) => setAdminEmail(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#090D16] dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="admin-claim-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Display Name
-                  </label>
-                  <input
-                    id="admin-claim-name"
-                    name="adminName"
-                    type="text"
-                    autoComplete="name"
-                    required
-                    value={adminName}
-                    onChange={(e) => setAdminName(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#090D16] dark:text-white"
-                  />
-                </div>
-              </>
+              <div>
+                <label htmlFor="admin-claim-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Display Name
+                </label>
+                <input
+                  id="admin-claim-name"
+                  name="adminName"
+                  type="text"
+                  autoComplete="name"
+                  required
+                  value={adminName}
+                  onChange={(e) => setAdminName(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#090D16] dark:text-white"
+                />
+              </div>
             )}
             <div>
-              <label htmlFor="admin-claim-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                {bootstrap?.envPasscodeConfigured ? 'Server ADMIN_PASSCODE' : 'Faculty / Admin Password (8+ chars)'}
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label htmlFor="admin-claim-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  {bootstrap?.envPasscodeConfigured ? 'Account Password or Server ADMIN_PASSCODE' : 'Faculty / Admin Password (8+ chars)'}
+                </label>
+                {!needsFirstClaim && (
+                  <button
+                    type="button"
+                    onClick={() => setForgotOpen(true)}
+                    className="text-xs font-semibold text-[#1463F3] hover:underline dark:text-sky-400 cursor-pointer"
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
               <input
                 id="admin-claim-password"
                 name="adminPassword"
@@ -258,38 +278,32 @@ export function AdminDashboardPage() {
               type="submit"
               className="w-full rounded-xl bg-[#1463F3] py-2.5 text-sm font-semibold text-white hover:bg-[#0F52D1] transition-colors cursor-pointer"
             >
-              {needsFirstClaim ? 'Claim & Enter Faculty Console' : 'Unlock Faculty / Admin Console'}
+              {needsFirstClaim ? 'Claim & Enter Faculty Console' : 'Sign In to Faculty / Admin Console'}
             </button>
           </form>
 
-          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
-            <button
-              type="button"
-              onClick={handleDemoFaculty}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5 text-xs font-semibold text-[#1463F3] hover:bg-blue-100 dark:border-blue-500/35 dark:bg-blue-950/30 dark:text-sky-300 dark:hover:bg-blue-950/50 transition-colors cursor-pointer"
-            >
-              <Shield className="h-4 w-4" />
-              <span>Try Instant Demo Faculty (@faculty_demo)</span>
-            </button>
-            {bootstrap?.envPasscodeConfigured && (
-              <p className="text-center text-[11px] text-slate-500 dark:text-slate-400">
-                Opens in read-only preview mode while <code className="font-mono">ADMIN_PASSCODE</code> is active.
-              </p>
-            )}
+          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400">
+            Need a Faculty / Admin account?{' '}
+            <Link to="/auth" className="font-semibold text-[#1463F3] hover:underline dark:text-sky-400">
+              Register for Super Admin Approval
+            </Link>
           </div>
+
+          <ForgotPasswordModal
+            open={forgotOpen}
+            onClose={() => setForgotOpen(false)}
+            initialEmail={adminEmail}
+            roleHint="admin"
+            onSuccess={(resetEmail) => {
+              setAdminEmail(resetEmail);
+              setAdminPassword('');
+              setAuthError('');
+            }}
+          />
         </div>
       </div>
     );
   }
-
-  const handleSwitchToStudent = async () => {
-    try {
-      await loginDemoStudent();
-      navigate('/dashboard');
-    } catch {
-      // handled by AuthContext notify
-    }
-  };
 
   const firstName = user?.fullName?.split(' ')[0] || 'Faculty';
   const liveRoomsCount = competitions.filter((c) => c.status === 'LIVE').length;
@@ -335,23 +349,6 @@ export function AdminDashboardPage() {
 
   return (
     <div data-role-theme="admin" className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8 space-y-6">
-      {user?.isDemoPreview && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/35 dark:text-amber-100">
-          <div className="flex items-start sm:items-center gap-2">
-            <Shield className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5 sm:mt-0" />
-            <span>
-              <strong>Demo Preview Mode (@{user.username})</strong> — Exploring Faculty / Admin Console in safe read-only mode. Unlock with your server <code className="font-mono">ADMIN_PASSCODE</code> to save live changes.
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={logout}
-            className="shrink-0 rounded-lg border border-amber-400/70 bg-white px-3 py-1.5 font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-[#090D16] dark:text-amber-200 dark:hover:bg-amber-950/60 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            Unlock with Passcode
-          </button>
-        </div>
-      )}
       {/* 1. Cobalt-Blue Faculty / Admin Hero Card */}
       <section
         className="relative overflow-hidden rounded-2xl p-6 sm:p-8 text-white shadow-[0_14px_34px_rgba(13,71,197,0.22)]"
@@ -394,13 +391,12 @@ export function AdminDashboardPage() {
               >
                 <span>Assignments &amp; Certificates</span>
               </a>
-              <button
-                type="button"
-                onClick={handleSwitchToStudent}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/15 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/25 backdrop-blur-xs transition-colors whitespace-nowrap cursor-pointer"
+              <Link
+                to="/profile#change-password"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/15 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/25 backdrop-blur-xs transition-colors whitespace-nowrap"
               >
-                <span>Preview Student View</span>
-              </button>
+                <span>Change Password</span>
+              </Link>
               {isSuperAdmin && (
                 <Link
                   to="/super-admin"
@@ -809,7 +805,6 @@ export function AdminDashboardPage() {
               <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
                 <tr>
                   <th className="py-2.5 px-3">Account</th>
-                  <th className="py-2.5 px-3">Email</th>
                   <th className="py-2.5 px-3">Role</th>
                   <th className="py-2.5 px-3">Plan</th>
                   <th className="py-2.5 px-3 text-right">Level</th>
@@ -822,7 +817,6 @@ export function AdminDashboardPage() {
                     <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">
                       {u.fullName} <span className="font-normal text-slate-500 dark:text-slate-400">(@{u.username})</span>
                     </td>
-                    <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300">{u.email}</td>
                     <td
                       className={`py-2.5 px-3 font-semibold ${
                         u.role === 'ROLE_SUPER_ADMIN'

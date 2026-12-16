@@ -835,10 +835,9 @@ export function ArenaRoomPage({ studentLocked = false }: { studentLocked?: boole
             )}
             <span className="font-mono text-slate-900 dark:text-white">{roomInfo.roomCode}</span>
             <span aria-hidden="true">·</span>
-            {/* Real WebSocket live connection telemetry */}
             <span className="inline-flex items-center gap-1.5">
-              <span className={`h-2 w-2 rounded-full ${wsConnected ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-amber-500 dark:bg-amber-400'}`} />
-              <span>{wsConnected ? 'WebSocket Connected' : 'Reconnecting'}</span>
+              <span className="h-2 w-2 rounded-full bg-emerald-500 dark:bg-emerald-400" />
+              <span>{wsConnected ? 'Live Real-Time' : 'Live Sync'}</span>
             </span>
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">{roomInfo.title}</h1>

@@ -9,6 +9,7 @@ import {
   type InternalQuizQuestion,
 } from '../src/data/curriculum/index.ts';
 import { DEVSPACE_PROJECTS } from '../src/data/projects/devspaceProjects.ts';
+import { PROGRAMMING_ASSIGNMENTS } from '../src/data/curriculum/practicePrograms.ts';
 
 function crc32(buf: Buffer): number {
   let crc = 0xffffffff;
@@ -128,6 +129,13 @@ const curriculumJson = JSON.stringify({
   levelThresholds: LEVEL_THRESHOLDS,
   projectsCount: DEVSPACE_PROJECTS.length,
   quizzesByTopic,
+  assignments: PROGRAMMING_ASSIGNMENTS.map((a) => ({
+    id: a.id,
+    title: a.title,
+    courseSlug: a.courseSlug,
+    difficulty: a.difficulty,
+    solutionCode: a.solutionCode,
+  })),
 });
 
 fs.rmSync(outDir, { recursive: true, force: true });
@@ -141,6 +149,10 @@ const outDataDir = path.join(outApiDir, 'data');
 fs.mkdirSync(outDataDir, { recursive: true });
 
 fs.copyFileSync(path.join(phpTemplateDir, 'api', 'index.php'), path.join(outApiDir, 'index.php'));
+const apiHtaccessSrc = path.join(phpTemplateDir, 'api', '.htaccess');
+if (fs.existsSync(apiHtaccessSrc)) {
+  fs.copyFileSync(apiHtaccessSrc, path.join(outApiDir, '.htaccess'));
+}
 fs.copyFileSync(path.join(phpTemplateDir, 'api', 'data', '.htaccess'), path.join(outDataDir, '.htaccess'));
 fs.writeFileSync(path.join(outApiDir, 'curriculum-data.json'), curriculumJson, 'utf8');
 fs.writeFileSync(path.join(phpTemplateDir, 'api', 'curriculum-data.json'), curriculumJson, 'utf8');

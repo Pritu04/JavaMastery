@@ -32,7 +32,7 @@ import { CertificateStudioModal } from '../components/CertificateStudioModal';
 const TOTAL_PROJECT_STEPS = DEVSPACE_PROJECTS.reduce((sum, proj) => sum + proj.steps.length, 0);
 
 export function StudentDashboardPage() {
-  const { user, authLoading, isAuthenticated, isAdmin, isSuperAdmin, loginDemoStudent, notify } = useAuth();
+  const { user, authLoading, isAuthenticated, isAdmin, isSuperAdmin, notify } = useAuth();
   const [missions, setMissions] = useState<DailyMission[]>([]);
   const [attempts, setAttempts] = useState<any[]>([]);
   const [streakDates, setStreakDates] = useState<string[]>([]);
@@ -86,13 +86,6 @@ export function StudentDashboardPage() {
           <Link to="/auth" className="rounded-xl bg-[#1463F3] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#0F52D1]">
             Login / Register
           </Link>
-          <button
-            type="button"
-            onClick={loginDemoStudent}
-            className="rounded-xl border border-slate-300 bg-white px-6 py-2.5 text-sm font-semibold text-slate-700 hover:border-blue-500 dark:border-slate-700 dark:bg-[#0F1624] dark:text-slate-200 cursor-pointer"
-          >
-            Try Instant Demo Student
-          </button>
         </div>
       </div>
     );
@@ -168,13 +161,6 @@ export function StudentDashboardPage() {
             Elevated session active: <span className="font-semibold">{formatPortalRoleLabel(user.role)}</span> (@{user.username}).
           </span>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={loginDemoStudent}
-              className="rounded-xl bg-[#1463F3] px-3 py-1.5 font-semibold text-white hover:bg-[#0F52D1] cursor-pointer"
-            >
-              Switch to Demo Student (@aarav_dev)
-            </button>
             {isSuperAdmin && (
               <Link
                 to="/super-admin"
@@ -248,6 +234,12 @@ export function StudentDashboardPage() {
               >
                 <Award className="h-4 w-4" />
                 <span>Achievements</span>
+              </Link>
+              <Link
+                to="/profile#change-password"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/15 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/25 backdrop-blur-xs transition-colors whitespace-nowrap"
+              >
+                <span>Change Password</span>
               </Link>
             </div>
 

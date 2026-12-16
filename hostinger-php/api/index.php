@@ -64,17 +64,111 @@ function base64UrlDecode(string $data): string
     return $decoded === false ? '' : $decoded;
 }
 
+function getConfigVar(string $name): string
+{
+    static $dotenvCache = null;
+    $candidates = [
+        getenv($name),
+        $_ENV[$name] ?? null,
+        $_SERVER[$name] ?? null,
+    ];
+    foreach ($candidates as $val) {
+        if (is_string($val) && trim($val) !== '') {
+            return trim($val);
+        }
+    }
+    if ($dotenvCache === null) {
+        $dotenvCache = [];
+        $envPaths = [dirname(__DIR__) . '/.env', dirname(__DIR__, 2) . '/.env'];
+        foreach ($envPaths as $envPath) {
+            if (@is_file($envPath) && @is_readable($envPath)) {
+                $lines = @file($envPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+                if (is_array($lines)) {
+                    foreach ($lines as $line) {
+                        $trimmed = trim($line);
+                        if ($trimmed === '' || str_starts_with($trimmed, '#') || !str_contains($trimmed, '=')) {
+                            continue;
+                        }
+                        [$k, $v] = explode('=', $trimmed, 2);
+                        $k = trim($k);
+                        $v = trim($v);
+                        if (strlen($v) >= 2 && (($v[0] === '"' && str_ends_with($v, '"')) || ($v[0] === "'" && str_ends_with($v, "'")))) {
+                            $v = substr($v, 1, -1);
+                        }
+                        if ($k !== '' && !isset($dotenvCache[$k])) {
+                            $dotenvCache[$k] = $v;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return isset($dotenvCache[$name]) ? trim((string) $dotenvCache[$name]) : '';
+}
+
 function resolveJwtSecret(array &$state): string
 {
-    $env = getenv('JWT_SECRET');
-    if (is_string($env) && strlen(trim($env)) >= 16) {
-        return trim($env);
+    $env = getConfigVar('JWT_SECRET');
+    if (strlen($env) >= 16) {
+        return $env;
     }
     if (!empty($state['jwtSecret']) && is_string($state['jwtSecret'])) {
         return $state['jwtSecret'];
     }
     $state['jwtSecret'] = bin2hex(random_bytes(32));
     return $state['jwtSecret'];
+}
+
+function encryptCredential(string $plaintext, string $secret): ?string
+{
+    if ($plaintext === '' || !function_exists('openssl_encrypt')) {
+        return null;
+    }
+    $key = hash('sha256', 'jm-cred:' . $secret, true);
+    $iv = random_bytes(12);
+    $tag = '';
+    $ciphertext = openssl_encrypt($plaintext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag, '', 16);
+    if ($ciphertext === false || $tag === '') {
+        return null;
+    }
+    return base64UrlEncode($iv) . '.' . base64UrlEncode($tag) . '.' . base64UrlEncode($ciphertext);
+}
+
+function decryptCredential(?string $encoded, string $secret): ?string
+{
+    if (!$encoded || !function_exists('openssl_decrypt')) {
+        return null;
+    }
+    $parts = explode('.', $encoded);
+    if (count($parts) !== 3) {
+        return null;
+    }
+    $iv = base64UrlDecode($parts[0]);
+    $tag = base64UrlDecode($parts[1]);
+    $ciphertext = base64UrlDecode($parts[2]);
+    if ($iv === '' || $tag === '' || $ciphertext === '') {
+        return null;
+    }
+    $key = hash('sha256', 'jm-cred:' . $secret, true);
+    $plain = openssl_decrypt($ciphertext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+    return $plain === false ? null : $plain;
+}
+
+function generateRecoveryCode(int $length = 8): string
+{
+    $alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+    $maxIdx = strlen($alphabet) - 1;
+    $code = '';
+    for ($i = 0; $i < $length; $i++) {
+        $code .= $alphabet[random_int(0, $maxIdx)];
+    }
+    return $code;
+}
+
+function normalizeRecoveryCode($raw): string
+{
+    $clean = preg_replace('/[\s-]+/', '', trim((string) ($raw ?? '')));
+    return strtoupper((string) $clean);
 }
 
 function signJwt(array $payload, string $secret, int $expiresInSec = 86400): string
@@ -172,15 +266,24 @@ function loadCurriculum(): array
             'levelThresholds' => [['level' => 1, 'title' => 'Code Beginner', 'minXp' => 0]],
             'projectsCount' => 7,
             'quizzesByTopic' => [],
+            'assignments' => [],
         ];
     }
     $data = json_decode((string) file_get_contents(CURRICULUM_FILE), true);
-    return is_array($data) ? $data : [
+    return is_array($data) ? array_merge([
         'topics' => [],
         'achievements' => [],
         'levelThresholds' => [['level' => 1, 'title' => 'Code Beginner', 'minXp' => 0]],
         'projectsCount' => 7,
         'quizzesByTopic' => [],
+        'assignments' => [],
+    ], $data) : [
+        'topics' => [],
+        'achievements' => [],
+        'levelThresholds' => [['level' => 1, 'title' => 'Code Beginner', 'minXp' => 0]],
+        'projectsCount' => 7,
+        'quizzesByTopic' => [],
+        'assignments' => [],
     ];
 }
 
@@ -211,6 +314,8 @@ function createInitialState(array $curriculum): array
     $today = gmdate('Y-m-d');
     $nowIso = gmdate('c');
     $thresholds = $curriculum['levelThresholds'];
+    $envJwt = getConfigVar('JWT_SECRET');
+    $initialJwtSecret = strlen($envJwt) >= 16 ? $envJwt : bin2hex(random_bytes(32));
 
     $makeUser = function (
         int $id,
@@ -222,7 +327,7 @@ function createInitialState(array $curriculum): array
         int $xp,
         int $streak,
         ?string $planTier = null
-    ) use ($today, $nowIso, $thresholds): array {
+    ) use ($today, $nowIso, $thresholds, $initialJwtSecret): array {
         $lvl = computeLevel($xp, $thresholds);
         $norm = normalizeRole($role);
         return [
@@ -231,6 +336,7 @@ function createInitialState(array $curriculum): array
             'email' => strtolower($email),
             'fullName' => $fullName,
             'passwordHash' => password_hash($password, PASSWORD_DEFAULT),
+            'encryptedCredential' => encryptCredential($password, $initialJwtSecret),
             'role' => $norm,
             'status' => 'ACTIVE',
             'planTier' => $planTier ?? (isAdminRole($norm) ? 'PRO' : 'FREE'),
@@ -431,14 +537,160 @@ function createInitialState(array $curriculum): array
         ],
     ];
 
+    $assignmentsList = $curriculum['assignments'] ?? [];
+    $firstAssign = $assignmentsList[0] ?? [
+        'id' => 'assign-java-1',
+        'title' => 'Assignment 1: Even/Odd, Prime & Fibonacci Number Analyzer',
+        'courseSlug' => 'core-java',
+        'solutionCode' => "public class NumberAnalyzerAssignment {\n    public static void main(String[] args) {\n        System.out.println(\"Ready\");\n    }\n}\n",
+    ];
+    $secondAssign = $assignmentsList[1] ?? [
+        'id' => 'assign-java-2',
+        'title' => 'Assignment 2: Star Pyramid & Number Pattern Generator',
+        'courseSlug' => 'core-java',
+        'solutionCode' => '',
+    ];
+
+    $seededSubmissions = [
+        [
+            'id' => 1,
+            'assignmentId' => $firstAssign['id'],
+            'assignmentTitle' => $firstAssign['title'],
+            'courseSlug' => $firstAssign['courseSlug'],
+            'studentUserId' => 1,
+            'studentUsername' => 'aarav_dev',
+            'studentFullName' => 'Aarav Mehta',
+            'studentEmail' => 'aarav@javamastery.dev',
+            'status' => 'SUBMITTED',
+            'attemptNumber' => 1,
+            'notes' => 'Submitted complete Java solution folder with helper methods and sample test output.',
+            'folderName' => 'assignment-1-number-analyzer',
+            'files' => [
+                [
+                    'id' => 'seed-f1',
+                    'name' => 'NumberAnalyzerAssignment.java',
+                    'relativePath' => 'assignment-1-number-analyzer/src/NumberAnalyzerAssignment.java',
+                    'mimeType' => 'text/x-java-source',
+                    'sizeBytes' => strlen((string) ($firstAssign['solutionCode'] ?? '')),
+                    'isBinary' => false,
+                    'content' => (string) ($firstAssign['solutionCode'] ?? ''),
+                ],
+                [
+                    'id' => 'seed-f2',
+                    'name' => 'README.md',
+                    'relativePath' => 'assignment-1-number-analyzer/README.md',
+                    'mimeType' => 'text/markdown',
+                    'sizeBytes' => 120,
+                    'isBinary' => false,
+                    'content' => '# ' . $firstAssign['title'] . "\n\nStudent: Aarav Mehta\nStatus: Tested locally with JDK 21.\n",
+                ],
+            ],
+            'submittedAt' => gmdate('c', $nowSec - 7200),
+            'updatedAt' => gmdate('c', $nowSec - 7200),
+            'history' => [],
+        ],
+        [
+            'id' => 2,
+            'assignmentId' => $secondAssign['id'],
+            'assignmentTitle' => $secondAssign['title'],
+            'courseSlug' => $secondAssign['courseSlug'],
+            'studentUserId' => 1,
+            'studentUsername' => 'aarav_dev',
+            'studentFullName' => 'Aarav Mehta',
+            'studentEmail' => 'aarav@javamastery.dev',
+            'status' => 'NEEDS_RESUBMISSION',
+            'attemptNumber' => 1,
+            'notes' => 'Initial star pyramid draft submitted.',
+            'files' => [
+                [
+                    'id' => 'seed-f3',
+                    'name' => 'PatternAssignment.java',
+                    'relativePath' => 'PatternAssignment.java',
+                    'mimeType' => 'text/x-java-source',
+                    'sizeBytes' => 245,
+                    'isBinary' => false,
+                    'content' => "public class PatternAssignment {\n    public static void main(String[] args) {\n        for (int i = 1; i <= 4; i++) {\n            System.out.println(\"*\".repeat(i));\n        }\n    }\n}\n",
+                ],
+            ],
+            'facultyFeedback' => 'Please include both printPyramid(int rows) with centered spaces AND printFloydsTriangle(int rows), then resubmit.',
+            'reviewedByUserId' => 0,
+            'reviewedByName' => 'Prof. Kavita Rao',
+            'reviewedByRole' => 'ROLE_ADMIN',
+            'reviewedAt' => gmdate('c', $nowSec - 3600),
+            'submittedAt' => gmdate('c', $nowSec - 10800),
+            'updatedAt' => gmdate('c', $nowSec - 3600),
+            'history' => [],
+        ],
+        [
+            'id' => 3,
+            'assignmentId' => $firstAssign['id'],
+            'assignmentTitle' => $firstAssign['title'],
+            'courseSlug' => $firstAssign['courseSlug'],
+            'studentUserId' => 2,
+            'studentUsername' => 'kavya_spring',
+            'studentFullName' => 'Kavya Nair',
+            'studentEmail' => 'kavya@javamastery.dev',
+            'status' => 'APPROVED',
+            'attemptNumber' => 1,
+            'notes' => 'Implemented prime check up to sqrt(n) and Fibonacci loop.',
+            'files' => [
+                [
+                    'id' => 'seed-f4',
+                    'name' => 'NumberAnalyzerAssignment.java',
+                    'relativePath' => 'NumberAnalyzerAssignment.java',
+                    'mimeType' => 'text/x-java-source',
+                    'sizeBytes' => strlen((string) ($firstAssign['solutionCode'] ?? '')),
+                    'isBinary' => false,
+                    'content' => (string) ($firstAssign['solutionCode'] ?? ''),
+                ],
+            ],
+            'facultyFeedback' => 'Clean helper decomposition and optimal O(sqrt(n)) prime check!',
+            'gradeLabel' => 'Grade A+ · 100/100',
+            'reviewedByUserId' => 0,
+            'reviewedByName' => 'Prof. Kavita Rao',
+            'reviewedByRole' => 'ROLE_ADMIN',
+            'reviewedAt' => gmdate('c', $nowSec - 1800),
+            'submittedAt' => gmdate('c', $nowSec - 14400),
+            'updatedAt' => gmdate('c', $nowSec - 1800),
+            'history' => [],
+        ],
+    ];
+
+    $seededCertificates = [
+        [
+            'id' => 1,
+            'certificateCode' => 'JM-CERT-' . gmdate('Y') . '-0001',
+            'studentUserId' => 2,
+            'recipientName' => 'Kavya Nair',
+            'studentUsername' => 'kavya_spring',
+            'studentEmail' => 'kavya@javamastery.dev',
+            'certificateHeading' => 'CERTIFICATE OF COMPLETION',
+            'bannerTitle' => 'JAVA MASTERY GRADUATE',
+            'contextLine' => 'for successfully completing assignments, labs, and assessments in',
+            'programTitle' => 'FULL-STACK JAVA & SPRING BOOT PROGRAM',
+            'gradeOrScore' => 'With Distinction · Grade A+',
+            'organizerLine' => 'Issued by Priti Gaikwad · JavaMastery Academy',
+            'signatureLabel' => 'Faculty & Program Director',
+            'issueDate' => $today,
+            'remarks' => 'Verified full-stack capstone and Core Java mastery.',
+            'issuedByUserId' => 0,
+            'issuedByName' => 'Prof. Kavita Rao',
+            'issuedByRole' => 'ROLE_ADMIN',
+            'createdAt' => gmdate('c', $nowSec - 3600),
+            'updatedAt' => gmdate('c', $nowSec - 3600),
+        ],
+    ];
+
     return [
-        'jwtSecret' => bin2hex(random_bytes(32)),
+        'jwtSecret' => $initialJwtSecret,
         'nextUserId' => 5,
         'nextAttemptId' => 1,
         'nextCompId' => 4,
         'nextPostId' => 4,
         'nextCommentId' => 2,
         'nextAuditId' => 1,
+        'nextSubmissionId' => 4,
+        'nextCertificateId' => 2,
         'adminClaimedHash' => null,
         'adminClaimEmail' => null,
         'superAdminClaimedHash' => null,
@@ -459,6 +711,9 @@ function createInitialState(array $curriculum): array
         ],
         'communityPosts' => $posts,
         'auditLogs' => [],
+        'passwordResetRequests' => [],
+        'assignmentSubmissions' => $seededSubmissions,
+        'studentCertificates' => $seededCertificates,
     ];
 }
 
@@ -494,7 +749,9 @@ function createUser(
     string $role,
     int $xp = 0,
     int $streak = 1,
-    ?string $planTier = null
+    ?string $planTier = null,
+    string $status = 'ACTIVE',
+    string $jwtSecret = ''
 ): array {
     $id = (int) $state['nextUserId']++;
     $lvl = computeLevel($xp, $curriculum['levelThresholds']);
@@ -505,8 +762,9 @@ function createUser(
         'email' => strtolower(trim($email)),
         'fullName' => $fullName,
         'passwordHash' => password_hash($password, PASSWORD_DEFAULT),
+        'encryptedCredential' => $jwtSecret !== '' ? encryptCredential($password, $jwtSecret) : null,
         'role' => $norm,
-        'status' => 'ACTIVE',
+        'status' => $status,
         'planTier' => $planTier ?? (isAdminRole($norm) ? 'PRO' : 'FREE'),
         'xpPoints' => $xp,
         'currentLevel' => $lvl['level'],
@@ -520,6 +778,37 @@ function createUser(
     ];
     $state['users'][(string) $id] = $user;
     return $user;
+}
+
+function pruneExpiredResetRequests(array &$state): void
+{
+    if (!isset($state['passwordResetRequests']) || !is_array($state['passwordResetRequests'])) {
+        $state['passwordResetRequests'] = [];
+        return;
+    }
+    $now = time();
+    foreach ($state['passwordResetRequests'] as $emailKey => $req) {
+        $exp = isset($req['expiresAt']) ? strtotime((string) $req['expiresAt']) : false;
+        $uidKey = (string) ((int) ($req['userId'] ?? 0));
+        if ($exp === false || $exp <= $now || !isset($state['users'][$uidKey])) {
+            unset($state['passwordResetRequests'][$emailKey]);
+        }
+    }
+}
+
+function applyUpdatedPassword(array &$state, array &$target, string $nextPassword, string $jwtSecret): void
+{
+    $hash = password_hash($nextPassword, PASSWORD_DEFAULT);
+    $target['passwordHash'] = $hash;
+    $target['encryptedCredential'] = encryptCredential($nextPassword, $jwtSecret);
+    $emailLower = strtolower((string) $target['email']);
+    if (!empty($state['superAdminClaimEmail']) && strtolower((string) $state['superAdminClaimEmail']) === $emailLower) {
+        $state['superAdminClaimedHash'] = $hash;
+    }
+    if (!empty($state['adminClaimEmail']) && strtolower((string) $state['adminClaimEmail']) === $emailLower) {
+        $state['adminClaimedHash'] = $hash;
+    }
+    unset($state['passwordResetRequests'][$emailLower]);
 }
 
 function awardXpIdempotent(array &$user, array $curriculum, string $sourceType, string $sourceId, int $amount): int
@@ -542,7 +831,7 @@ function awardXpIdempotent(array &$user, array $curriculum, string $sourceType, 
     return $amount;
 }
 
-function serializeUser(array $u, array $state, array $curriculum): array
+function serializeUser(array $u, array $state, array $curriculum, bool $includeEmail = true): array
 {
     $lvl = computeLevel((int) $u['xpPoints'], $curriculum['levelThresholds']);
     $attempts = array_values(array_filter($state['quizAttempts'], fn ($a) => (int) $a['userId'] === (int) $u['id']));
@@ -569,7 +858,7 @@ function serializeUser(array $u, array $state, array $curriculum): array
     return [
         'id' => (int) $u['id'],
         'username' => (string) $u['username'],
-        'email' => (string) $u['email'],
+        'email' => $includeEmail ? (string) $u['email'] : 'Hidden (Super Admin only)',
         'fullName' => (string) $u['fullName'],
         'role' => $norm,
         'status' => $u['status'] ?? 'ACTIVE',
@@ -603,11 +892,16 @@ function countActiveSuperAdmins(array $state): int
 {
     $count = 0;
     foreach ($state['users'] as $u) {
-        if (isSuperAdminRole($u['role'] ?? '') && ($u['status'] ?? 'ACTIVE') !== 'SUSPENDED') {
+        if (isSuperAdminRole($u['role'] ?? '') && ($u['status'] ?? 'ACTIVE') === 'ACTIVE') {
             $count++;
         }
     }
     return $count;
+}
+
+function hasActiveSuperAdmin(array $state): bool
+{
+    return countActiveSuperAdmins($state) > 0;
 }
 
 function computeCompetitionLeaderboard(array $comp): array
@@ -775,8 +1069,7 @@ function maskEmailForDemo(string $email): string
 
 function isPasscodeConfigured(string $envName): bool
 {
-    $val = getenv($envName);
-    return is_string($val) && trim($val) !== '';
+    return getConfigVar($envName) !== '';
 }
 
 function requireLiveMutation(array $actor, string $scope): void
@@ -811,7 +1104,14 @@ function requireAuthUser(array $state, string $secret): array
         respondJson(401, ['error' => 'Account not found']);
     }
     $user = $state['users'][$uidKey];
-    if (($user['status'] ?? 'ACTIVE') === 'SUSPENDED') {
+    $status = $user['status'] ?? 'ACTIVE';
+    if ($status === 'PENDING') {
+        respondJson(403, ['error' => 'Your account is pending Super Admin approval. Please wait before signing in.']);
+    }
+    if ($status === 'REJECTED') {
+        respondJson(403, ['error' => 'Your registration request was declined by Super Admin.']);
+    }
+    if ($status === 'SUSPENDED') {
         respondJson(403, ['error' => 'Your account is suspended. Contact a Super Admin.']);
     }
     $user['_isDemoPreview'] = !empty($claims['demoPreview']);
@@ -837,6 +1137,13 @@ if ($state === null) {
     $state = createInitialState($curriculum);
     file_put_contents(STATE_FILE, json_encode($state, JSON_UNESCAPED_SLASHES));
 }
+
+// Ensure new collections exist if upgrading an older state.json
+$state['passwordResetRequests'] = is_array($state['passwordResetRequests'] ?? null) ? $state['passwordResetRequests'] : [];
+$state['assignmentSubmissions'] = is_array($state['assignmentSubmissions'] ?? null) ? $state['assignmentSubmissions'] : [];
+$state['studentCertificates'] = is_array($state['studentCertificates'] ?? null) ? $state['studentCertificates'] : [];
+$state['nextSubmissionId'] = (int) ($state['nextSubmissionId'] ?? 1);
+$state['nextCertificateId'] = (int) ($state['nextCertificateId'] ?? 1);
 
 $jwtSecret = resolveJwtSecret($state);
 $dirty = false;
@@ -892,9 +1199,19 @@ if ($method === 'POST' && $path === '/auth/register') {
     $email = strtolower(trim((string) ($body['email'] ?? '')));
     $password = (string) ($body['password'] ?? '');
     $fullName = trim((string) ($body['fullName'] ?? ''));
+    $rawRole = (string) ($body['role'] ?? 'ROLE_USER');
 
-    if ($username === '' || $email === '' || $fullName === '' || strlen($password) < 6) {
-        respondJson(400, ['error' => 'Username, email, full name, and 6+ char password are required']);
+    if ($rawRole === 'ROLE_SUPER_ADMIN') {
+        respondJson(403, ['error' => 'Super Admin accounts must be registered or claimed through Super Admin setup.']);
+    }
+    $requestedRole = $rawRole === 'ROLE_ADMIN' ? 'ROLE_ADMIN' : 'ROLE_USER';
+    $minLen = $requestedRole === 'ROLE_ADMIN' ? 8 : 6;
+
+    if ($username === '' || $email === '' || $fullName === '' || strlen($password) < $minLen) {
+        respondJson(400, ['error' => "Username, email, full name, and {$minLen}+ char password are required"]);
+    }
+    if (!str_contains($email, '@')) {
+        respondJson(400, ['error' => 'A valid email address is required']);
     }
     if (findUserByEmail($state, $email) !== null) {
         respondJson(409, ['error' => 'Email is already registered']);
@@ -902,10 +1219,36 @@ if ($method === 'POST' && $path === '/auth/register') {
     if (findUserByUsername($state, $username) !== null) {
         respondJson(409, ['error' => 'Username is already taken']);
     }
-    $user = createUser($state, $curriculum, $username, $email, $fullName, $password, 'ROLE_USER', 0, 1);
+
+    $user = createUser(
+        $state,
+        $curriculum,
+        $username,
+        $email,
+        $fullName,
+        $password,
+        $requestedRole,
+        0,
+        1,
+        $requestedRole === 'ROLE_ADMIN' ? 'PRO' : 'FREE',
+        'PENDING',
+        $jwtSecret
+    );
+    appendAuditLog($state, [
+        'actorUserId' => $user['id'],
+        'actorEmail' => $user['email'],
+        'actorRole' => $user['role'],
+        'action' => 'USER_REGISTERED',
+        'targetUserId' => $user['id'],
+        'targetEmail' => $user['email'],
+        'detail' => 'New ' . ($requestedRole === 'ROLE_ADMIN' ? 'Faculty / Admin' : 'Student') . " registration (@{$user['username']}) awaiting Super Admin approval",
+    ]);
     $saveState();
-    $token = signJwt(['userId' => $user['id'], 'role' => $user['role']], $jwtSecret);
-    respondJson(201, ['token' => $token, 'user' => serializeUser($user, $state, $curriculum)]);
+    respondJson(201, [
+        'pendingApproval' => true,
+        'message' => 'Registration submitted! Your account is awaiting Super Admin approval before you can sign in.',
+        'user' => serializeUser($user, $state, $curriculum),
+    ]);
 }
 
 if ($method === 'POST' && $path === '/auth/login') {
@@ -918,69 +1261,18 @@ if ($method === 'POST' && $path === '/auth/login') {
     if (!$user || !password_verify($password, (string) $user['passwordHash'])) {
         respondJson(401, ['error' => 'Invalid email or password']);
     }
-    if (($user['status'] ?? 'ACTIVE') === 'SUSPENDED') {
+    $status = $user['status'] ?? 'ACTIVE';
+    if ($status === 'PENDING') {
+        respondJson(403, ['error' => 'Your account is pending Super Admin approval. Please wait for approval before signing in.']);
+    }
+    if ($status === 'REJECTED') {
+        respondJson(403, ['error' => 'Your registration request was declined by Super Admin.']);
+    }
+    if ($status === 'SUSPENDED') {
         respondJson(403, ['error' => 'This account is suspended. Contact a Super Admin.']);
     }
     $token = signJwt(['userId' => $user['id'], 'role' => $user['role']], $jwtSecret);
     respondJson(200, ['token' => $token, 'user' => serializeUser($user, $state, $curriculum)]);
-}
-
-if ($method === 'POST' && $path === '/auth/demo-student') {
-    $demo = findUserByEmail($state, 'aarav@javamastery.dev') ?? ($state['users']['1'] ?? null);
-    if (!$demo) {
-        respondJson(404, ['error' => 'Demo student not found']);
-    }
-    if (($demo['status'] ?? 'ACTIVE') === 'SUSPENDED') {
-        respondJson(403, ['error' => 'Demo account is currently suspended.']);
-    }
-    $token = signJwt(['userId' => $demo['id'], 'role' => $demo['role']], $jwtSecret);
-    respondJson(200, ['token' => $token, 'user' => serializeUser($demo, $state, $curriculum)]);
-}
-
-if ($method === 'POST' && $path === '/auth/demo-faculty') {
-    $passcodeActive = isPasscodeConfigured('ADMIN_PASSCODE');
-    $demoEmail = 'faculty.demo@javamastery.dev';
-    $demo = findUserByEmail($state, $demoEmail);
-    if (!$demo) {
-        $demo = createUser($state, $curriculum, 'faculty_demo', $demoEmail, 'Prof. Kavita Rao (Demo)', bin2hex(random_bytes(16)), 'ROLE_ADMIN', 1200, 10, 'PRO');
-        $saveState();
-    }
-    if (($demo['status'] ?? 'ACTIVE') === 'SUSPENDED') {
-        respondJson(403, ['error' => 'Demo Faculty account is currently suspended.']);
-    }
-    $claims = ['userId' => $demo['id'], 'role' => $demo['role']];
-    if ($passcodeActive) {
-        $claims['demoPreview'] = true;
-    }
-    $token = signJwt($claims, $jwtSecret);
-    $serialized = serializeUser($demo, $state, $curriculum);
-    if ($passcodeActive) {
-        $serialized['isDemoPreview'] = true;
-    }
-    respondJson(200, ['token' => $token, 'user' => $serialized]);
-}
-
-if ($method === 'POST' && $path === '/auth/demo-super-admin') {
-    $passcodeActive = isPasscodeConfigured('SUPER_ADMIN_PASSCODE');
-    $demoEmail = 'superadmin.demo@javamastery.dev';
-    $demo = findUserByEmail($state, $demoEmail);
-    if (!$demo) {
-        $demo = createUser($state, $curriculum, 'superadmin_demo', $demoEmail, 'Platform Governance (Demo)', bin2hex(random_bytes(16)), 'ROLE_SUPER_ADMIN', 2500, 30, 'PRO');
-        $saveState();
-    }
-    if (($demo['status'] ?? 'ACTIVE') === 'SUSPENDED') {
-        respondJson(403, ['error' => 'Demo Super Admin account is currently suspended.']);
-    }
-    $claims = ['userId' => $demo['id'], 'role' => $demo['role']];
-    if ($passcodeActive) {
-        $claims['demoPreview'] = true;
-    }
-    $token = signJwt($claims, $jwtSecret);
-    $serialized = serializeUser($demo, $state, $curriculum);
-    if ($passcodeActive) {
-        $serialized['isDemoPreview'] = true;
-    }
-    respondJson(200, ['token' => $token, 'user' => $serialized]);
 }
 
 if ($method === 'GET' && $path === '/auth/me') {
@@ -992,23 +1284,157 @@ if ($method === 'GET' && $path === '/auth/me') {
     respondJson(200, ['user' => $serialized]);
 }
 
+if ($method === 'POST' && $path === '/auth/change-password') {
+    $actor = requireAuthUser($state, $jwtSecret);
+    if (!empty($actor['_isDemoPreview'])) {
+        respondJson(403, ['error' => 'Demo preview accounts cannot change passwords.']);
+    }
+    $currentPassword = (string) ($body['currentPassword'] ?? '');
+    $newPassword = (string) ($body['newPassword'] ?? '');
+    if ($currentPassword === '' || $newPassword === '') {
+        respondJson(400, ['error' => 'Current password and new password are required']);
+    }
+    if (!password_verify($currentPassword, (string) $actor['passwordHash'])) {
+        respondJson(401, ['error' => 'Current password is incorrect']);
+    }
+    $minLen = isAdminRole($actor['role']) ? 8 : 6;
+    if (strlen($newPassword) < $minLen) {
+        respondJson(400, ['error' => "New password must be at least {$minLen} characters"]);
+    }
+    $uidKey = (string) $actor['id'];
+    $target = &$state['users'][$uidKey];
+    applyUpdatedPassword($state, $target, $newPassword, $jwtSecret);
+    appendAuditLog($state, [
+        'actorUserId' => $target['id'],
+        'actorEmail' => $target['email'],
+        'actorRole' => $target['role'],
+        'action' => 'PASSWORD_CHANGED',
+        'targetUserId' => $target['id'],
+        'targetEmail' => $target['email'],
+        'detail' => "Password changed by @{$target['username']}",
+    ]);
+    $saveState();
+    respondJson(200, ['ok' => true, 'message' => 'Password updated successfully.']);
+}
+
+if ($method === 'POST' && $path === '/auth/forgot-password/request') {
+    $cleanEmail = strtolower(trim((string) ($body['email'] ?? '')));
+    if ($cleanEmail === '' || !str_contains($cleanEmail, '@')) {
+        respondJson(400, ['error' => 'Please enter a valid email address']);
+    }
+    pruneExpiredResetRequests($state);
+    $target = findUserByEmail($state, $cleanEmail);
+    $genericMsg = 'Reset request logged! Obtain your one-time recovery code from the Super Admin Console (or enter your server passcode if you are a Super Admin / Admin) to set a new password.';
+    if (!$target || ($target['status'] ?? 'ACTIVE') !== 'ACTIVE') {
+        respondJson(200, ['ok' => true, 'message' => $genericMsg]);
+    }
+    $rawCode = generateRecoveryCode(8);
+    $createdAt = gmdate('c');
+    $expiresAt = gmdate('c', time() + 1800);
+    $state['passwordResetRequests'][$target['email']] = [
+        'userId' => (int) $target['id'],
+        'email' => $target['email'],
+        'username' => $target['username'],
+        'fullName' => $target['fullName'],
+        'role' => $target['role'],
+        'codeHash' => password_hash($rawCode, PASSWORD_DEFAULT),
+        'encryptedCode' => encryptCredential($rawCode, $jwtSecret),
+        'attempts' => 0,
+        'createdAt' => $createdAt,
+        'expiresAt' => $expiresAt,
+    ];
+    appendAuditLog($state, [
+        'actorUserId' => $target['id'],
+        'actorEmail' => $target['email'],
+        'actorRole' => $target['role'],
+        'action' => 'PASSWORD_RESET_REQUESTED',
+        'targetUserId' => $target['id'],
+        'targetEmail' => $target['email'],
+        'detail' => "Password reset requested for @{$target['username']} ({$target['role']})",
+    ]);
+    $saveState();
+    respondJson(200, ['ok' => true, 'message' => $genericMsg]);
+}
+
+if ($method === 'POST' && $path === '/auth/forgot-password/reset') {
+    $cleanEmail = strtolower(trim((string) ($body['email'] ?? '')));
+    $rawCode = trim((string) ($body['recoveryCode'] ?? ''));
+    $cleanNext = (string) ($body['newPassword'] ?? '');
+    if ($cleanEmail === '' || !str_contains($cleanEmail, '@') || $rawCode === '' || $cleanNext === '') {
+        respondJson(400, ['error' => 'Email, recovery code (or authorization passcode), and new password are required']);
+    }
+    pruneExpiredResetRequests($state);
+    $found = findUserByEmail($state, $cleanEmail);
+    if (!$found || ($found['status'] ?? 'ACTIVE') !== 'ACTIVE') {
+        respondJson(401, ['error' => 'Invalid or expired recovery code for an active account']);
+    }
+    $target = &$state['users'][(string) $found['id']];
+    $minLen = isAdminRole($target['role']) ? 8 : 6;
+    if (strlen($cleanNext) < $minLen) {
+        respondJson(400, ['error' => "New password must be at least {$minLen} characters"]);
+    }
+
+    $envSaPass = getConfigVar('SUPER_ADMIN_PASSCODE');
+    $envAdminPass = getConfigVar('ADMIN_PASSCODE');
+    $usedEnvSaPasscode = isSuperAdminRole($target['role']) && $envSaPass !== '' && hash_equals($envSaPass, $rawCode);
+    $usedEnvAdminPasscode = $target['role'] === 'ROLE_ADMIN' && $envAdminPass !== '' && hash_equals($envAdminPass, $rawCode);
+
+    if (!$usedEnvSaPasscode && !$usedEnvAdminPasscode) {
+        $reqEntry = $state['passwordResetRequests'][$cleanEmail] ?? null;
+        if (!is_array($reqEntry)) {
+            respondJson(401, ['error' => 'Invalid or expired recovery code. Request a reset or check with Super Admin.']);
+        }
+        $exp = strtotime((string) ($reqEntry['expiresAt'] ?? ''));
+        if ($exp === false || time() > $exp) {
+            unset($state['passwordResetRequests'][$cleanEmail]);
+            $saveState();
+            respondJson(401, ['error' => 'Recovery code has expired. Please request a new password reset.']);
+        }
+        if ((int) ($reqEntry['attempts'] ?? 0) >= 5) {
+            unset($state['passwordResetRequests'][$cleanEmail]);
+            $saveState();
+            respondJson(429, ['error' => 'Too many invalid recovery attempts. Please request a new password reset.']);
+        }
+        $normalizedInput = normalizeRecoveryCode($rawCode);
+        if ($normalizedInput === '' || !password_verify($normalizedInput, (string) ($reqEntry['codeHash'] ?? ''))) {
+            $attempts = (int) ($reqEntry['attempts'] ?? 0) + 1;
+            $state['passwordResetRequests'][$cleanEmail]['attempts'] = $attempts;
+            if ($attempts >= 5) {
+                unset($state['passwordResetRequests'][$cleanEmail]);
+            }
+            $saveState();
+            respondJson(401, ['error' => 'Invalid recovery code. Please check the code and try again.']);
+        }
+    }
+
+    applyUpdatedPassword($state, $target, $cleanNext, $jwtSecret);
+    appendAuditLog($state, [
+        'actorUserId' => $target['id'],
+        'actorEmail' => $target['email'],
+        'actorRole' => $target['role'],
+        'action' => 'PASSWORD_RESET',
+        'targetUserId' => $target['id'],
+        'targetEmail' => $target['email'],
+        'detail' => "Password reset completed for @{$target['username']}",
+    ]);
+    $saveState();
+    respondJson(200, ['ok' => true, 'message' => 'Password updated successfully! You can now sign in with your new password.']);
+}
+
 // Admin & Super Admin Bootstrap
 if ($method === 'GET' && $path === '/admin/bootstrap-status') {
-    $envPass = getenv('ADMIN_PASSCODE');
     respondJson(200, [
-        'envPasscodeConfigured' => is_string($envPass) && trim($envPass) !== '',
+        'envPasscodeConfigured' => getConfigVar('ADMIN_PASSCODE') !== '',
         'adminClaimed' => !empty($state['adminClaimedHash']),
-        'superAdminClaimed' => !empty($state['superAdminClaimedHash']),
+        'superAdminClaimed' => !empty($state['superAdminClaimedHash']) || hasActiveSuperAdmin($state),
     ]);
 }
 
 if ($method === 'POST' && $path === '/admin/register') {
-    $envPass = trim((string) (getenv('ADMIN_PASSCODE') ?: ''));
     $username = trim((string) ($body['username'] ?? ''));
     $email = strtolower(trim((string) ($body['email'] ?? '')));
     $fullName = trim((string) ($body['fullName'] ?? ''));
     $password = (string) ($body['password'] ?? '');
-    $passcode = (string) ($body['passcode'] ?? '');
 
     if ($username === '' || $email === '' || $fullName === '' || strlen($password) < 8) {
         respondJson(400, ['error' => 'Full name, username, email, and 8+ char password are required']);
@@ -1023,40 +1449,26 @@ if ($method === 'POST' && $path === '/admin/register') {
         respondJson(409, ['error' => 'Username is already taken']);
     }
 
-    if ($envPass !== '') {
-        if ($passcode === '' || !hash_equals($envPass, $passcode)) {
-            respondJson(401, ['error' => 'Invalid server ADMIN_PASSCODE']);
-        }
-    } elseif (!empty($state['adminClaimedHash']) || !empty($state['superAdminClaimedHash'])) {
-        $valid = (!empty($state['adminClaimedHash']) && password_verify($passcode, (string) $state['adminClaimedHash']))
-            || (!empty($state['superAdminClaimedHash']) && password_verify($passcode, (string) $state['superAdminClaimedHash']));
-        if ($passcode === '' || !$valid) {
-            respondJson(401, ['error' => 'Valid Admin or Super Admin authorization passcode is required']);
-        }
-    }
-
-    $adminUser = createUser($state, $curriculum, $username, $email, $fullName, $password, 'ROLE_ADMIN', 1200, 1, 'PRO');
-    $isInitialClaim = ($envPass === '' && empty($state['adminClaimedHash']));
-    if ($isInitialClaim) {
-        $state['adminClaimedHash'] = $adminUser['passwordHash'];
-        $state['adminClaimEmail'] = $adminUser['email'];
-    }
+    $adminUser = createUser($state, $curriculum, $username, $email, $fullName, $password, 'ROLE_ADMIN', 0, 1, 'PRO', 'PENDING', $jwtSecret);
     appendAuditLog($state, [
         'actorUserId' => $adminUser['id'],
         'actorEmail' => $adminUser['email'],
         'actorRole' => $adminUser['role'],
-        'action' => $isInitialClaim ? 'ADMIN_CLAIMED' : 'USER_CREATED',
+        'action' => 'USER_REGISTERED',
         'targetUserId' => $adminUser['id'],
         'targetEmail' => $adminUser['email'],
-        'detail' => $isInitialClaim ? 'Initial Admin account registered and claimed' : 'Registered Admin account (@' . $adminUser['username'] . ')',
+        'detail' => "New Faculty / Admin registration (@{$adminUser['username']}) awaiting Super Admin approval",
     ]);
     $saveState();
-    $token = signJwt(['userId' => $adminUser['id'], 'role' => $adminUser['role']], $jwtSecret);
-    respondJson(201, ['token' => $token, 'user' => serializeUser($adminUser, $state, $curriculum)]);
+    respondJson(201, [
+        'pendingApproval' => true,
+        'message' => 'Faculty / Admin registration submitted! Your account is awaiting Super Admin approval before you can sign in.',
+        'user' => serializeUser($adminUser, $state, $curriculum),
+    ]);
 }
 
 if ($method === 'POST' && $path === '/admin/bootstrap-claim') {
-    $envPass = trim((string) (getenv('ADMIN_PASSCODE') ?: ''));
+    $envPass = getConfigVar('ADMIN_PASSCODE');
     $email = strtolower(trim((string) ($body['email'] ?? 'admin@javamastery.dev')));
     $fullName = trim((string) ($body['fullName'] ?? 'Platform Administrator'));
     $password = (string) ($body['password'] ?? '');
@@ -1066,21 +1478,22 @@ if ($method === 'POST' && $path === '/admin/bootstrap-claim') {
     }
 
     if ($envPass !== '') {
-        if (!hash_equals($envPass, $password)) {
+        if (!hash_equals($envPass, trim($password))) {
             respondJson(401, ['error' => 'Invalid server ADMIN_PASSCODE']);
         }
         $adminUser = findUserByEmail($state, $email);
         if (!$adminUser) {
-            $adminUser = createUser($state, $curriculum, 'jm_admin', $email, $fullName ?: 'Platform Admin', $password, 'ROLE_ADMIN', 1200, 10, 'PRO');
+            $adminUser = createUser($state, $curriculum, 'jm_admin', $email, $fullName ?: 'Platform Admin', $password, 'ROLE_ADMIN', 1200, 10, 'PRO', 'ACTIVE', $jwtSecret);
         } else {
             if (($adminUser['status'] ?? 'ACTIVE') === 'SUSPENDED') {
                 respondJson(403, ['error' => 'This administrator account is suspended.']);
             }
+            $uidKey = (string) $adminUser['id'];
             if (!isSuperAdminRole($adminUser['role'])) {
-                $state['users'][(string) $adminUser['id']]['role'] = 'ROLE_ADMIN';
+                $state['users'][$uidKey]['role'] = 'ROLE_ADMIN';
             }
-            $state['users'][(string) $adminUser['id']]['planTier'] = 'PRO';
-            $adminUser = $state['users'][(string) $adminUser['id']];
+            $state['users'][$uidKey]['planTier'] = 'PRO';
+            $adminUser = $state['users'][$uidKey];
         }
         $saveState();
         $token = signJwt(['userId' => $adminUser['id'], 'role' => $adminUser['role']], $jwtSecret);
@@ -1094,7 +1507,7 @@ if ($method === 'POST' && $path === '/admin/bootstrap-claim') {
         $targetEmail = $state['adminClaimEmail'] ?: $email;
         $existing = findUserByEmail($state, (string) $targetEmail);
         if (!$existing) {
-            $existing = createUser($state, $curriculum, 'jm_admin', (string) $targetEmail, $fullName ?: 'Platform Administrator', $password, 'ROLE_ADMIN', 1200, 10, 'PRO');
+            $existing = createUser($state, $curriculum, 'jm_admin', (string) $targetEmail, $fullName ?: 'Platform Administrator', $password, 'ROLE_ADMIN', 1200, 10, 'PRO', 'ACTIVE', $jwtSecret);
             $state['users'][(string) $existing['id']]['passwordHash'] = $state['adminClaimedHash'];
             $state['adminClaimEmail'] = $existing['email'];
             $saveState();
@@ -1110,13 +1523,14 @@ if ($method === 'POST' && $path === '/admin/bootstrap-claim') {
     $state['adminClaimEmail'] = $email;
     $adminUser = findUserByEmail($state, $email);
     if (!$adminUser) {
-        $adminUser = createUser($state, $curriculum, 'jm_admin', $email, $fullName ?: 'Platform Administrator', $password, 'ROLE_ADMIN', 1200, 10, 'PRO');
+        $adminUser = createUser($state, $curriculum, 'jm_admin', $email, $fullName ?: 'Platform Administrator', $password, 'ROLE_ADMIN', 1200, 10, 'PRO', 'ACTIVE', $jwtSecret);
     }
     $uidKey = (string) $adminUser['id'];
     if (!isSuperAdminRole($state['users'][$uidKey]['role'])) {
         $state['users'][$uidKey]['role'] = 'ROLE_ADMIN';
     }
     $state['users'][$uidKey]['passwordHash'] = $hash;
+    $state['users'][$uidKey]['encryptedCredential'] = encryptCredential($password, $jwtSecret);
     $state['users'][$uidKey]['planTier'] = 'PRO';
     $adminUser = $state['users'][$uidKey];
 
@@ -1135,20 +1549,20 @@ if ($method === 'POST' && $path === '/admin/bootstrap-claim') {
 }
 
 if ($method === 'GET' && $path === '/super-admin/bootstrap-status') {
-    $envPass = getenv('SUPER_ADMIN_PASSCODE');
     respondJson(200, [
-        'envPasscodeConfigured' => is_string($envPass) && trim($envPass) !== '',
+        'envPasscodeConfigured' => getConfigVar('SUPER_ADMIN_PASSCODE') !== '',
         'superAdminClaimed' => !empty($state['superAdminClaimedHash']),
+        'superAdminExists' => hasActiveSuperAdmin($state),
     ]);
 }
 
 if ($method === 'POST' && $path === '/super-admin/register') {
-    $envPass = trim((string) (getenv('SUPER_ADMIN_PASSCODE') ?: ''));
+    $envPass = getConfigVar('SUPER_ADMIN_PASSCODE');
     $username = trim((string) ($body['username'] ?? ''));
     $email = strtolower(trim((string) ($body['email'] ?? '')));
     $fullName = trim((string) ($body['fullName'] ?? ''));
     $password = (string) ($body['password'] ?? '');
-    $passcode = (string) ($body['passcode'] ?? '');
+    $suppliedPasscode = trim((string) ($body['passcode'] ?? ''));
 
     if ($username === '' || $email === '' || $fullName === '' || strlen($password) < 8) {
         respondJson(400, ['error' => 'Full name, username, email, and 8+ char password are required']);
@@ -1164,16 +1578,16 @@ if ($method === 'POST' && $path === '/super-admin/register') {
     }
 
     if ($envPass !== '') {
-        if ($passcode === '' || !hash_equals($envPass, $passcode)) {
-            respondJson(401, ['error' => 'Invalid server SUPER_ADMIN_PASSCODE']);
+        if ($suppliedPasscode === '' || !hash_equals($envPass, $suppliedPasscode)) {
+            respondJson(401, ['error' => 'Invalid server SUPER_ADMIN_PASSCODE. Enter the configured SUPER_ADMIN_PASSCODE value (or clear it to use first-run setup).']);
         }
     } elseif (!empty($state['superAdminClaimedHash'])) {
-        if ($passcode === '' || !password_verify($passcode, (string) $state['superAdminClaimedHash'])) {
+        if ($suppliedPasscode === '' || !password_verify($suppliedPasscode, (string) $state['superAdminClaimedHash'])) {
             respondJson(401, ['error' => 'Valid Super Admin authorization passcode is required']);
         }
     }
 
-    $saUser = createUser($state, $curriculum, $username, $email, $fullName, $password, 'ROLE_SUPER_ADMIN', 2500, 1, 'PRO');
+    $saUser = createUser($state, $curriculum, $username, $email, $fullName, $password, 'ROLE_SUPER_ADMIN', 2500, 1, 'PRO', 'ACTIVE', $jwtSecret);
     $isInitialClaim = ($envPass === '' && empty($state['superAdminClaimedHash']));
     if ($isInitialClaim) {
         $state['superAdminClaimedHash'] = $saUser['passwordHash'];
@@ -1194,7 +1608,7 @@ if ($method === 'POST' && $path === '/super-admin/register') {
 }
 
 if ($method === 'POST' && $path === '/super-admin/bootstrap-claim') {
-    $envPass = trim((string) (getenv('SUPER_ADMIN_PASSCODE') ?: ''));
+    $envPass = getConfigVar('SUPER_ADMIN_PASSCODE');
     $email = strtolower(trim((string) ($body['email'] ?? 'superadmin@javamastery.dev')));
     $fullName = trim((string) ($body['fullName'] ?? 'Super Administrator'));
     $password = (string) ($body['password'] ?? '');
@@ -1204,19 +1618,20 @@ if ($method === 'POST' && $path === '/super-admin/bootstrap-claim') {
     }
 
     if ($envPass !== '') {
-        if (!hash_equals($envPass, $password)) {
-            respondJson(401, ['error' => 'Invalid server SUPER_ADMIN_PASSCODE']);
+        if (!hash_equals($envPass, trim($password))) {
+            respondJson(401, ['error' => 'Invalid server SUPER_ADMIN_PASSCODE. Sign in with a registered Super Admin email & password, or enter the configured SUPER_ADMIN_PASSCODE.']);
         }
         $saUser = findUserByEmail($state, $email);
         if (!$saUser) {
-            $saUser = createUser($state, $curriculum, 'jm_superadmin', $email, $fullName ?: 'Super Administrator', $password, 'ROLE_SUPER_ADMIN', 2500, 30, 'PRO');
+            $saUser = createUser($state, $curriculum, 'jm_superadmin', $email, $fullName ?: 'Super Administrator', $password, 'ROLE_SUPER_ADMIN', 2500, 30, 'PRO', 'ACTIVE', $jwtSecret);
         } else {
             if (($saUser['status'] ?? 'ACTIVE') === 'SUSPENDED') {
                 respondJson(403, ['error' => 'This Super Admin account is suspended.']);
             }
-            $state['users'][(string) $saUser['id']]['role'] = 'ROLE_SUPER_ADMIN';
-            $state['users'][(string) $saUser['id']]['planTier'] = 'PRO';
-            $saUser = $state['users'][(string) $saUser['id']];
+            $uidKey = (string) $saUser['id'];
+            $state['users'][$uidKey]['role'] = 'ROLE_SUPER_ADMIN';
+            $state['users'][$uidKey]['planTier'] = 'PRO';
+            $saUser = $state['users'][$uidKey];
         }
         $saveState();
         $token = signJwt(['userId' => $saUser['id'], 'role' => $saUser['role']], $jwtSecret);
@@ -1230,7 +1645,7 @@ if ($method === 'POST' && $path === '/super-admin/bootstrap-claim') {
         $targetEmail = $state['superAdminClaimEmail'] ?: $email;
         $existing = findUserByEmail($state, (string) $targetEmail);
         if (!$existing) {
-            $existing = createUser($state, $curriculum, 'jm_superadmin', (string) $targetEmail, $fullName ?: 'Super Administrator', $password, 'ROLE_SUPER_ADMIN', 2500, 30, 'PRO');
+            $existing = createUser($state, $curriculum, 'jm_superadmin', (string) $targetEmail, $fullName ?: 'Super Administrator', $password, 'ROLE_SUPER_ADMIN', 2500, 30, 'PRO', 'ACTIVE', $jwtSecret);
             $state['users'][(string) $existing['id']]['passwordHash'] = $state['superAdminClaimedHash'];
             $state['superAdminClaimEmail'] = $existing['email'];
             $saveState();
@@ -1246,11 +1661,12 @@ if ($method === 'POST' && $path === '/super-admin/bootstrap-claim') {
     $state['superAdminClaimEmail'] = $email;
     $saUser = findUserByEmail($state, $email);
     if (!$saUser) {
-        $saUser = createUser($state, $curriculum, 'jm_superadmin', $email, $fullName ?: 'Super Administrator', $password, 'ROLE_SUPER_ADMIN', 2500, 30, 'PRO');
+        $saUser = createUser($state, $curriculum, 'jm_superadmin', $email, $fullName ?: 'Super Administrator', $password, 'ROLE_SUPER_ADMIN', 2500, 30, 'PRO', 'ACTIVE', $jwtSecret);
     }
     $uidKey = (string) $saUser['id'];
     $state['users'][$uidKey]['role'] = 'ROLE_SUPER_ADMIN';
     $state['users'][$uidKey]['passwordHash'] = $hash;
+    $state['users'][$uidKey]['encryptedCredential'] = encryptCredential($password, $jwtSecret);
     $state['users'][$uidKey]['planTier'] = 'PRO';
     $saUser = $state['users'][$uidKey];
 
@@ -1274,24 +1690,28 @@ if ($method === 'GET' && $path === '/super-admin/overview') {
     if (!isSuperAdminRole($actor['role'])) {
         respondJson(403, ['error' => 'Super Admin privileges required']);
     }
-    $maskDemo = !empty($actor['_isDemoPreview']) && isPasscodeConfigured('SUPER_ADMIN_PASSCODE');
-    $allUsers = array_map(function ($u) use ($state, $curriculum, $maskDemo) {
-        $s = serializeUser($u, $state, $curriculum);
-        if ($maskDemo) {
-            $s['email'] = maskEmailForDemo($s['email']);
-        }
+    pruneExpiredResetRequests($state);
+    $allUsers = array_map(function ($u) use ($state, $curriculum, $jwtSecret) {
+        $s = serializeUser($u, $state, $curriculum, true);
+        $s['registeredPassword'] = !empty($u['encryptedCredential'])
+            ? decryptCredential((string) $u['encryptedCredential'], $jwtSecret)
+            : null;
         return $s;
     }, array_values($state['users']));
-    $safeLogs = array_map(function ($entry) use ($maskDemo) {
-        if (!$maskDemo) {
-            return $entry;
-        }
-        $entry['actorEmail'] = maskEmailForDemo((string) ($entry['actorEmail'] ?? ''));
-        if (!empty($entry['targetEmail'])) {
-            $entry['targetEmail'] = maskEmailForDemo((string) $entry['targetEmail']);
-        }
-        return $entry;
-    }, array_slice($state['auditLogs'], 0, 50));
+
+    $activeResetRequests = array_map(function ($r) use ($jwtSecret) {
+        return [
+            'userId' => (int) $r['userId'],
+            'email' => (string) $r['email'],
+            'username' => (string) $r['username'],
+            'fullName' => (string) $r['fullName'],
+            'role' => (string) $r['role'],
+            'recoveryCode' => !empty($r['encryptedCode']) ? decryptCredential((string) $r['encryptedCode'], $jwtSecret) : null,
+            'createdAt' => (string) $r['createdAt'],
+            'expiresAt' => (string) $r['expiresAt'],
+        ];
+    }, array_values($state['passwordResetRequests']));
+
     respondJson(200, [
         'stats' => [
             'totalAccounts' => count($allUsers),
@@ -1299,12 +1719,97 @@ if ($method === 'GET' && $path === '/super-admin/overview') {
             'admins' => count(array_filter($allUsers, fn ($u) => $u['role'] === 'ROLE_ADMIN')),
             'users' => count(array_filter($allUsers, fn ($u) => $u['role'] === 'ROLE_USER')),
             'proAccounts' => count(array_filter($allUsers, fn ($u) => $u['planTier'] === 'PRO')),
+            'pendingAccounts' => count(array_filter($allUsers, fn ($u) => $u['status'] === 'PENDING')),
             'suspendedAccounts' => count(array_filter($allUsers, fn ($u) => $u['status'] === 'SUSPENDED')),
             'totalCompetitions' => count($state['competitions']),
             'totalQuizAttempts' => count($state['quizAttempts']),
         ],
         'users' => $allUsers,
-        'auditLogs' => $safeLogs,
+        'passwordResetRequests' => $activeResetRequests,
+        'auditLogs' => array_slice($state['auditLogs'], 0, 50),
+    ]);
+}
+
+if ($method === 'PATCH' && preg_match('#^/super-admin/users/(\d+)/password$#', $path, $m)) {
+    $actor = requireAuthUser($state, $jwtSecret);
+    if (!isSuperAdminRole($actor['role'])) {
+        respondJson(403, ['error' => 'Super Admin privileges required']);
+    }
+    requireLiveMutation($actor, 'super-admin');
+    $uidKey = $m[1];
+    if (!isset($state['users'][$uidKey])) {
+        respondJson(404, ['error' => 'User not found']);
+    }
+    $target = &$state['users'][$uidKey];
+    $cleanNext = (string) ($body['newPassword'] ?? '');
+    $minLen = isAdminRole($target['role']) ? 8 : 6;
+    if (strlen($cleanNext) < $minLen) {
+        respondJson(400, ['error' => "Password must be at least {$minLen} characters for {$target['role']}"]);
+    }
+    applyUpdatedPassword($state, $target, $cleanNext, $jwtSecret);
+    appendAuditLog($state, [
+        'actorUserId' => $actor['id'],
+        'actorEmail' => $actor['email'],
+        'actorRole' => $actor['role'],
+        'action' => 'PASSWORD_RESET',
+        'targetUserId' => $target['id'],
+        'targetEmail' => $target['email'],
+        'detail' => "Password reset by Super Admin for @{$target['username']}",
+    ]);
+    $saveState();
+    $resUser = serializeUser($target, $state, $curriculum, true);
+    $resUser['registeredPassword'] = $cleanNext;
+    respondJson(200, ['ok' => true, 'user' => $resUser]);
+}
+
+if ($method === 'POST' && preg_match('#^/super-admin/users/(\d+)/reset-code$#', $path, $m)) {
+    $actor = requireAuthUser($state, $jwtSecret);
+    if (!isSuperAdminRole($actor['role'])) {
+        respondJson(403, ['error' => 'Super Admin privileges required']);
+    }
+    requireLiveMutation($actor, 'super-admin');
+    $uidKey = $m[1];
+    if (!isset($state['users'][$uidKey])) {
+        respondJson(404, ['error' => 'User not found']);
+    }
+    $target = $state['users'][$uidKey];
+    if (($target['status'] ?? 'ACTIVE') !== 'ACTIVE') {
+        respondJson(400, ['error' => 'Account must be ACTIVE to issue a recovery code']);
+    }
+    $rawCode = generateRecoveryCode(8);
+    $createdAt = gmdate('c');
+    $expiresAt = gmdate('c', time() + 1800);
+    $state['passwordResetRequests'][$target['email']] = [
+        'userId' => (int) $target['id'],
+        'email' => $target['email'],
+        'username' => $target['username'],
+        'fullName' => $target['fullName'],
+        'role' => $target['role'],
+        'codeHash' => password_hash($rawCode, PASSWORD_DEFAULT),
+        'encryptedCode' => encryptCredential($rawCode, $jwtSecret),
+        'attempts' => 0,
+        'createdAt' => $createdAt,
+        'expiresAt' => $expiresAt,
+    ];
+    appendAuditLog($state, [
+        'actorUserId' => $actor['id'],
+        'actorEmail' => $actor['email'],
+        'actorRole' => $actor['role'],
+        'action' => 'PASSWORD_RESET_REQUESTED',
+        'targetUserId' => $target['id'],
+        'targetEmail' => $target['email'],
+        'detail' => "Generated one-time recovery code for @{$target['username']}",
+    ]);
+    $saveState();
+    respondJson(200, [
+        'userId' => (int) $target['id'],
+        'email' => $target['email'],
+        'username' => $target['username'],
+        'fullName' => $target['fullName'],
+        'role' => $target['role'],
+        'recoveryCode' => $rawCode,
+        'createdAt' => $createdAt,
+        'expiresAt' => $expiresAt,
     ]);
 }
 
@@ -1341,7 +1846,7 @@ if ($method === 'POST' && $path === '/super-admin/users') {
         respondJson(409, ['error' => 'Username is already taken']);
     }
     $safePlan = ($planTier === 'PRO' || $role !== 'ROLE_USER') ? 'PRO' : 'FREE';
-    $created = createUser($state, $curriculum, $username, $email, $fullName, $password, $role, 0, 1, $safePlan);
+    $created = createUser($state, $curriculum, $username, $email, $fullName, $password, $role, 0, 1, $safePlan, 'ACTIVE', $jwtSecret);
     appendAuditLog($state, [
         'actorUserId' => $actor['id'],
         'actorEmail' => $actor['email'],
@@ -1352,7 +1857,38 @@ if ($method === 'POST' && $path === '/super-admin/users') {
         'detail' => "Created {$created['role']} account (@{$created['username']}) with {$safePlan} plan",
     ]);
     $saveState();
-    respondJson(201, ['user' => serializeUser($created, $state, $curriculum)]);
+    $resUser = serializeUser($created, $state, $curriculum, true);
+    $resUser['registeredPassword'] = $password;
+    respondJson(201, ['user' => $resUser]);
+}
+
+if ($method === 'POST' && preg_match('#^/super-admin/users/(\d+)/approve$#', $path, $m)) {
+    $actor = requireAuthUser($state, $jwtSecret);
+    if (!isSuperAdminRole($actor['role'])) {
+        respondJson(403, ['error' => 'Super Admin privileges required']);
+    }
+    requireLiveMutation($actor, 'super-admin');
+    $uidKey = $m[1];
+    if (!isset($state['users'][$uidKey])) {
+        respondJson(404, ['error' => 'User not found']);
+    }
+    $target = &$state['users'][$uidKey];
+    $target['status'] = 'ACTIVE';
+    appendAuditLog($state, [
+        'actorUserId' => $actor['id'],
+        'actorEmail' => $actor['email'],
+        'actorRole' => $actor['role'],
+        'action' => 'USER_APPROVED',
+        'targetUserId' => $target['id'],
+        'targetEmail' => $target['email'],
+        'detail' => "Approved registration for @{$target['username']} ({$target['role']})",
+    ]);
+    $saveState();
+    $resUser = serializeUser($target, $state, $curriculum, true);
+    $resUser['registeredPassword'] = !empty($target['encryptedCredential'])
+        ? decryptCredential((string) $target['encryptedCredential'], $jwtSecret)
+        : null;
+    respondJson(200, ['user' => $resUser]);
 }
 
 if ($method === 'PATCH' && preg_match('#^/super-admin/users/(\d+)/role$#', $path, $m)) {
@@ -1435,24 +1971,33 @@ if ($method === 'PATCH' && preg_match('#^/super-admin/users/(\d+)/status$#', $pa
     }
     $target = &$state['users'][$uidKey];
     $nextStatus = (string) ($body['status'] ?? '');
-    if ($nextStatus !== 'ACTIVE' && $nextStatus !== 'SUSPENDED') {
-        respondJson(400, ['error' => 'status must be ACTIVE or SUSPENDED']);
+    if (!in_array($nextStatus, ['PENDING', 'ACTIVE', 'REJECTED', 'SUSPENDED'], true)) {
+        respondJson(400, ['error' => 'status must be PENDING, ACTIVE, REJECTED, or SUSPENDED']);
     }
-    if ((int) $target['id'] === (int) $actor['id'] && $nextStatus === 'SUSPENDED') {
-        respondJson(400, ['error' => 'You cannot suspend your own active session']);
+    if ((int) $target['id'] === (int) $actor['id'] && $nextStatus !== 'ACTIVE') {
+        respondJson(400, ['error' => 'You cannot deactivate your own active session']);
     }
-    if (isSuperAdminRole($target['role']) && $nextStatus === 'SUSPENDED' && countActiveSuperAdmins($state) <= 1) {
-        respondJson(409, ['error' => 'Cannot suspend the last active Super Admin']);
+    if (isSuperAdminRole($target['role']) && $nextStatus !== 'ACTIVE' && countActiveSuperAdmins($state) <= 1) {
+        respondJson(409, ['error' => 'Cannot deactivate the last active Super Admin']);
     }
+    $prevStatus = $target['status'] ?? 'ACTIVE';
     $target['status'] = $nextStatus;
+    $action = ($prevStatus === 'PENDING' && $nextStatus === 'ACTIVE')
+        ? 'USER_APPROVED'
+        : ($nextStatus === 'REJECTED' ? 'USER_REJECTED' : 'STATUS_UPDATED');
+    $detail = $action === 'USER_APPROVED'
+        ? "Approved registration for @{$target['username']}"
+        : ($action === 'USER_REJECTED'
+            ? "Declined registration for @{$target['username']}"
+            : ($nextStatus === 'SUSPENDED' ? 'Suspended' : 'Activated') . " account @{$target['username']}");
     appendAuditLog($state, [
         'actorUserId' => $actor['id'],
         'actorEmail' => $actor['email'],
         'actorRole' => $actor['role'],
-        'action' => 'STATUS_UPDATED',
+        'action' => $action,
         'targetUserId' => $target['id'],
         'targetEmail' => $target['email'],
-        'detail' => ($nextStatus === 'SUSPENDED' ? 'Suspended' : 'Reactivated') . " account @{$target['username']}",
+        'detail' => $detail,
     ]);
     $saveState();
     respondJson(200, ['user' => serializeUser($target, $state, $curriculum)]);
@@ -1475,7 +2020,26 @@ if ($method === 'DELETE' && preg_match('#^/super-admin/users/(\d+)$#', $path, $m
     if (isSuperAdminRole($target['role']) && countActiveSuperAdmins($state) <= 1) {
         respondJson(409, ['error' => 'Cannot delete the last active Super Admin']);
     }
+    $targetId = (int) $target['id'];
+    $targetEmail = strtolower((string) $target['email']);
     unset($state['users'][$uidKey]);
+    unset($state['passwordResetRequests'][$targetEmail]);
+    if (!empty($state['superAdminClaimEmail']) && strtolower((string) $state['superAdminClaimEmail']) === $targetEmail) {
+        $state['superAdminClaimEmail'] = null;
+        $state['superAdminClaimedHash'] = null;
+    }
+    if (!empty($state['adminClaimEmail']) && strtolower((string) $state['adminClaimEmail']) === $targetEmail) {
+        $state['adminClaimEmail'] = null;
+        $state['adminClaimedHash'] = null;
+    }
+    $state['assignmentSubmissions'] = array_values(array_filter(
+        $state['assignmentSubmissions'] ?? [],
+        fn ($s) => (int) ($s['studentUserId'] ?? 0) !== $targetId
+    ));
+    $state['studentCertificates'] = array_values(array_filter(
+        $state['studentCertificates'] ?? [],
+        fn ($c) => (int) ($c['studentUserId'] ?? 0) !== $targetId
+    ));
     appendAuditLog($state, [
         'actorUserId' => $actor['id'],
         'actorEmail' => $actor['email'],
@@ -1486,7 +2050,7 @@ if ($method === 'DELETE' && preg_match('#^/super-admin/users/(\d+)$#', $path, $m
         'detail' => "Deleted {$target['role']} account @{$target['username']}",
     ]);
     $saveState();
-    respondJson(200, ['deleted' => true, 'userId' => (int) $target['id']]);
+    respondJson(200, ['deleted' => true, 'userId' => $targetId]);
 }
 
 // Topics & Student Progress
@@ -1734,11 +2298,14 @@ if ($method === 'GET' && $path === '/student/dashboard') {
 }
 
 if ($method === 'GET' && $path === '/leaderboard') {
-    $usersList = array_values($state['users']);
+    $usersList = array_values(array_filter(
+        $state['users'],
+        fn ($u) => ($u['status'] ?? 'ACTIVE') === 'ACTIVE'
+    ));
     usort($usersList, fn ($a, $b) => (int) $b['xpPoints'] <=> (int) $a['xpPoints']);
     $global = [];
     foreach ($usersList as $idx => $u) {
-        $global[] = array_merge(['rank' => $idx + 1], serializeUser($u, $state, $curriculum));
+        $global[] = array_merge(['rank' => $idx + 1], serializeUser($u, $state, $curriculum, false));
     }
     $hall = [];
     foreach ($state['competitions'] as $c) {
@@ -2525,14 +3092,11 @@ if ($method === 'GET' && $path === '/admin/overview') {
     if (!isAdminRole($actor['role'])) {
         respondJson(403, ['error' => 'Administrator privileges required']);
     }
-    $maskDemo = !empty($actor['_isDemoPreview']) && isPasscodeConfigured('ADMIN_PASSCODE');
-    $safeUsers = array_map(function ($u) use ($state, $curriculum, $maskDemo) {
-        $s = serializeUser($u, $state, $curriculum);
-        if ($maskDemo) {
-            $s['email'] = maskEmailForDemo($s['email']);
-        }
-        return $s;
-    }, array_values($state['users']));
+    $canSeeEmails = isSuperAdminRole($actor['role']);
+    $safeUsers = array_map(
+        fn ($u) => serializeUser($u, $state, $curriculum, $canSeeEmails),
+        array_values($state['users'])
+    );
     respondJson(200, [
         'stats' => [
             'totalStudents' => count($state['users']),
@@ -2608,6 +3172,511 @@ if ($method === 'PATCH' && preg_match('#^/admin/topics/([^/]+)$#', $path, $m)) {
     ];
     $saveState();
     respondJson(200, ['updated' => true]);
+}
+
+// Assignments & Student File/Folder Submissions
+function sanitizeSubmissionPath(string $rawPath, string $fallbackName): string
+{
+    $normalized = str_replace('\\', '/', $rawPath !== '' ? $rawPath : ($fallbackName !== '' ? $fallbackName : 'submission.txt'));
+    $parts = array_values(array_filter(explode('/', $normalized), fn ($seg) => $seg !== '' && $seg !== '.' && $seg !== '..'));
+    return count($parts) > 0 ? implode('/', $parts) : 'submission.txt';
+}
+
+function sanitizeSubmissionFiles($rawFiles): array
+{
+    if (!is_array($rawFiles) || count($rawFiles) === 0) {
+        return ['files' => [], 'error' => 'Attach at least one file or folder to submit the assignment.'];
+    }
+    if (count($rawFiles) > 80) {
+        return ['files' => [], 'error' => 'Maximum 80 files allowed per assignment submission.'];
+    }
+    $normalized = [];
+    $totalBytes = 0;
+    foreach ($rawFiles as $i => $f) {
+        if (!is_array($f)) {
+            continue;
+        }
+        $rawName = trim((string) ($f['name'] ?? 'file-' . ($i + 1) . '.txt'));
+        $safeName = basename(str_replace('\\', '/', $rawName)) ?: ('file-' . ($i + 1) . '.txt');
+        $relPath = sanitizeSubmissionPath((string) ($f['relativePath'] ?? $safeName), $safeName);
+        $isBinary = !empty($f['isBinary']);
+        $content = is_string($f['content'] ?? null) ? $f['content'] : '';
+        $approxBytes = $isBinary ? (int) floor((strlen($content) * 3) / 4) : strlen($content);
+        $totalBytes += $approxBytes;
+        if ($totalBytes > 15 * 1024 * 1024) {
+            return ['files' => [], 'error' => 'Total submission size exceeds the 15 MB limit.'];
+        }
+        $normalized[] = [
+            'id' => 'file-' . nowMs() . '-' . $i . '-' . bin2hex(random_bytes(3)),
+            'name' => $safeName,
+            'relativePath' => $relPath,
+            'mimeType' => (string) ($f['mimeType'] ?? ($isBinary ? 'application/octet-stream' : 'text/plain')),
+            'sizeBytes' => (isset($f['sizeBytes']) && is_numeric($f['sizeBytes']) && (int) $f['sizeBytes'] >= 0) ? (int) $f['sizeBytes'] : $approxBytes,
+            'isBinary' => $isBinary,
+            'content' => $content,
+        ];
+    }
+    if (count($normalized) === 0) {
+        return ['files' => [], 'error' => 'Attach at least one valid file to submit.'];
+    }
+    return ['files' => $normalized, 'error' => null];
+}
+
+if ($method === 'GET' && $path === '/student/assignments/submissions') {
+    $user = requireAuthUser($state, $jwtSecret);
+    $uid = (int) $user['id'];
+    $mine = array_values(array_filter(
+        $state['assignmentSubmissions'] ?? [],
+        fn ($s) => (int) ($s['studentUserId'] ?? 0) === $uid
+    ));
+    usort($mine, fn ($a, $b) => strtotime((string) ($b['updatedAt'] ?? '')) <=> strtotime((string) ($a['updatedAt'] ?? '')));
+    respondJson(200, $mine);
+}
+
+if ($method === 'POST' && preg_match('#^/student/assignments/([^/]+)/submit$#', $path, $m)) {
+    $auth = requireAuthUser($state, $jwtSecret);
+    $uidKey = (string) $auth['id'];
+    $assignmentId = trim(rawurldecode($m[1]));
+    $assignment = null;
+    foreach ($curriculum['assignments'] ?? [] as $a) {
+        if (($a['id'] ?? '') === $assignmentId) {
+            $assignment = $a;
+            break;
+        }
+    }
+    if (!$assignment) {
+        respondJson(404, ['error' => 'Assignment not found']);
+    }
+    $parsed = sanitizeSubmissionFiles($body['files'] ?? null);
+    if (!empty($parsed['error'])) {
+        respondJson(400, ['error' => $parsed['error']]);
+    }
+    $cleanNotes = mb_substr(trim((string) ($body['notes'] ?? '')), 0, 2000);
+    $rawFolder = isset($body['folderName']) ? mb_substr(trim((string) $body['folderName']), 0, 120) : '';
+    $cleanFolder = $rawFolder !== '' ? $rawFolder : null;
+    $nowIso = gmdate('c');
+
+    $existingIdx = null;
+    foreach ($state['assignmentSubmissions'] as $idx => $s) {
+        if ((int) ($s['studentUserId'] ?? 0) === (int) $auth['id'] && ($s['assignmentId'] ?? '') === $assignment['id']) {
+            $existingIdx = $idx;
+            break;
+        }
+    }
+
+    if ($existingIdx !== null) {
+        $existing = &$state['assignmentSubmissions'][$existingIdx];
+        $histEntry = [
+            'attemptNumber' => (int) ($existing['attemptNumber'] ?? 1),
+            'submittedAt' => (string) ($existing['submittedAt'] ?? $nowIso),
+            'notes' => (string) ($existing['notes'] ?? ''),
+            'fileCount' => count($existing['files'] ?? []),
+            'folderName' => $existing['folderName'] ?? null,
+            'statusAtClose' => $existing['status'] ?? 'SUBMITTED',
+            'facultyFeedback' => $existing['facultyFeedback'] ?? null,
+            'reviewedByName' => $existing['reviewedByName'] ?? null,
+            'reviewedAt' => $existing['reviewedAt'] ?? null,
+        ];
+        if (!is_array($existing['history'] ?? null)) {
+            $existing['history'] = [];
+        }
+        array_unshift($existing['history'], $histEntry);
+        $existing['attemptNumber'] = (int) ($existing['attemptNumber'] ?? 1) + 1;
+        $existing['status'] = 'SUBMITTED';
+        $existing['notes'] = $cleanNotes;
+        $existing['folderName'] = $cleanFolder;
+        $existing['files'] = $parsed['files'];
+        unset($existing['facultyFeedback'], $existing['gradeLabel'], $existing['reviewedByUserId'], $existing['reviewedByName'], $existing['reviewedByRole'], $existing['reviewedAt']);
+        $existing['submittedAt'] = $nowIso;
+        $existing['updatedAt'] = $nowIso;
+        $existing['studentFullName'] = $auth['fullName'];
+        $existing['studentUsername'] = $auth['username'];
+        $existing['studentEmail'] = $auth['email'];
+        $savedSubmission = $existing;
+    } else {
+        $savedSubmission = [
+            'id' => (int) $state['nextSubmissionId']++,
+            'assignmentId' => $assignment['id'],
+            'assignmentTitle' => $assignment['title'],
+            'courseSlug' => $assignment['courseSlug'],
+            'studentUserId' => (int) $auth['id'],
+            'studentUsername' => $auth['username'],
+            'studentFullName' => $auth['fullName'],
+            'studentEmail' => $auth['email'],
+            'status' => 'SUBMITTED',
+            'attemptNumber' => 1,
+            'notes' => $cleanNotes,
+            'folderName' => $cleanFolder,
+            'files' => $parsed['files'],
+            'submittedAt' => $nowIso,
+            'updatedAt' => $nowIso,
+            'history' => [],
+        ];
+        array_unshift($state['assignmentSubmissions'], $savedSubmission);
+    }
+
+    $user = &$state['users'][$uidKey];
+    $xpAwarded = awardXpIdempotent($user, $curriculum, 'ASSIGNMENT_SUBMIT', (string) $assignment['id'], 30);
+    $saveState();
+    respondJson(201, [
+        'submission' => $savedSubmission,
+        'xpAwarded' => $xpAwarded,
+        'user' => serializeUser($user, $state, $curriculum),
+    ]);
+}
+
+if ($method === 'GET' && preg_match('#^/assignments/submissions/(\d+)/files/([^/]+)/download$#', $path, $m)) {
+    $actor = requireAuthUser($state, $jwtSecret);
+    $subId = (int) $m[1];
+    $fileId = rawurldecode($m[2]);
+    $sub = null;
+    foreach ($state['assignmentSubmissions'] ?? [] as $s) {
+        if ((int) ($s['id'] ?? 0) === $subId) {
+            $sub = $s;
+            break;
+        }
+    }
+    if (!$sub) {
+        respondJson(404, ['error' => 'Submission not found']);
+    }
+    if ((int) ($sub['studentUserId'] ?? 0) !== (int) $actor['id'] && !isAdminRole($actor['role'])) {
+        respondJson(403, ['error' => 'You do not have permission to download files from this submission']);
+    }
+    $file = null;
+    foreach ($sub['files'] ?? [] as $f) {
+        if ((string) ($f['id'] ?? '') === $fileId) {
+            $file = $f;
+            break;
+        }
+    }
+    if (!$file) {
+        respondJson(404, ['error' => 'File not found in submission']);
+    }
+    $safeFilename = preg_replace('/[^a-zA-Z0-9._-]/', '_', basename((string) ($file['name'] ?? 'file.txt')));
+    $rawBytes = !empty($file['isBinary']) ? base64_decode((string) ($file['content'] ?? ''), true) : (string) ($file['content'] ?? '');
+    if ($rawBytes === false) {
+        $rawBytes = '';
+    }
+    header('Content-Type: ' . ((string) ($file['mimeType'] ?? 'application/octet-stream')));
+    header('Content-Disposition: attachment; filename="' . $safeFilename . '"');
+    header('Content-Length: ' . strlen($rawBytes));
+    echo $rawBytes;
+    exit;
+}
+
+if ($method === 'GET' && $path === '/admin/assignments/records') {
+    $actor = requireAuthUser($state, $jwtSecret);
+    if (!isAdminRole($actor['role'])) {
+        respondJson(403, ['error' => 'Administrator privileges required']);
+    }
+    $canSeeEmails = isSuperAdminRole($actor['role']);
+    $catalog = array_map(fn ($a) => [
+        'id' => $a['id'],
+        'title' => $a['title'],
+        'courseSlug' => $a['courseSlug'],
+        'difficulty' => $a['difficulty'],
+    ], $curriculum['assignments'] ?? []);
+
+    $studentAccounts = array_values(array_filter(
+        $state['users'],
+        fn ($u) => normalizeRole($u['role'] ?? 'ROLE_USER') === 'ROLE_USER'
+    ));
+    usort($studentAccounts, fn ($a, $b) => strcmp((string) $a['fullName'], (string) $b['fullName']));
+
+    $students = [];
+    foreach ($studentAccounts as $student) {
+        $byAssignment = [];
+        $submittedCount = 0;
+        $approvedCount = 0;
+        $needsResubmissionCount = 0;
+        $pendingCount = 0;
+
+        foreach ($catalog as $a) {
+            $sub = null;
+            foreach ($state['assignmentSubmissions'] ?? [] as $s) {
+                if ((int) ($s['studentUserId'] ?? 0) === (int) $student['id'] && ($s['assignmentId'] ?? '') === $a['id']) {
+                    $sub = $s;
+                    break;
+                }
+            }
+            if ($sub) {
+                $submittedCount++;
+                $st = $sub['status'] ?? 'SUBMITTED';
+                if ($st === 'APPROVED') {
+                    $approvedCount++;
+                } elseif ($st === 'NEEDS_RESUBMISSION') {
+                    $needsResubmissionCount++;
+                } else {
+                    $pendingCount++;
+                }
+                $byAssignment[$a['id']] = [
+                    'status' => $st,
+                    'submissionId' => (int) $sub['id'],
+                    'attemptNumber' => (int) ($sub['attemptNumber'] ?? 1),
+                    'fileCount' => count($sub['files'] ?? []),
+                    'submittedAt' => $sub['submittedAt'] ?? null,
+                    'updatedAt' => $sub['updatedAt'] ?? null,
+                    'reviewedAt' => $sub['reviewedAt'] ?? null,
+                    'facultyFeedback' => $sub['facultyFeedback'] ?? null,
+                    'gradeLabel' => $sub['gradeLabel'] ?? null,
+                ];
+            } else {
+                $byAssignment[$a['id']] = ['status' => 'NOT_SUBMITTED'];
+            }
+        }
+
+        $certsForStudent = array_filter(
+            $state['studentCertificates'] ?? [],
+            fn ($c) => (int) ($c['studentUserId'] ?? 0) === (int) $student['id']
+        );
+
+        $students[] = [
+            'studentUserId' => (int) $student['id'],
+            'fullName' => (string) $student['fullName'],
+            'username' => (string) $student['username'],
+            'email' => $canSeeEmails ? (string) $student['email'] : 'Hidden (Super Admin only)',
+            'planTier' => $student['planTier'] ?? 'FREE',
+            'currentLevel' => (int) ($student['currentLevel'] ?? 1),
+            'xpPoints' => (int) ($student['xpPoints'] ?? 0),
+            'submittedCount' => $submittedCount,
+            'approvedCount' => $approvedCount,
+            'needsResubmissionCount' => $needsResubmissionCount,
+            'pendingCount' => $pendingCount,
+            'notSubmittedCount' => max(0, count($catalog) - $submittedCount),
+            'totalAssignments' => count($catalog),
+            'certificatesCount' => count($certsForStudent),
+            'byAssignment' => $byAssignment,
+        ];
+    }
+
+    $subs = $state['assignmentSubmissions'] ?? [];
+    usort($subs, fn ($a, $b) => strtotime((string) ($b['updatedAt'] ?? '')) <=> strtotime((string) ($a['updatedAt'] ?? '')));
+    $safeSubs = array_map(function ($s) use ($canSeeEmails) {
+        if (!$canSeeEmails) {
+            $s['studentEmail'] = 'Hidden (Super Admin only)';
+        }
+        return $s;
+    }, $subs);
+
+    $certs = $state['studentCertificates'] ?? [];
+    usort($certs, fn ($a, $b) => strtotime((string) ($b['updatedAt'] ?? '')) <=> strtotime((string) ($a['updatedAt'] ?? '')));
+    $safeCerts = array_map(function ($c) use ($canSeeEmails) {
+        if (!$canSeeEmails) {
+            $c['studentEmail'] = 'Hidden (Super Admin only)';
+        }
+        return $c;
+    }, $certs);
+
+    respondJson(200, [
+        'assignments' => $catalog,
+        'students' => $students,
+        'submissions' => $safeSubs,
+        'certificates' => $safeCerts,
+    ]);
+}
+
+if ($method === 'GET' && preg_match('#^/admin/assignments/submissions/(\d+)$#', $path, $m)) {
+    $actor = requireAuthUser($state, $jwtSecret);
+    if (!isAdminRole($actor['role'])) {
+        respondJson(403, ['error' => 'Administrator privileges required']);
+    }
+    $subId = (int) $m[1];
+    $canSeeEmails = isSuperAdminRole($actor['role']);
+    foreach ($state['assignmentSubmissions'] ?? [] as $s) {
+        if ((int) ($s['id'] ?? 0) === $subId) {
+            if (!$canSeeEmails) {
+                $s['studentEmail'] = 'Hidden (Super Admin only)';
+            }
+            respondJson(200, $s);
+        }
+    }
+    respondJson(404, ['error' => 'Submission not found']);
+}
+
+if ($method === 'PATCH' && preg_match('#^/admin/assignments/submissions/(\d+)/review$#', $path, $m)) {
+    $actor = requireAuthUser($state, $jwtSecret);
+    if (!isAdminRole($actor['role'])) {
+        respondJson(403, ['error' => 'Administrator privileges required']);
+    }
+    requireLiveMutation($actor, 'admin');
+    $subId = (int) $m[1];
+    $subIdx = null;
+    foreach ($state['assignmentSubmissions'] ?? [] as $idx => $s) {
+        if ((int) ($s['id'] ?? 0) === $subId) {
+            $subIdx = $idx;
+            break;
+        }
+    }
+    if ($subIdx === null) {
+        respondJson(404, ['error' => 'Submission not found']);
+    }
+    $status = (string) ($body['status'] ?? '');
+    if ($status !== 'APPROVED' && $status !== 'NEEDS_RESUBMISSION') {
+        respondJson(400, ['error' => 'Review status must be APPROVED or NEEDS_RESUBMISSION']);
+    }
+    $cleanFeedback = mb_substr(trim((string) ($body['feedback'] ?? '')), 0, 2000);
+    if ($status === 'NEEDS_RESUBMISSION' && mb_strlen($cleanFeedback) < 3) {
+        respondJson(400, ['error' => 'Please provide feedback explaining what needs to be fixed before requesting resubmission.']);
+    }
+
+    $nowIso = gmdate('c');
+    $sub = &$state['assignmentSubmissions'][$subIdx];
+    $sub['status'] = $status;
+    $sub['facultyFeedback'] = $cleanFeedback !== '' ? $cleanFeedback : ($status === 'APPROVED' ? 'Approved by Faculty.' : null);
+    if (!empty($body['gradeLabel'])) {
+        $sub['gradeLabel'] = mb_substr(trim((string) $body['gradeLabel']), 0, 60);
+    } elseif ($status === 'NEEDS_RESUBMISSION') {
+        unset($sub['gradeLabel']);
+    }
+    $sub['reviewedByUserId'] = (int) $actor['id'];
+    $sub['reviewedByName'] = $actor['fullName'];
+    $sub['reviewedByRole'] = $actor['role'];
+    $sub['reviewedAt'] = $nowIso;
+    $sub['updatedAt'] = $nowIso;
+
+    if ($status === 'APPROVED') {
+        $stuKey = (string) ((int) ($sub['studentUserId'] ?? 0));
+        if (isset($state['users'][$stuKey])) {
+            awardXpIdempotent($state['users'][$stuKey], $curriculum, 'ASSIGNMENT_APPROVED', (string) $sub['assignmentId'], 50);
+        }
+    }
+    $saveState();
+    respondJson(200, ['submission' => $sub]);
+}
+
+// Certificates CRUD
+if ($method === 'GET' && $path === '/student/certificates') {
+    $user = requireAuthUser($state, $jwtSecret);
+    $uid = (int) $user['id'];
+    $mine = array_values(array_filter(
+        $state['studentCertificates'] ?? [],
+        fn ($c) => (int) ($c['studentUserId'] ?? 0) === $uid
+    ));
+    usort($mine, fn ($a, $b) => strtotime((string) ($b['updatedAt'] ?? '')) <=> strtotime((string) ($a['updatedAt'] ?? '')));
+    respondJson(200, $mine);
+}
+
+if ($method === 'GET' && $path === '/admin/certificates') {
+    $actor = requireAuthUser($state, $jwtSecret);
+    if (!isAdminRole($actor['role'])) {
+        respondJson(403, ['error' => 'Administrator privileges required']);
+    }
+    $canSeeEmails = isSuperAdminRole($actor['role']);
+    $list = $state['studentCertificates'] ?? [];
+    usort($list, fn ($a, $b) => strtotime((string) ($b['updatedAt'] ?? '')) <=> strtotime((string) ($a['updatedAt'] ?? '')));
+    $safe = array_map(function ($c) use ($canSeeEmails) {
+        if (!$canSeeEmails) {
+            $c['studentEmail'] = 'Hidden (Super Admin only)';
+        }
+        return $c;
+    }, $list);
+    respondJson(200, $safe);
+}
+
+if ($method === 'POST' && $path === '/admin/certificates') {
+    $actor = requireAuthUser($state, $jwtSecret);
+    if (!isAdminRole($actor['role'])) {
+        respondJson(403, ['error' => 'Administrator privileges required']);
+    }
+    requireLiveMutation($actor, 'admin');
+    $stuKey = (string) ((int) ($body['studentUserId'] ?? 0));
+    if (!isset($state['users'][$stuKey])) {
+        respondJson(404, ['error' => 'Selected student account was not found']);
+    }
+    $student = $state['users'][$stuKey];
+    $nowIso = gmdate('c');
+    $certId = (int) $state['nextCertificateId']++;
+    $code = 'JM-CERT-' . gmdate('Y') . '-' . str_pad((string) $certId, 4, '0', STR_PAD_LEFT);
+    $cert = [
+        'id' => $certId,
+        'certificateCode' => $code,
+        'studentUserId' => (int) $student['id'],
+        'recipientName' => trim((string) ($body['recipientName'] ?? '')) ?: $student['fullName'],
+        'studentUsername' => $student['username'],
+        'studentEmail' => $student['email'],
+        'certificateHeading' => trim((string) ($body['certificateHeading'] ?? '')) ?: 'CERTIFICATE OF COMPLETION',
+        'bannerTitle' => trim((string) ($body['bannerTitle'] ?? '')) ?: 'JAVA MASTERY GRADUATE',
+        'contextLine' => trim((string) ($body['contextLine'] ?? '')) ?: 'for successfully completing required assignments and assessments in',
+        'programTitle' => trim((string) ($body['programTitle'] ?? '')) ?: 'FULL-STACK JAVA & SPRING BOOT PROGRAM',
+        'gradeOrScore' => trim((string) ($body['gradeOrScore'] ?? 'With Distinction · Grade A+')),
+        'organizerLine' => trim((string) ($body['organizerLine'] ?? '')) ?: ('Issued by ' . $actor['fullName'] . ' · JavaMastery Academy'),
+        'signatureLabel' => trim((string) ($body['signatureLabel'] ?? '')) ?: 'Faculty / Program Director',
+        'issueDate' => trim((string) ($body['issueDate'] ?? '')) ?: substr($nowIso, 0, 10),
+        'remarks' => !empty($body['remarks']) ? mb_substr(trim((string) $body['remarks']), 0, 500) : null,
+        'issuedByUserId' => (int) $actor['id'],
+        'issuedByName' => $actor['fullName'],
+        'issuedByRole' => $actor['role'],
+        'createdAt' => $nowIso,
+        'updatedAt' => $nowIso,
+    ];
+    array_unshift($state['studentCertificates'], $cert);
+    $saveState();
+    respondJson(201, ['certificate' => $cert]);
+}
+
+if ($method === 'PATCH' && preg_match('#^/admin/certificates/(\d+)$#', $path, $m)) {
+    $actor = requireAuthUser($state, $jwtSecret);
+    if (!isAdminRole($actor['role'])) {
+        respondJson(403, ['error' => 'Administrator privileges required']);
+    }
+    requireLiveMutation($actor, 'admin');
+    $certId = (int) $m[1];
+    $certIdx = null;
+    foreach ($state['studentCertificates'] ?? [] as $idx => $c) {
+        if ((int) ($c['id'] ?? 0) === $certId) {
+            $certIdx = $idx;
+            break;
+        }
+    }
+    if ($certIdx === null) {
+        respondJson(404, ['error' => 'Certificate not found']);
+    }
+    $cert = &$state['studentCertificates'][$certIdx];
+    $limits = [
+        'recipientName' => 100,
+        'certificateHeading' => 80,
+        'bannerTitle' => 60,
+        'contextLine' => 160,
+        'programTitle' => 120,
+        'organizerLine' => 120,
+        'signatureLabel' => 80,
+        'issueDate' => 40,
+    ];
+    foreach ($limits as $field => $maxLen) {
+        if (isset($body[$field]) && is_string($body[$field]) && trim($body[$field]) !== '') {
+            $cert[$field] = mb_substr(trim($body[$field]), 0, $maxLen);
+        }
+    }
+    if (isset($body['gradeOrScore']) && is_string($body['gradeOrScore'])) {
+        $cert['gradeOrScore'] = mb_substr(trim($body['gradeOrScore']), 0, 80);
+    }
+    if (isset($body['remarks']) && is_string($body['remarks'])) {
+        $trimmedRemarks = mb_substr(trim($body['remarks']), 0, 500);
+        $cert['remarks'] = $trimmedRemarks !== '' ? $trimmedRemarks : null;
+    }
+    $cert['issuedByUserId'] = (int) $actor['id'];
+    $cert['issuedByName'] = $actor['fullName'];
+    $cert['issuedByRole'] = $actor['role'];
+    $cert['updatedAt'] = gmdate('c');
+    $saveState();
+    respondJson(200, ['certificate' => $cert]);
+}
+
+if ($method === 'DELETE' && preg_match('#^/admin/certificates/(\d+)$#', $path, $m)) {
+    $actor = requireAuthUser($state, $jwtSecret);
+    if (!isAdminRole($actor['role'])) {
+        respondJson(403, ['error' => 'Administrator privileges required']);
+    }
+    requireLiveMutation($actor, 'admin');
+    $certId = (int) $m[1];
+    foreach ($state['studentCertificates'] ?? [] as $idx => $c) {
+        if ((int) ($c['id'] ?? 0) === $certId) {
+            array_splice($state['studentCertificates'], $idx, 1);
+            $saveState();
+            respondJson(200, ['deleted' => true, 'id' => $certId]);
+        }
+    }
+    respondJson(404, ['error' => 'Certificate not found']);
 }
 
 // Community Discussions

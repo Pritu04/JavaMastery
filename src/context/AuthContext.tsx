@@ -19,6 +19,12 @@ interface ToastMessage {
   text: string;
 }
 
+export interface RegisterOutcome {
+  pendingApproval: boolean;
+  message?: string;
+  user: UserProfile;
+}
+
 interface AuthContextValue {
   user: UserProfile | null;
   setUser: React.Dispatch<React.SetStateAction<UserProfile | null>>;
@@ -28,13 +34,16 @@ interface AuthContextValue {
   isSuperAdmin: boolean;
   isStandardUser: boolean;
   login: (email: string, password: string) => Promise<UserProfile>;
-  register: (username: string, email: string, fullName: string, password: string) => Promise<UserProfile>;
-  loginDemoStudent: () => Promise<UserProfile>;
-  loginDemoFaculty: () => Promise<UserProfile>;
-  loginDemoSuperAdmin: () => Promise<UserProfile>;
+  register: (
+    username: string,
+    email: string,
+    fullName: string,
+    password: string,
+    role?: 'ROLE_USER' | 'ROLE_ADMIN'
+  ) => Promise<RegisterOutcome>;
   claimOrLoginAdmin: (email: string, fullName: string, password: string) => Promise<UserProfile>;
   claimOrLoginSuperAdmin: (email: string, fullName: string, password: string) => Promise<UserProfile>;
-  registerAdmin: (username: string, email: string, fullName: string, password: string, passcode?: string) => Promise<UserProfile>;
+  registerAdmin: (username: string, email: string, fullName: string, password: string, passcode?: string) => Promise<RegisterOutcome>;
   registerSuperAdmin: (username: string, email: string, fullName: string, password: string, passcode?: string) => Promise<UserProfile>;
   upgradeToPro: (billingCycle: 'monthly' | 'lifetime') => Promise<UserProfile>;
   logout: () => void;
@@ -114,61 +123,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [notify]);
 
-  const register = useCallback(async (username: string, email: string, fullName: string, password: string) => {
-    try {
-      const { data } = await api.post('/auth/register', { username, email, fullName, password });
-      setInMemoryToken(data.token);
-      setUser(data.user);
-      notify(`Account created for @${data.user.username}`, 'success');
-      return data.user as UserProfile;
-    } catch (err) {
-      const msg = extractApiError(err, 'Registration failed');
-      notify(msg, 'error');
-      throw new Error(msg);
-    }
-  }, [notify]);
-
-  const loginDemoStudent = useCallback(async () => {
-    try {
-      const { data } = await api.post('/auth/demo-student');
-      setInMemoryToken(data.token);
-      setUser(data.user);
-      notify(`Signed in as @${data.user.username}`, 'success');
-      return data.user as UserProfile;
-    } catch (err) {
-      const msg = extractApiError(err, 'Demo sign-in failed');
-      notify(msg, 'error');
-      throw new Error(msg);
-    }
-  }, [notify]);
-
-  const loginDemoFaculty = useCallback(async () => {
-    try {
-      const { data } = await api.post('/auth/demo-faculty');
-      setInMemoryToken(data.token);
-      setUser(data.user);
-      notify(`Signed in as Faculty / Admin (@${data.user.username})`, 'success');
-      return data.user as UserProfile;
-    } catch (err) {
-      const msg = extractApiError(err, 'Demo Faculty sign-in failed');
-      notify(msg, 'error');
-      throw new Error(msg);
-    }
-  }, [notify]);
-
-  const loginDemoSuperAdmin = useCallback(async () => {
-    try {
-      const { data } = await api.post('/auth/demo-super-admin');
-      setInMemoryToken(data.token);
-      setUser(data.user);
-      notify(`Signed in as Super Admin (@${data.user.username})`, 'success');
-      return data.user as UserProfile;
-    } catch (err) {
-      const msg = extractApiError(err, 'Demo Super Admin sign-in failed');
-      notify(msg, 'error');
-      throw new Error(msg);
-    }
-  }, [notify]);
+  const register = useCallback(
+    async (
+      username: string,
+      email: string,
+      fullName: string,
+      password: string,
+      role: 'ROLE_USER' | 'ROLE_ADMIN' = 'ROLE_USER'
+    ): Promise<RegisterOutcome> => {
+      try {
+        const { data } = await api.post('/auth/register', { username, email, fullName, password, role });
+        if (data?.pendingApproval || !data?.token) {
+          const message =
+            data?.message ||
+            'Registration submitted! Your account is awaiting Super Admin approval before you can sign in.';
+          notify(message, 'info');
+          return { pendingApproval: true, message, user: data.user as UserProfile };
+        }
+        setInMemoryToken(data.token);
+        setUser(data.user);
+        notify(`Account created for @${data.user.username}`, 'success');
+        return { pendingApproval: false, user: data.user as UserProfile };
+      } catch (err) {
+        const msg = extractApiError(err, 'Registration failed');
+        notify(msg, 'error');
+        throw new Error(msg);
+      }
+    },
+    [notify]
+  );
 
   const claimOrLoginAdmin = useCallback(async (email: string, fullName: string, password: string) => {
     try {
@@ -199,13 +182,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [notify]);
 
   const registerAdmin = useCallback(
-    async (username: string, email: string, fullName: string, password: string, passcode?: string) => {
+    async (username: string, email: string, fullName: string, password: string, passcode?: string): Promise<RegisterOutcome> => {
       try {
         const { data } = await api.post('/admin/register', { username, email, fullName, password, passcode });
+        if (data?.pendingApproval || !data?.token) {
+          const message =
+            data?.message ||
+            'Faculty / Admin registration submitted! Awaiting Super Admin approval before you can sign in.';
+          notify(message, 'info');
+          return { pendingApproval: true, message, user: data.user as UserProfile };
+        }
         setInMemoryToken(data.token);
         setUser(data.user);
         notify(`Admin account ready for @${data.user.username}`, 'success');
-        return data.user as UserProfile;
+        return { pendingApproval: false, user: data.user as UserProfile };
       } catch (err) {
         const msg = extractApiError(err, 'Admin registration failed');
         notify(msg, 'error');
@@ -278,9 +268,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isStandardUser: isStandardUserRole(user?.role),
         login,
         register,
-        loginDemoStudent,
-        loginDemoFaculty,
-        loginDemoSuperAdmin,
         claimOrLoginAdmin,
         claimOrLoginSuperAdmin,
         registerAdmin,

@@ -47,6 +47,32 @@ export function verifyPassword(password: string, stored: string): boolean {
   return crypto.timingSafeEqual(derived, original);
 }
 
+const CREDENTIAL_KEY = crypto.createHash('sha256').update(`jm-cred:${JWT_SECRET}`).digest();
+
+export function encryptCredential(plaintext: string): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', CREDENTIAL_KEY, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
+}
+
+export function decryptCredential(encoded?: string | null): string | null {
+  if (!encoded) return null;
+  try {
+    const parts = encoded.split('.');
+    if (parts.length !== 3) return null;
+    const iv = Buffer.from(parts[0], 'base64url');
+    const tag = Buffer.from(parts[1], 'base64url');
+    const ciphertext = Buffer.from(parts[2], 'base64url');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', CREDENTIAL_KEY, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
 function base64UrlEncode(input: string | Buffer): string {
   return Buffer.from(input).toString('base64url');
 }
@@ -78,7 +104,7 @@ export function verifyJwt(token: string): Record<string, unknown> | null {
 
 // --- Server State Store (Mirrors MySQL Schema Contracts) ---
 type ServerRole = 'ROLE_USER' | 'ROLE_STUDENT' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN';
-type AccountStatus = 'ACTIVE' | 'SUSPENDED';
+type AccountStatus = 'PENDING' | 'ACTIVE' | 'REJECTED' | 'SUSPENDED';
 
 export function normalizeRole(role: unknown): 'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN' {
   if (role === 'ROLE_SUPER_ADMIN') return 'ROLE_SUPER_ADMIN';
@@ -106,6 +132,7 @@ interface ServerUser {
   email: string;
   fullName: string;
   passwordHash: string;
+  encryptedCredential?: string;
   role: 'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN';
   status: AccountStatus;
   planTier?: 'FREE' | 'PRO';
@@ -131,12 +158,31 @@ interface AuditLogEntry {
     | 'STATUS_UPDATED'
     | 'USER_CREATED'
     | 'USER_DELETED'
+    | 'USER_REGISTERED'
+    | 'USER_APPROVED'
+    | 'USER_REJECTED'
+    | 'PASSWORD_RESET_REQUESTED'
+    | 'PASSWORD_RESET'
+    | 'PASSWORD_CHANGED'
     | 'SUPER_ADMIN_CLAIMED'
     | 'ADMIN_CLAIMED';
   targetUserId?: number;
   targetEmail?: string;
   detail: string;
   createdAt: string;
+}
+
+interface PasswordResetRequest {
+  userId: number;
+  email: string;
+  username: string;
+  fullName: string;
+  role: 'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN';
+  codeHash: string;
+  encryptedCode: string;
+  attempts: number;
+  createdAt: string;
+  expiresAt: string;
 }
 
 interface QuizAttemptRecord {
@@ -348,12 +394,49 @@ const auditLogs: AuditLogEntry[] = [];
 const assignmentSubmissions: ServerAssignmentSubmission[] = [];
 const studentCertificates: ServerStudentCertificate[] = [];
 const customTopicOverrides = new Map<string, { title: string; introduction: string; difficulty: 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED' }>();
+const passwordResetRequests = new Map<string, PasswordResetRequest>();
+
+const RECOVERY_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+function generateRecoveryCode(length = 8): string {
+  let code = '';
+  for (let i = 0; i < length; i++) {
+    code += RECOVERY_CODE_ALPHABET[crypto.randomInt(0, RECOVERY_CODE_ALPHABET.length)];
+  }
+  return code;
+}
+
+function normalizeRecoveryCode(raw: unknown): string {
+  return String(raw ?? '').trim().replace(/[\s-]+/g, '').toUpperCase();
+}
+
+function pruneExpiredResetRequests() {
+  const now = Date.now();
+  for (const [email, req] of passwordResetRequests.entries()) {
+    const exp = Date.parse(req.expiresAt);
+    if (!Number.isFinite(exp) || exp <= now || !usersById.has(req.userId)) {
+      passwordResetRequests.delete(email);
+    }
+  }
+}
 
 // Admin & Super Admin claim state (securecoder-persona compliant)
 let adminClaimedHash: string | null = null;
 let adminClaimEmail: string | null = null;
 let superAdminClaimedHash: string | null = null;
 let superAdminClaimEmail: string | null = null;
+
+function applyUpdatedPassword(target: ServerUser, nextPassword: string) {
+  target.passwordHash = hashPassword(nextPassword);
+  target.encryptedCredential = encryptCredential(nextPassword);
+  if (superAdminClaimEmail && superAdminClaimEmail === target.email) {
+    superAdminClaimedHash = target.passwordHash;
+  }
+  if (adminClaimEmail && adminClaimEmail === target.email) {
+    adminClaimedHash = target.passwordHash;
+  }
+  passwordResetRequests.delete(target.email);
+}
 
 function appendAuditLog(entry: Omit<AuditLogEntry, 'id' | 'createdAt'>) {
   auditLogs.unshift({
@@ -374,7 +457,8 @@ function createUserRecord(
   role: ServerRole,
   initialXp = 0,
   streakDays = 1,
-  planTier?: 'FREE' | 'PRO'
+  planTier?: 'FREE' | 'PRO',
+  status: AccountStatus = 'ACTIVE'
 ): ServerUser {
   const lvl = computeLevel(initialXp);
   const today = new Date().toISOString().slice(0, 10);
@@ -385,8 +469,9 @@ function createUserRecord(
     email: email.toLowerCase(),
     fullName,
     passwordHash: hashPassword(password),
+    encryptedCredential: encryptCredential(password),
     role: normalized,
-    status: 'ACTIVE',
+    status,
     planTier: planTier ?? (isAdminRole(normalized) ? 'PRO' : 'FREE'),
     xpPoints: initialXp,
     currentLevel: lvl.level,
@@ -709,6 +794,7 @@ function savePersistedState() {
       superAdminClaimedHash,
       superAdminClaimEmail,
       auditLogs,
+      passwordResetRequests: Array.from(passwordResetRequests.values()),
       assignmentSubmissions,
       studentCertificates,
       communityPosts: communityPosts.map((p) => ({
@@ -792,10 +878,13 @@ function loadPersistedState() {
       usersByEmail.clear();
       for (const u of raw.users) {
         const normalized = normalizeRole(u.role);
+        const savedStatus: AccountStatus =
+          u.status === 'PENDING' || u.status === 'REJECTED' || u.status === 'SUSPENDED' ? u.status : 'ACTIVE';
         const rec: ServerUser = {
           ...u,
           role: normalized,
-          status: u.status === 'SUSPENDED' ? 'SUSPENDED' : 'ACTIVE',
+          status: savedStatus,
+          encryptedCredential: typeof u.encryptedCredential === 'string' ? u.encryptedCredential : undefined,
           completedTopicIds: new Set<string>(u.completedTopicIds ?? []),
           completedProjectSteps: new Set<string>(u.completedProjectSteps ?? []),
           unlockedAchievementCodes: new Set<string>(u.unlockedAchievementCodes ?? []),
@@ -864,6 +953,15 @@ function loadPersistedState() {
       }
       if (typeof raw.nextCertificateId === 'number') nextCertificateId = raw.nextCertificateId;
     }
+    if (Array.isArray(raw.passwordResetRequests)) {
+      passwordResetRequests.clear();
+      for (const item of raw.passwordResetRequests) {
+        if (item && typeof item.email === 'string' && typeof item.codeHash === 'string' && typeof item.expiresAt === 'string') {
+          passwordResetRequests.set(item.email.toLowerCase(), item);
+        }
+      }
+      pruneExpiredResetRequests();
+    }
   } catch {
     // Ignore corrupted state file and use clean seed data
   }
@@ -886,7 +984,8 @@ function awardXpIdempotent(user: ServerUser, sourceType: string, sourceId: strin
   return amount;
 }
 
-function serializeUser(u: ServerUser) {
+function serializeUser(u: ServerUser, options: { includeEmail?: boolean } = {}) {
+  const includeEmail = options.includeEmail ?? true;
   const lvl = computeLevel(u.xpPoints);
   const userAttempts = quizAttempts.filter((a) => a.userId === u.id);
   const avgScore =
@@ -908,7 +1007,7 @@ function serializeUser(u: ServerUser) {
   return {
     id: u.id,
     username: u.username,
-    email: u.email,
+    email: includeEmail ? u.email : 'Hidden (Super Admin only)',
     fullName: u.fullName,
     role: normalized,
     status: u.status ?? 'ACTIVE',
@@ -1208,6 +1307,14 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
     res.status(401).json({ error: 'Account not found' });
     return;
   }
+  if (user.status === 'PENDING') {
+    res.status(403).json({ error: 'Your account is pending Super Admin approval. Please wait before signing in.' });
+    return;
+  }
+  if (user.status === 'REJECTED') {
+    res.status(403).json({ error: 'Your registration request was declined by Super Admin.' });
+    return;
+  }
   if (user.status === 'SUSPENDED') {
     res.status(403).json({ error: 'Your account is suspended. Contact a Super Admin.' });
     return;
@@ -1298,13 +1405,24 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
 
   // Auth Routes
   app.post('/api/auth/register', (req, res) => {
-    const { username, email, password, fullName } = req.body ?? {};
-    if (!username || !email || !password || !fullName || String(password).length < 6) {
-      res.status(400).json({ error: 'Username, email, full name, and 6+ char password are required' });
+    const { username, email, password, fullName, role } = req.body ?? {};
+    const requestedRole: 'ROLE_USER' | 'ROLE_ADMIN' =
+      role === 'ROLE_ADMIN' ? 'ROLE_ADMIN' : 'ROLE_USER';
+    if (role === 'ROLE_SUPER_ADMIN') {
+      res.status(403).json({ error: 'Super Admin accounts must be registered or claimed through Super Admin setup.' });
+      return;
+    }
+    const minLen = requestedRole === 'ROLE_ADMIN' ? 8 : 6;
+    if (!username || !email || !password || !fullName || String(password).length < minLen) {
+      res.status(400).json({ error: `Username, email, full name, and ${minLen}+ char password are required` });
       return;
     }
     const cleanEmail = String(email).trim().toLowerCase();
     const cleanUser = String(username).trim();
+    if (!cleanEmail.includes('@')) {
+      res.status(400).json({ error: 'A valid email address is required' });
+      return;
+    }
     if (usersByEmail.has(cleanEmail)) {
       res.status(409).json({ error: 'Email is already registered' });
       return;
@@ -1315,10 +1433,32 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
         return;
       }
     }
-    const user = createUserRecord(cleanUser, cleanEmail, String(fullName).trim(), String(password), 'ROLE_USER', 0, 1);
+    const user = createUserRecord(
+      cleanUser,
+      cleanEmail,
+      String(fullName).trim(),
+      String(password),
+      requestedRole,
+      0,
+      1,
+      requestedRole === 'ROLE_ADMIN' ? 'PRO' : 'FREE',
+      'PENDING'
+    );
+    appendAuditLog({
+      actorUserId: user.id,
+      actorEmail: user.email,
+      actorRole: user.role,
+      action: 'USER_REGISTERED',
+      targetUserId: user.id,
+      targetEmail: user.email,
+      detail: `New ${requestedRole === 'ROLE_ADMIN' ? 'Faculty / Admin' : 'Student'} registration (@${user.username}) awaiting Super Admin approval`,
+    });
     savePersistedState();
-    const token = signJwt({ userId: user.id, role: user.role });
-    res.status(201).json({ token, user: serializeUser(user) });
+    res.status(201).json({
+      pendingApproval: true,
+      message: 'Registration submitted! Your account is awaiting Super Admin approval before you can sign in.',
+      user: serializeUser(user),
+    });
   });
 
   app.post('/api/auth/login', (req, res) => {
@@ -1332,92 +1472,22 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       res.status(401).json({ error: 'Invalid email or password' });
       return;
     }
+    if (user.status === 'PENDING') {
+      res.status(403).json({
+        error: 'Your account is pending Super Admin approval. Please wait for approval before signing in.',
+      });
+      return;
+    }
+    if (user.status === 'REJECTED') {
+      res.status(403).json({ error: 'Your registration request was declined by Super Admin.' });
+      return;
+    }
     if (user.status === 'SUSPENDED') {
       res.status(403).json({ error: 'This account is suspended. Contact a Super Admin.' });
       return;
     }
     const token = signJwt({ userId: user.id, role: user.role });
     res.json({ token, user: serializeUser(user) });
-  });
-
-  app.post('/api/auth/demo-student', (_req, res) => {
-    const activeDemo = usersByEmail.get('aarav@javamastery.dev') ?? usersById.get(demoStudent.id) ?? demoStudent;
-    if (activeDemo.status === 'SUSPENDED') {
-      res.status(403).json({ error: 'Demo account is currently suspended.' });
-      return;
-    }
-    const token = signJwt({ userId: activeDemo.id, role: activeDemo.role });
-    res.json({ token, user: serializeUser(activeDemo) });
-  });
-
-  app.post('/api/auth/demo-faculty', (_req, res) => {
-    const passcodeActive = Boolean(process.env.ADMIN_PASSCODE?.trim());
-    const demoEmail = 'faculty.demo@javamastery.dev';
-    let demoFaculty = usersByEmail.get(demoEmail);
-    if (!demoFaculty) {
-      demoFaculty = createUserRecord(
-        'faculty_demo',
-        demoEmail,
-        'Prof. Kavita Rao (Demo)',
-        crypto.randomBytes(16).toString('hex'),
-        'ROLE_ADMIN',
-        1200,
-        10,
-        'PRO'
-      );
-      savePersistedState();
-    }
-    if (demoFaculty.status === 'SUSPENDED') {
-      res.status(403).json({ error: 'Demo Faculty account is currently suspended.' });
-      return;
-    }
-    const token = signJwt({
-      userId: demoFaculty.id,
-      role: demoFaculty.role,
-      ...(passcodeActive ? { demoPreview: true } : {}),
-    });
-    res.json({
-      token,
-      user: {
-        ...serializeUser(demoFaculty),
-        ...(passcodeActive ? { isDemoPreview: true } : {}),
-      },
-    });
-  });
-
-  app.post('/api/auth/demo-super-admin', (_req, res) => {
-    const passcodeActive = Boolean(process.env.SUPER_ADMIN_PASSCODE?.trim());
-    const demoEmail = 'superadmin.demo@javamastery.dev';
-    let demoSuperAdmin = usersByEmail.get(demoEmail);
-    if (!demoSuperAdmin) {
-      demoSuperAdmin = createUserRecord(
-        'superadmin_demo',
-        demoEmail,
-        'Platform Governance (Demo)',
-        crypto.randomBytes(16).toString('hex'),
-        'ROLE_SUPER_ADMIN',
-        2500,
-        30,
-        'PRO'
-      );
-      savePersistedState();
-    }
-    if (demoSuperAdmin.status === 'SUSPENDED') {
-      res.status(403).json({ error: 'Demo Super Admin account is currently suspended.' });
-      return;
-    }
-    const token = signJwt({
-      userId: demoSuperAdmin.id,
-      role: demoSuperAdmin.role,
-      ...(passcodeActive ? { demoPreview: true } : {}),
-    });
-    res.json({
-      token,
-      user: {
-        ...serializeUser(demoSuperAdmin),
-        ...(passcodeActive ? { isDemoPreview: true } : {}),
-      },
-    });
   });
 
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
@@ -1429,19 +1499,169 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     });
   });
 
-  // Admin Bootstrap & Claim (securecoder-persona compliant)
+  app.post('/api/auth/change-password', requireAuth, (req: AuthedRequest, res) => {
+    const actor = req.user!;
+    if (req.isDemoPreview) {
+      res.status(403).json({ error: 'Demo preview accounts cannot change passwords.' });
+      return;
+    }
+    const { currentPassword, newPassword } = req.body ?? {};
+    if (!currentPassword || !newPassword) {
+      res.status(400).json({ error: 'Current password and new password are required' });
+      return;
+    }
+    if (!verifyPassword(String(currentPassword), actor.passwordHash)) {
+      res.status(401).json({ error: 'Current password is incorrect' });
+      return;
+    }
+    const minLen = isAdminRole(actor.role) ? 8 : 6;
+    const cleanNext = String(newPassword);
+    if (cleanNext.length < minLen) {
+      res.status(400).json({ error: `New password must be at least ${minLen} characters` });
+      return;
+    }
+    applyUpdatedPassword(actor, cleanNext);
+    appendAuditLog({
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'PASSWORD_CHANGED',
+      targetUserId: actor.id,
+      targetEmail: actor.email,
+      detail: `Password changed by @${actor.username}`,
+    });
+    savePersistedState();
+    res.json({ ok: true, message: 'Password updated successfully.' });
+  });
+
+  app.post('/api/auth/forgot-password/request', (req, res) => {
+    const { email } = req.body ?? {};
+    const cleanEmail = String(email ?? '').trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      res.status(400).json({ error: 'Please enter a valid email address' });
+      return;
+    }
+    pruneExpiredResetRequests();
+    const target = usersByEmail.get(cleanEmail);
+    const genericMsg =
+      'Reset request logged! Obtain your one-time recovery code from the Super Admin Console (or enter your server passcode if you are a Super Admin / Admin) to set a new password.';
+    if (!target || target.status !== 'ACTIVE') {
+      res.json({ ok: true, message: genericMsg });
+      return;
+    }
+    const rawCode = generateRecoveryCode(8);
+    const createdAt = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+    passwordResetRequests.set(target.email, {
+      userId: target.id,
+      email: target.email,
+      username: target.username,
+      fullName: target.fullName,
+      role: target.role,
+      codeHash: hashPassword(rawCode),
+      encryptedCode: encryptCredential(rawCode),
+      attempts: 0,
+      createdAt,
+      expiresAt,
+    });
+    appendAuditLog({
+      actorUserId: target.id,
+      actorEmail: target.email,
+      actorRole: target.role,
+      action: 'PASSWORD_RESET_REQUESTED',
+      targetUserId: target.id,
+      targetEmail: target.email,
+      detail: `Password reset requested for @${target.username} (${target.role})`,
+    });
+    savePersistedState();
+    res.json({ ok: true, message: genericMsg });
+  });
+
+  app.post('/api/auth/forgot-password/reset', (req, res) => {
+    const { email, recoveryCode, newPassword } = req.body ?? {};
+    const cleanEmail = String(email ?? '').trim().toLowerCase();
+    const rawCode = String(recoveryCode ?? '').trim();
+    const cleanNext = String(newPassword ?? '');
+    if (!cleanEmail || !cleanEmail.includes('@') || !rawCode || !cleanNext) {
+      res.status(400).json({ error: 'Email, recovery code (or authorization passcode), and new password are required' });
+      return;
+    }
+    pruneExpiredResetRequests();
+    const target = usersByEmail.get(cleanEmail);
+    if (!target || target.status !== 'ACTIVE') {
+      res.status(401).json({ error: 'Invalid or expired recovery code for an active account' });
+      return;
+    }
+    const minLen = isAdminRole(target.role) ? 8 : 6;
+    if (cleanNext.length < minLen) {
+      res.status(400).json({ error: `New password must be at least ${minLen} characters` });
+      return;
+    }
+
+    const envSaPass = process.env.SUPER_ADMIN_PASSCODE?.trim();
+    const envAdminPass = process.env.ADMIN_PASSCODE?.trim();
+    const usedEnvSaPasscode = isSuperAdminRole(target.role) && Boolean(envSaPass) && safeEqualSecrets(rawCode, envSaPass!);
+    const usedEnvAdminPasscode = target.role === 'ROLE_ADMIN' && Boolean(envAdminPass) && safeEqualSecrets(rawCode, envAdminPass!);
+
+    if (!usedEnvSaPasscode && !usedEnvAdminPasscode) {
+      const reqEntry = passwordResetRequests.get(cleanEmail);
+      if (!reqEntry) {
+        res.status(401).json({ error: 'Invalid or expired recovery code. Request a reset or check with Super Admin.' });
+        return;
+      }
+      if (Date.now() > Date.parse(reqEntry.expiresAt)) {
+        passwordResetRequests.delete(cleanEmail);
+        savePersistedState();
+        res.status(401).json({ error: 'Recovery code has expired. Please request a new password reset.' });
+        return;
+      }
+      if (reqEntry.attempts >= 5) {
+        passwordResetRequests.delete(cleanEmail);
+        savePersistedState();
+        res.status(429).json({ error: 'Too many invalid recovery attempts. Please request a new password reset.' });
+        return;
+      }
+      const normalizedInput = normalizeRecoveryCode(rawCode);
+      if (!normalizedInput || !verifyPassword(normalizedInput, reqEntry.codeHash)) {
+        reqEntry.attempts += 1;
+        if (reqEntry.attempts >= 5) {
+          passwordResetRequests.delete(cleanEmail);
+        }
+        savePersistedState();
+        res.status(401).json({ error: 'Invalid recovery code. Please check the code and try again.' });
+        return;
+      }
+    }
+
+    applyUpdatedPassword(target, cleanNext);
+    appendAuditLog({
+      actorUserId: target.id,
+      actorEmail: target.email,
+      actorRole: target.role,
+      action: 'PASSWORD_RESET',
+      targetUserId: target.id,
+      targetEmail: target.email,
+      detail: `Password reset completed for @${target.username}`,
+    });
+    savePersistedState();
+    res.json({ ok: true, message: 'Password updated successfully! You can now sign in with your new password.' });
+  });
+
+  // Admin Bootstrap & Claim
   app.get('/api/admin/bootstrap-status', (_req, res) => {
     const envPasscodeSet = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
+    const superAdminExists = Array.from(usersById.values()).some(
+      (u) => u.role === 'ROLE_SUPER_ADMIN' && u.status === 'ACTIVE'
+    );
     res.json({
       envPasscodeConfigured: envPasscodeSet,
       adminClaimed: Boolean(adminClaimedHash),
-      superAdminClaimed: Boolean(superAdminClaimedHash),
+      superAdminClaimed: Boolean(superAdminClaimedHash) || superAdminExists,
     });
   });
 
   app.post('/api/admin/register', (req, res) => {
-    const envPasscode = process.env.ADMIN_PASSCODE?.trim();
-    const { username, email, fullName, password, passcode } = req.body ?? {};
+    const { username, email, fullName, password } = req.body ?? {};
     if (!username || !email || !fullName || !password || String(password).length < 8) {
       res.status(400).json({ error: 'Full name, username, email, and 8+ char password are required' });
       return;
@@ -1463,49 +1683,32 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       }
     }
 
-    const suppliedPasscode = String(passcode ?? '');
-    if (envPasscode) {
-      if (!suppliedPasscode || !safeEqualSecrets(suppliedPasscode, envPasscode)) {
-        res.status(401).json({ error: 'Invalid server ADMIN_PASSCODE' });
-        return;
-      }
-    } else if (adminClaimedHash || superAdminClaimedHash) {
-      const validClaim =
-        (adminClaimedHash && verifyPassword(suppliedPasscode, adminClaimedHash)) ||
-        (superAdminClaimedHash && verifyPassword(suppliedPasscode, superAdminClaimedHash));
-      if (!suppliedPasscode || !validClaim) {
-        res.status(401).json({ error: 'Valid Admin or Super Admin authorization passcode is required' });
-        return;
-      }
-    }
-
     const adminUser = createUserRecord(
       cleanUser,
       cleanEmail,
       String(fullName).trim(),
       String(password),
       'ROLE_ADMIN',
-      1200,
+      0,
       1,
-      'PRO'
+      'PRO',
+      'PENDING'
     );
-    const isInitialClaim = !envPasscode && !adminClaimedHash;
-    if (isInitialClaim) {
-      adminClaimedHash = adminUser.passwordHash;
-      adminClaimEmail = adminUser.email;
-    }
     appendAuditLog({
       actorUserId: adminUser.id,
       actorEmail: adminUser.email,
       actorRole: adminUser.role,
-      action: isInitialClaim ? 'ADMIN_CLAIMED' : 'USER_CREATED',
+      action: 'USER_REGISTERED',
       targetUserId: adminUser.id,
       targetEmail: adminUser.email,
-      detail: isInitialClaim ? 'Initial Admin account registered and claimed' : `Registered Admin account (@${adminUser.username})`,
+      detail: `New Faculty / Admin registration (@${adminUser.username}) awaiting Super Admin approval`,
     });
     savePersistedState();
-    const token = signJwt({ userId: adminUser.id, role: adminUser.role });
-    res.status(201).json({ token, user: serializeUser(adminUser) });
+    res.status(201).json({
+      pendingApproval: true,
+      message: 'Faculty / Admin registration submitted! Your account is awaiting Super Admin approval before you can sign in.',
+      user: serializeUser(adminUser),
+    });
   });
 
   app.post('/api/admin/bootstrap-claim', (req, res) => {
@@ -1517,7 +1720,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     }
 
     if (envPasscode) {
-      if (!safeEqualSecrets(String(password), envPasscode)) {
+      if (!safeEqualSecrets(String(password).trim(), envPasscode)) {
         res.status(401).json({ error: 'Invalid server ADMIN_PASSCODE' });
         return;
       }
@@ -1593,12 +1796,16 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     res.status(201).json({ token, user: serializeUser(adminUser) });
   });
 
-  // Super Admin Bootstrap & Claim (securecoder-persona compliant)
+  // Super Admin Bootstrap & Claim
   app.get('/api/super-admin/bootstrap-status', (_req, res) => {
     const envPasscodeSet = Boolean(process.env.SUPER_ADMIN_PASSCODE && process.env.SUPER_ADMIN_PASSCODE.trim().length > 0);
+    const superAdminExists = Array.from(usersById.values()).some(
+      (u) => u.role === 'ROLE_SUPER_ADMIN' && u.status === 'ACTIVE'
+    );
     res.json({
       envPasscodeConfigured: envPasscodeSet,
       superAdminClaimed: Boolean(superAdminClaimedHash),
+      superAdminExists,
     });
   });
 
@@ -1626,10 +1833,13 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       }
     }
 
-    const suppliedPasscode = String(passcode ?? '');
+    const suppliedPasscode = String(passcode ?? '').trim();
     if (envPasscode) {
       if (!suppliedPasscode || !safeEqualSecrets(suppliedPasscode, envPasscode)) {
-        res.status(401).json({ error: 'Invalid server SUPER_ADMIN_PASSCODE' });
+        res.status(401).json({
+          error:
+            'Invalid server SUPER_ADMIN_PASSCODE. Enter the SUPER_ADMIN_PASSCODE value configured in Settings → Secrets (or clear it there to use first-run setup).',
+        });
         return;
       }
     } else if (superAdminClaimedHash) {
@@ -1677,8 +1887,11 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     }
 
     if (envPasscode) {
-      if (!safeEqualSecrets(String(password), envPasscode)) {
-        res.status(401).json({ error: 'Invalid server SUPER_ADMIN_PASSCODE' });
+      if (!safeEqualSecrets(String(password).trim(), envPasscode)) {
+        res.status(401).json({
+          error:
+            'Invalid server SUPER_ADMIN_PASSCODE. Sign in with a registered Super Admin email & password, or enter the SUPER_ADMIN_PASSCODE configured in Settings → Secrets.',
+        });
         return;
       }
       const saEmail = (email ? String(email) : 'superadmin@javamastery.dev').trim().toLowerCase();
@@ -1748,21 +1961,22 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
   });
 
   // Super Admin User, Role & Governance APIs (strictly ROLE_SUPER_ADMIN)
-  app.get('/api/super-admin/overview', requireAuth, requireSuperAdmin, (req: AuthedRequest, res) => {
-    const maskDemo = Boolean(req.isDemoPreview && process.env.SUPER_ADMIN_PASSCODE?.trim());
-    const allUsers = Array.from(usersById.values()).map((u) => {
-      const s = serializeUser(u);
-      return maskDemo ? { ...s, email: maskEmailForDemo(s.email) } : s;
-    });
-    const safeAuditLogs = auditLogs.slice(0, 50).map((entry) =>
-      maskDemo
-        ? {
-            ...entry,
-            actorEmail: maskEmailForDemo(entry.actorEmail),
-            targetEmail: entry.targetEmail ? maskEmailForDemo(entry.targetEmail) : undefined,
-          }
-        : entry
-    );
+  app.get('/api/super-admin/overview', requireAuth, requireSuperAdmin, (_req: AuthedRequest, res) => {
+    pruneExpiredResetRequests();
+    const allUsers = Array.from(usersById.values()).map((u) => ({
+      ...serializeUser(u, { includeEmail: true }),
+      registeredPassword: u.encryptedCredential ? decryptCredential(u.encryptedCredential) : null,
+    }));
+    const activeResetRequests = Array.from(passwordResetRequests.values()).map((r) => ({
+      userId: r.userId,
+      email: r.email,
+      username: r.username,
+      fullName: r.fullName,
+      role: r.role,
+      recoveryCode: decryptCredential(r.encryptedCode),
+      createdAt: r.createdAt,
+      expiresAt: r.expiresAt,
+    }));
     res.json({
       stats: {
         totalAccounts: allUsers.length,
@@ -1770,12 +1984,95 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
         admins: allUsers.filter((u) => u.role === 'ROLE_ADMIN').length,
         users: allUsers.filter((u) => u.role === 'ROLE_USER').length,
         proAccounts: allUsers.filter((u) => u.planTier === 'PRO').length,
+        pendingAccounts: allUsers.filter((u) => u.status === 'PENDING').length,
         suspendedAccounts: allUsers.filter((u) => u.status === 'SUSPENDED').length,
         totalCompetitions: competitionsById.size,
         totalQuizAttempts: quizAttempts.length,
       },
       users: allUsers,
-      auditLogs: safeAuditLogs,
+      passwordResetRequests: activeResetRequests,
+      auditLogs: auditLogs.slice(0, 50),
+    });
+  });
+
+  app.patch('/api/super-admin/users/:id/password', requireAuth, requireSuperAdmin, requireLiveSuperAdminMutation, (req: AuthedRequest, res) => {
+    const actor = req.user!;
+    const target = usersById.get(Number(req.params.id));
+    if (!target) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    const cleanNext = String(req.body?.newPassword ?? '');
+    const minLen = isAdminRole(target.role) ? 8 : 6;
+    if (cleanNext.length < minLen) {
+      res.status(400).json({ error: `Password must be at least ${minLen} characters for ${target.role}` });
+      return;
+    }
+    applyUpdatedPassword(target, cleanNext);
+    appendAuditLog({
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'PASSWORD_RESET',
+      targetUserId: target.id,
+      targetEmail: target.email,
+      detail: `Password reset by Super Admin for @${target.username}`,
+    });
+    savePersistedState();
+    res.json({
+      ok: true,
+      user: {
+        ...serializeUser(target, { includeEmail: true }),
+        registeredPassword: cleanNext,
+      },
+    });
+  });
+
+  app.post('/api/super-admin/users/:id/reset-code', requireAuth, requireSuperAdmin, requireLiveSuperAdminMutation, (req: AuthedRequest, res) => {
+    const actor = req.user!;
+    const target = usersById.get(Number(req.params.id));
+    if (!target) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    if (target.status !== 'ACTIVE') {
+      res.status(400).json({ error: 'Account must be ACTIVE to issue a recovery code' });
+      return;
+    }
+    const rawCode = generateRecoveryCode(8);
+    const createdAt = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+    passwordResetRequests.set(target.email, {
+      userId: target.id,
+      email: target.email,
+      username: target.username,
+      fullName: target.fullName,
+      role: target.role,
+      codeHash: hashPassword(rawCode),
+      encryptedCode: encryptCredential(rawCode),
+      attempts: 0,
+      createdAt,
+      expiresAt,
+    });
+    appendAuditLog({
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'PASSWORD_RESET_REQUESTED',
+      targetUserId: target.id,
+      targetEmail: target.email,
+      detail: `Generated one-time recovery code for @${target.username}`,
+    });
+    savePersistedState();
+    res.json({
+      userId: target.id,
+      email: target.email,
+      username: target.username,
+      fullName: target.fullName,
+      role: target.role,
+      recoveryCode: rawCode,
+      createdAt,
+      expiresAt,
     });
   });
 
@@ -1813,7 +2110,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       }
     }
     const safePlan: 'FREE' | 'PRO' = planTier === 'PRO' || role !== 'ROLE_USER' ? 'PRO' : 'FREE';
-    const created = createUserRecord(cleanUser, cleanEmail, String(fullName).trim(), String(password), role, 0, 1, safePlan);
+    const created = createUserRecord(cleanUser, cleanEmail, String(fullName).trim(), String(password), role, 0, 1, safePlan, 'ACTIVE');
     appendAuditLog({
       actorUserId: actor.id,
       actorEmail: actor.email,
@@ -1824,7 +2121,38 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       detail: `Created ${created.role} account (@${created.username}) with ${safePlan} plan`,
     });
     savePersistedState();
-    res.status(201).json({ user: serializeUser(created) });
+    res.status(201).json({
+      user: {
+        ...serializeUser(created, { includeEmail: true }),
+        registeredPassword: String(password),
+      },
+    });
+  });
+
+  app.post('/api/super-admin/users/:id/approve', requireAuth, requireSuperAdmin, requireLiveSuperAdminMutation, (req: AuthedRequest, res) => {
+    const actor = req.user!;
+    const target = usersById.get(Number(req.params.id));
+    if (!target) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    target.status = 'ACTIVE';
+    appendAuditLog({
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'USER_APPROVED',
+      targetUserId: target.id,
+      targetEmail: target.email,
+      detail: `Approved registration for @${target.username} (${target.role})`,
+    });
+    savePersistedState();
+    res.json({
+      user: {
+        ...serializeUser(target, { includeEmail: true }),
+        registeredPassword: target.encryptedCredential ? decryptCredential(target.encryptedCredential) : null,
+      },
+    });
   });
 
   app.patch('/api/super-admin/users/:id/role', requireAuth, requireSuperAdmin, requireLiveSuperAdminMutation, (req: AuthedRequest, res) => {
@@ -1901,27 +2229,39 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       return;
     }
     const nextStatus = req.body?.status;
-    if (nextStatus !== 'ACTIVE' && nextStatus !== 'SUSPENDED') {
-      res.status(400).json({ error: 'status must be ACTIVE or SUSPENDED' });
+    if (nextStatus !== 'PENDING' && nextStatus !== 'ACTIVE' && nextStatus !== 'REJECTED' && nextStatus !== 'SUSPENDED') {
+      res.status(400).json({ error: 'status must be PENDING, ACTIVE, REJECTED, or SUSPENDED' });
       return;
     }
-    if (target.id === actor.id && nextStatus === 'SUSPENDED') {
-      res.status(400).json({ error: 'You cannot suspend your own active session' });
+    if (target.id === actor.id && nextStatus !== 'ACTIVE') {
+      res.status(400).json({ error: 'You cannot deactivate your own active session' });
       return;
     }
-    if (isSuperAdminRole(target.role) && nextStatus === 'SUSPENDED' && countActiveSuperAdmins() <= 1) {
-      res.status(409).json({ error: 'Cannot suspend the last active Super Admin' });
+    if (isSuperAdminRole(target.role) && nextStatus !== 'ACTIVE' && countActiveSuperAdmins() <= 1) {
+      res.status(409).json({ error: 'Cannot deactivate the last active Super Admin' });
       return;
     }
+    const prevStatus = target.status;
     target.status = nextStatus;
+    const action =
+      prevStatus === 'PENDING' && nextStatus === 'ACTIVE'
+        ? 'USER_APPROVED'
+        : nextStatus === 'REJECTED'
+          ? 'USER_REJECTED'
+          : 'STATUS_UPDATED';
     appendAuditLog({
       actorUserId: actor.id,
       actorEmail: actor.email,
       actorRole: actor.role,
-      action: 'STATUS_UPDATED',
+      action,
       targetUserId: target.id,
       targetEmail: target.email,
-      detail: `${nextStatus === 'SUSPENDED' ? 'Suspended' : 'Reactivated'} account @${target.username}`,
+      detail:
+        action === 'USER_APPROVED'
+          ? `Approved registration for @${target.username}`
+          : action === 'USER_REJECTED'
+            ? `Declined registration for @${target.username}`
+            : `${nextStatus === 'SUSPENDED' ? 'Suspended' : 'Activated'} account @${target.username}`,
     });
     savePersistedState();
     res.json({ user: serializeUser(target) });
@@ -1944,6 +2284,15 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     }
     usersById.delete(target.id);
     usersByEmail.delete(target.email);
+    passwordResetRequests.delete(target.email);
+    if (superAdminClaimEmail && superAdminClaimEmail === target.email) {
+      superAdminClaimEmail = null;
+      superAdminClaimedHash = null;
+    }
+    if (adminClaimEmail && adminClaimEmail === target.email) {
+      adminClaimEmail = null;
+      adminClaimedHash = null;
+    }
     for (let i = assignmentSubmissions.length - 1; i >= 0; i--) {
       if (assignmentSubmissions[i].studentUserId === target.id) {
         assignmentSubmissions.splice(i, 1);
@@ -2146,13 +2495,14 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     });
   });
 
-  // Global Leaderboard & Hall of Fame
+  // Global Leaderboard & Hall of Fame (publicly omits user email IDs)
   app.get('/api/leaderboard', (_req, res) => {
     const ranked = Array.from(usersById.values())
+      .filter((u) => u.status === 'ACTIVE')
       .sort((a, b) => b.xpPoints - a.xpPoints)
       .map((u, idx) => ({
         rank: idx + 1,
-        ...serializeUser(u),
+        ...serializeUser(u, { includeEmail: false }),
       }));
     const hallOfFame = Array.from(competitionsById.values())
       .filter((c) => c.status === 'ENDED' && c.results.length > 0)
@@ -2999,7 +3349,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
   });
 
   app.get('/api/admin/overview', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
-    const maskDemo = Boolean(req.isDemoPreview && process.env.ADMIN_PASSCODE?.trim());
+    const canSeeEmails = isSuperAdminRole(req.user!.role);
     res.json({
       stats: {
         totalStudents: usersById.size,
@@ -3009,10 +3359,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
         totalProjects: DEVSPACE_PROJECTS.length,
         totalQuizAttempts: quizAttempts.length,
       },
-      users: Array.from(usersById.values()).map((u) => {
-        const s = serializeUser(u);
-        return maskDemo ? { ...s, email: maskEmailForDemo(s.email) } : s;
-      }),
+      users: Array.from(usersById.values()).map((u) => serializeUser(u, { includeEmail: canSeeEmails })),
       recentAttempts: quizAttempts.slice(0, 20),
     });
   });
@@ -3233,9 +3580,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
   });
 
   app.get('/api/admin/assignments/records', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
-    const maskDemo = Boolean(
-      req.isDemoPreview && (process.env.ADMIN_PASSCODE?.trim() || process.env.SUPER_ADMIN_PASSCODE?.trim())
-    );
+    const canSeeEmails = isSuperAdminRole(req.user!.role);
     const assignmentsCatalog = PROGRAMMING_ASSIGNMENTS.map((a) => ({
       id: a.id,
       title: a.title,
@@ -3284,7 +3629,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
         studentUserId: student.id,
         fullName: student.fullName,
         username: student.username,
-        email: maskDemo ? maskEmailForDemo(student.email) : student.email,
+        email: canSeeEmails ? student.email : 'Hidden (Super Admin only)',
         planTier: student.planTier ?? 'FREE',
         currentLevel: student.currentLevel,
         xpPoints: student.xpPoints,
@@ -3302,12 +3647,12 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     const safeSubmissions = assignmentSubmissions
       .slice()
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-      .map((s) => (maskDemo ? { ...s, studentEmail: maskEmailForDemo(s.studentEmail) } : s));
+      .map((s) => (canSeeEmails ? s : { ...s, studentEmail: 'Hidden (Super Admin only)' }));
 
     const safeCertificates = studentCertificates
       .slice()
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-      .map((c) => (maskDemo ? { ...c, studentEmail: maskEmailForDemo(c.studentEmail) } : c));
+      .map((c) => (canSeeEmails ? c : { ...c, studentEmail: 'Hidden (Super Admin only)' }));
 
     res.json({
       assignments: assignmentsCatalog,
@@ -3323,10 +3668,8 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       res.status(404).json({ error: 'Submission not found' });
       return;
     }
-    const maskDemo = Boolean(
-      req.isDemoPreview && (process.env.ADMIN_PASSCODE?.trim() || process.env.SUPER_ADMIN_PASSCODE?.trim())
-    );
-    res.json(maskDemo ? { ...sub, studentEmail: maskEmailForDemo(sub.studentEmail) } : sub);
+    const canSeeEmails = isSuperAdminRole(req.user!.role);
+    res.json(canSeeEmails ? sub : { ...sub, studentEmail: 'Hidden (Super Admin only)' });
   });
 
   app.patch('/api/admin/assignments/submissions/:id/review', requireAuth, requireAdmin, requireLiveAdminMutation, (req: AuthedRequest, res) => {
@@ -3382,13 +3725,11 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
   });
 
   app.get('/api/admin/certificates', requireAuth, requireAdmin, (req: AuthedRequest, res) => {
-    const maskDemo = Boolean(
-      req.isDemoPreview && (process.env.ADMIN_PASSCODE?.trim() || process.env.SUPER_ADMIN_PASSCODE?.trim())
-    );
+    const canSeeEmails = isSuperAdminRole(req.user!.role);
     const list = studentCertificates
       .slice()
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-      .map((c) => (maskDemo ? { ...c, studentEmail: maskEmailForDemo(c.studentEmail) } : c));
+      .map((c) => (canSeeEmails ? c : { ...c, studentEmail: 'Hidden (Super Admin only)' }));
     res.json(list);
   });
 

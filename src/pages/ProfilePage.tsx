@@ -5,6 +5,7 @@ import { ALL_TOPICS } from '../data/curriculum';
 import { DEVSPACE_PROJECTS } from '../data/projects/devspaceProjects';
 import { formatRoleLabel } from '../utils/accessControl';
 import { getRoleTheme } from '../utils/roleTheme';
+import { ChangePasswordCard } from '../components/ChangePasswordCard';
 
 export function ProfilePage() {
   const { user, isAuthenticated, isAdmin, isSuperAdmin } = useAuth();
@@ -122,6 +123,8 @@ export function ProfilePage() {
           <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">Across {DEVSPACE_PROJECTS.length} industry apps</p>
         </div>
       </div>
+
+      <ChangePasswordCard />
     </div>
   );
 }

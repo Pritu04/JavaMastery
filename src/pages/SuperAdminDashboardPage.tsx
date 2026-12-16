@@ -1,8 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   ArrowRight,
+  CheckCircle2,
+  Clock,
+  Copy,
   Crown,
+  Eye,
+  EyeOff,
   KeyRound,
   Search,
   Shield,
@@ -12,12 +17,15 @@ import {
   Trash2,
   UserPlus,
   Users,
+  X,
+  XCircle,
 } from 'lucide-react';
-import { RoleAuditLog, UserProfile, UserRole } from '../types/domain';
+import { PasswordResetRequestInfo, RoleAuditLog, UserProfile, UserRole } from '../types/domain';
 import { api, ensureArray, extractApiError } from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import { formatPortalRoleLabel, isStandardUserRole } from '../utils/accessControl';
+import { formatPortalRoleLabel, isStandardUserRole, isSuperAdminRole } from '../utils/accessControl';
 import { FacultyAssignmentsAndCertificates } from '../components/FacultyAssignmentsAndCertificates';
+import { ForgotPasswordModal } from '../components/ForgotPasswordModal';
 
 interface SuperAdminStats {
   totalAccounts: number;
@@ -25,6 +33,7 @@ interface SuperAdminStats {
   admins: number;
   users: number;
   proAccounts: number;
+  pendingAccounts?: number;
   suspendedAccounts: number;
   totalCompetitions: number;
   totalQuizAttempts: number;
@@ -36,34 +45,44 @@ export function SuperAdminDashboardPage() {
     authLoading,
     isSuperAdmin,
     isAdmin,
+    login,
     claimOrLoginSuperAdmin,
-    loginDemoStudent,
-    loginDemoSuperAdmin,
     logout,
     notify,
   } = useAuth();
-  const navigate = useNavigate();
 
   // Bootstrap status
-  const [bootstrap, setBootstrap] = useState<{ envPasscodeConfigured: boolean; superAdminClaimed: boolean } | null>(null);
-  const [saEmail, setSaEmail] = useState('superadmin@javamastery.dev');
-  const [saName, setSaName] = useState('Super Administrator');
+  const [bootstrap, setBootstrap] = useState<{
+    envPasscodeConfigured: boolean;
+    superAdminClaimed: boolean;
+    superAdminExists?: boolean;
+  } | null>(null);
+  const [saEmail, setSaEmail] = useState('');
+  const [saName, setSaName] = useState('');
   const [saPassword, setSaPassword] = useState('');
   const [authError, setAuthError] = useState('');
   const [authSubmitting, setAuthSubmitting] = useState(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
 
   // Governance data
   const [stats, setStats] = useState<SuperAdminStats | null>(null);
   const [accounts, setAccounts] = useState<UserProfile[]>([]);
+  const [resetRequests, setResetRequests] = useState<PasswordResetRequestInfo[]>([]);
   const [auditLogs, setAuditLogs] = useState<RoleAuditLog[]>([]);
   const [loadingData, setLoadingData] = useState(false);
   const [recordsRefreshTick, setRecordsRefreshTick] = useState(0);
 
-  // Directory filters & inline delete confirmation
+  // Directory filters, credential reveal & inline delete confirmation
   const [searchQuery, setSearchQuery] = useState('');
-  const [roleFilter, setRoleFilter] = useState<'ALL' | 'ROLE_SUPER_ADMIN' | 'ROLE_ADMIN' | 'ROLE_USER'>('ALL');
+  const [roleFilter, setRoleFilter] = useState<'ALL' | 'PENDING' | 'ROLE_SUPER_ADMIN' | 'ROLE_ADMIN' | 'ROLE_USER'>('ALL');
   const [busyUserId, setBusyUserId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [showAllPasswords, setShowAllPasswords] = useState(false);
+  const [revealedPasswordIds, setRevealedPasswordIds] = useState<Record<number, boolean>>({});
+  const [revealedResetEmails, setRevealedResetEmails] = useState<Record<string, boolean>>({});
+  const [resetTargetUser, setResetTargetUser] = useState<UserProfile | null>(null);
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resettingPassword, setResettingPassword] = useState(false);
 
   // Create Account Form
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -71,8 +90,8 @@ export function SuperAdminDashboardPage() {
   const [newUsername, setNewUsername] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
-  const [newRole, setNewRole] = useState<'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN'>('ROLE_ADMIN');
-  const [newPlanTier, setNewPlanTier] = useState<'FREE' | 'PRO'>('PRO');
+  const [newRole, setNewRole] = useState<'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN'>('ROLE_USER');
+  const [newPlanTier, setNewPlanTier] = useState<'FREE' | 'PRO'>('FREE');
   const [creatingAccount, setCreatingAccount] = useState(false);
 
   const loadGovernanceData = async () => {
@@ -81,6 +100,7 @@ export function SuperAdminDashboardPage() {
       const { data } = await api.get('/super-admin/overview');
       setStats(data?.stats ?? null);
       setAccounts(ensureArray<UserProfile>(data?.users));
+      setResetRequests(ensureArray<PasswordResetRequestInfo>(data?.passwordResetRequests));
       setAuditLogs(ensureArray<RoleAuditLog>(data?.auditLogs));
       setRecordsRefreshTick((t) => t + 1);
     } catch (err) {
@@ -108,6 +128,25 @@ export function SuperAdminDashboardPage() {
     setAuthError('');
     setAuthSubmitting(true);
     try {
+      const needsFirstClaim = bootstrap && !bootstrap.envPasscodeConfigured && !bootstrap.superAdminClaimed;
+      if (!needsFirstClaim) {
+        try {
+          const logged = await login(saEmail, saPassword);
+          if (!isSuperAdminRole(logged.role)) {
+            setAuthError(`Account @${logged.username} does not have Super Admin privileges.`);
+            return;
+          }
+          setSaPassword('');
+          return;
+        } catch (loginErr) {
+          const msg = (loginErr as Error).message || '';
+          if (msg.toLowerCase().includes('pending') || msg.toLowerCase().includes('declined') || msg.toLowerCase().includes('suspended')) {
+            setAuthError(msg);
+            return;
+          }
+          // Fall back to bootstrap-claim check if signing in with primary claimed password or server SUPER_ADMIN_PASSCODE
+        }
+      }
       await claimOrLoginSuperAdmin(saEmail, saName, saPassword);
       setSaPassword('');
     } catch (err) {
@@ -117,16 +156,8 @@ export function SuperAdminDashboardPage() {
     }
   };
 
-  const handleDemoSuperAdmin = async () => {
-    setAuthError('');
-    setAuthSubmitting(true);
-    try {
-      await loginDemoSuperAdmin();
-    } catch (err) {
-      setAuthError((err as Error).message);
-    } finally {
-      setAuthSubmitting(false);
-    }
+  const toggleRevealPassword = (id: number) => {
+    setRevealedPasswordIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   const handleCreateAccount = async (e: React.FormEvent) => {
@@ -183,13 +214,39 @@ export function SuperAdminDashboardPage() {
     }
   };
 
+  const handleApproveUser = async (targetUser: UserProfile) => {
+    setBusyUserId(targetUser.id);
+    try {
+      await api.post(`/super-admin/users/${targetUser.id}/approve`);
+      notify(`Approved @${targetUser.username} — user can now sign in`, 'success');
+      await loadGovernanceData();
+    } catch (err) {
+      notify(extractApiError(err, 'Failed to approve user'), 'error');
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleRejectUser = async (targetUser: UserProfile) => {
+    setBusyUserId(targetUser.id);
+    try {
+      await api.patch(`/super-admin/users/${targetUser.id}/status`, { status: 'REJECTED' });
+      notify(`Declined registration for @${targetUser.username}`, 'info');
+      await loadGovernanceData();
+    } catch (err) {
+      notify(extractApiError(err, 'Failed to decline registration'), 'error');
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
   const handleToggleStatus = async (targetUser: UserProfile) => {
-    const nextStatus = targetUser.status === 'SUSPENDED' ? 'ACTIVE' : 'SUSPENDED';
+    const nextStatus = targetUser.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
     setBusyUserId(targetUser.id);
     try {
       await api.patch(`/super-admin/users/${targetUser.id}/status`, { status: nextStatus });
       notify(
-        nextStatus === 'SUSPENDED' ? `Suspended @${targetUser.username}` : `Reactivated @${targetUser.username}`,
+        nextStatus === 'SUSPENDED' ? `Suspended @${targetUser.username}` : `Activated @${targetUser.username}`,
         'success'
       );
       await loadGovernanceData();
@@ -214,9 +271,48 @@ export function SuperAdminDashboardPage() {
     }
   };
 
+  const handleDirectPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetTargetUser) return;
+    setResettingPassword(true);
+    try {
+      await api.patch(`/super-admin/users/${resetTargetUser.id}/password`, {
+        newPassword: resetNewPassword,
+      });
+      notify(`Updated password for @${resetTargetUser.username}`, 'success');
+      setResetTargetUser(null);
+      setResetNewPassword('');
+      await loadGovernanceData();
+    } catch (err) {
+      notify(extractApiError(err, 'Could not update password'), 'error');
+    } finally {
+      setResettingPassword(false);
+    }
+  };
+
+  const handleGenerateRecoveryCode = async (targetUser: UserProfile) => {
+    setBusyUserId(targetUser.id);
+    try {
+      const { data } = await api.post(`/super-admin/users/${targetUser.id}/reset-code`);
+      notify(`Generated recovery code for @${targetUser.username}: ${data.recoveryCode}`, 'success');
+      setRevealedResetEmails((prev) => ({ ...prev, [targetUser.email]: true }));
+      await loadGovernanceData();
+    } catch (err) {
+      notify(extractApiError(err, 'Could not generate recovery code'), 'error');
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const pendingAccounts = useMemo(
+    () => accounts.filter((acc) => acc.status === 'PENDING'),
+    [accounts]
+  );
+
   const filteredAccounts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return accounts.filter((acc) => {
+      if (roleFilter === 'PENDING' && acc.status !== 'PENDING') return false;
       if (roleFilter === 'ROLE_USER' && !isStandardUserRole(acc.role)) return false;
       if (roleFilter === 'ROLE_ADMIN' && acc.role !== 'ROLE_ADMIN') return false;
       if (roleFilter === 'ROLE_SUPER_ADMIN' && acc.role !== 'ROLE_SUPER_ADMIN') return false;
@@ -281,44 +377,56 @@ export function SuperAdminDashboardPage() {
           )}
 
           <form onSubmit={handleClaimOrLogin} className="space-y-4">
+            <div>
+              <label htmlFor="sa-claim-email" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Super Admin Email
+              </label>
+              <input
+                id="sa-claim-email"
+                name="saEmail"
+                type="email"
+                autoComplete="email"
+                required
+                value={saEmail}
+                onChange={(e) => setSaEmail(e.target.value)}
+                placeholder="Enter Super Admin email"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-[#090D16] dark:text-white dark:placeholder-slate-500"
+              />
+            </div>
             {needsFirstClaim && (
-              <>
-                <div>
-                  <label htmlFor="sa-claim-email" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Super Admin Email
-                  </label>
-                  <input
-                    id="sa-claim-email"
-                    name="saEmail"
-                    type="email"
-                    autoComplete="email"
-                    required
-                    value={saEmail}
-                    onChange={(e) => setSaEmail(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#090D16] dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="sa-claim-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Display Name
-                  </label>
-                  <input
-                    id="sa-claim-name"
-                    name="saName"
-                    type="text"
-                    autoComplete="name"
-                    required
-                    value={saName}
-                    onChange={(e) => setSaName(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#090D16] dark:text-white"
-                  />
-                </div>
-              </>
+              <div>
+                <label htmlFor="sa-claim-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Display Name
+                </label>
+                <input
+                  id="sa-claim-name"
+                  name="saName"
+                  type="text"
+                  autoComplete="name"
+                  required
+                  value={saName}
+                  onChange={(e) => setSaName(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#090D16] dark:text-white"
+                />
+              </div>
             )}
             <div>
-              <label htmlFor="sa-claim-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                {bootstrap?.envPasscodeConfigured ? 'Server SUPER_ADMIN_PASSCODE' : 'Super Admin Password (8+ chars)'}
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label htmlFor="sa-claim-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  {bootstrap?.envPasscodeConfigured
+                    ? 'Account Password or Server SUPER_ADMIN_PASSCODE'
+                    : 'Super Admin Password (8+ chars)'}
+                </label>
+                {!needsFirstClaim && (
+                  <button
+                    type="button"
+                    onClick={() => setForgotOpen(true)}
+                    className="text-xs font-semibold text-[#1463F3] hover:underline dark:text-sky-400 cursor-pointer"
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
               <input
                 id="sa-claim-password"
                 name="saPassword"
@@ -342,40 +450,32 @@ export function SuperAdminDashboardPage() {
                   ? 'Verifying...'
                   : needsFirstClaim
                     ? 'Claim & Enter Super Admin Console'
-                    : 'Unlock Super Admin Console'}
+                    : 'Sign In to Super Admin Console'}
               </span>
             </button>
           </form>
 
-          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
-            <button
-              type="button"
-              disabled={authSubmitting}
-              onClick={handleDemoSuperAdmin}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-purple-200 bg-purple-50/70 px-4 py-2.5 text-xs font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-500/35 dark:bg-purple-950/30 dark:text-purple-300 dark:hover:bg-purple-950/50 transition-colors cursor-pointer"
-            >
-              <Crown className="h-4 w-4" />
-              <span>Try Instant Demo Super Admin (@superadmin_demo)</span>
-            </button>
-            {bootstrap?.envPasscodeConfigured && (
-              <p className="text-center text-[11px] text-slate-500 dark:text-slate-400">
-                Opens in read-only preview mode while <code className="font-mono">SUPER_ADMIN_PASSCODE</code> is active.
-              </p>
-            )}
-          </div>
+          {bootstrap?.envPasscodeConfigured && !bootstrap?.superAdminExists && (
+            <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 border-t border-slate-200 dark:border-slate-800 pt-3">
+              Your server has <code className="font-mono">SUPER_ADMIN_PASSCODE</code> configured in environment secrets. Enter that value above to initialize Super Admin access, or update/clear it in Settings → Secrets.
+            </p>
+          )}
+
+          <ForgotPasswordModal
+            open={forgotOpen}
+            onClose={() => setForgotOpen(false)}
+            initialEmail={saEmail}
+            roleHint="super-admin"
+            onSuccess={(resetEmail) => {
+              setSaEmail(resetEmail);
+              setSaPassword('');
+              setAuthError('');
+            }}
+          />
         </div>
       </div>
     );
   }
-
-  const handleSwitchToUser = async () => {
-    try {
-      await loginDemoStudent();
-      navigate('/dashboard');
-    } catch {
-      // handled by notify
-    }
-  };
 
   const firstName = user?.fullName?.split(' ')[0] || 'Super';
   const totalAccounts = stats?.totalAccounts ?? accounts.length;
@@ -466,11 +566,15 @@ export function SuperAdminDashboardPage() {
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => setShowCreateForm((v) => !v)}
+                onClick={() => {
+                  setNewRole('ROLE_USER');
+                  setNewPlanTier('FREE');
+                  setShowCreateForm(true);
+                }}
                 className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#0D47C5] shadow-xs hover:bg-blue-50 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <UserPlus className="h-4 w-4" />
-                <span>{showCreateForm ? 'Close Provision Form' : 'Create New Account'}</span>
+                <span>Add Student / Faculty</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
               <Link
@@ -486,13 +590,6 @@ export function SuperAdminDashboardPage() {
               >
                 <span>Assignments &amp; Certificates</span>
               </a>
-              <button
-                type="button"
-                onClick={handleSwitchToUser}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/15 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-white/25 backdrop-blur-xs transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <span>Preview Student View</span>
-              </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
@@ -665,28 +762,262 @@ export function SuperAdminDashboardPage() {
               <dd className="font-semibold text-emerald-300 text-right">Full RBAC &amp; Audit</dd>
             </div>
           </dl>
+          <div className="mt-4 pt-3 border-t border-white/10 flex justify-end">
+            <Link
+              to="/profile#change-password"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-200 hover:text-white transition-colors"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>Change My Password →</span>
+            </Link>
+          </div>
         </aside>
       </div>
+
+      {/* Pending Approvals Queue (Only Super Admin sees Email ID, Password, and Approve/Decline controls) */}
+      <section className="rounded-2xl border border-amber-200 bg-amber-50/60 shadow-2xs dark:border-amber-500/35 dark:bg-amber-950/15 p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+              <Clock className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                Pending Registration Approvals ({pendingAccounts.length})
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                Registered Email IDs and passwords are visible only to Super Admin. Approve accounts so users can sign in.
+              </p>
+            </div>
+          </div>
+          {pendingAccounts.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowAllPasswords((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-50 dark:border-amber-500/40 dark:bg-[#090D16] dark:text-amber-200 cursor-pointer"
+            >
+              {showAllPasswords ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              <span>{showAllPasswords ? 'Hide Passwords' : 'Reveal Passwords'}</span>
+            </button>
+          )}
+        </div>
+
+        {pendingAccounts.length === 0 ? (
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            No pending Student or Faculty registrations right now. New self-registrations will appear here for approval.
+          </p>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-amber-200/80 bg-white dark:border-amber-500/25 dark:bg-[#0F1624]">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
+                <tr>
+                  <th className="py-2.5 px-3">Applicant</th>
+                  <th className="py-2.5 px-3">Requested Role</th>
+                  <th className="py-2.5 px-3">Email ID</th>
+                  <th className="py-2.5 px-3">Registered Password</th>
+                  <th className="py-2.5 px-3 text-right">Decision</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800/70">
+                {pendingAccounts.map((acc) => {
+                  const isBusy = busyUserId === acc.id;
+                  const revealed = showAllPasswords || Boolean(revealedPasswordIds[acc.id]);
+                  return (
+                    <tr key={acc.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                      <td className="py-3 px-3">
+                        <div className="font-semibold text-slate-900 dark:text-white">{acc.fullName}</div>
+                        <div className="text-slate-500 dark:text-slate-400 font-mono">@{acc.username}</div>
+                      </td>
+                      <td className="py-3 px-3 font-semibold text-slate-800 dark:text-slate-200">
+                        {formatPortalRoleLabel(acc.role)}
+                      </td>
+                      <td className="py-3 px-3 font-mono text-slate-800 dark:text-slate-200">{acc.email}</td>
+                      <td className="py-3 px-3">
+                        <div className="inline-flex items-center gap-1.5">
+                          <span className="font-mono text-slate-800 dark:text-slate-200">
+                            {revealed ? acc.registeredPassword || 'Unavailable' : '••••••••'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleRevealPassword(acc.id)}
+                            aria-label={revealed ? `Hide password for ${acc.username}` : `Show password for ${acc.username}`}
+                            className="rounded-md p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                          >
+                            {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                          </button>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleApproveUser(acc)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>Approve</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleRejectUser(acc)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1.5 font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-500/40 dark:bg-rose-950/40 dark:text-rose-300 disabled:opacity-50 cursor-pointer"
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                            <span>Decline</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleDeleteUser(acc)}
+                            aria-label={`Delete pending ${acc.username}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-slate-600 hover:border-rose-400 hover:text-rose-600 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Active Password Reset Requests (Recovery Codes visible only to Super Admin) */}
+      {resetRequests.length > 0 && (
+        <section className="rounded-2xl border border-indigo-200 bg-indigo-50/60 shadow-2xs dark:border-indigo-500/35 dark:bg-indigo-950/20 p-6 space-y-4">
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+              <KeyRound className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                Active Password Reset Requests ({resetRequests.length})
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                Share the one-time 8-character recovery code with the requesting user so they can set a new password, or reset it directly below.
+              </p>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-indigo-200/80 bg-white dark:border-indigo-500/25 dark:bg-[#0F1624]">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
+                <tr>
+                  <th className="py-2.5 px-3">Account</th>
+                  <th className="py-2.5 px-3">Role</th>
+                  <th className="py-2.5 px-3">Email ID</th>
+                  <th className="py-2.5 px-3">One-Time Recovery Code</th>
+                  <th className="py-2.5 px-3 text-right">Expires</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800/70">
+                {resetRequests.map((reqItem) => {
+                  const isRevealed = Boolean(revealedResetEmails[reqItem.email]);
+                  return (
+                    <tr key={reqItem.email} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                      <td className="py-3 px-3">
+                        <div className="font-semibold text-slate-900 dark:text-white">{reqItem.fullName}</div>
+                        <div className="font-mono text-slate-500 dark:text-slate-400">@{reqItem.username}</div>
+                      </td>
+                      <td className="py-3 px-3 font-semibold text-slate-800 dark:text-slate-200">
+                        {formatPortalRoleLabel(reqItem.role)}
+                      </td>
+                      <td className="py-3 px-3 font-mono text-slate-800 dark:text-slate-200">{reqItem.email}</td>
+                      <td className="py-3 px-3">
+                        <div className="inline-flex items-center gap-1.5">
+                          <span className="font-mono font-bold tracking-wider text-[#1463F3] dark:text-sky-300">
+                            {isRevealed ? reqItem.recoveryCode || 'Unavailable' : '••••••••'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRevealedResetEmails((prev) => ({
+                                ...prev,
+                                [reqItem.email]: !prev[reqItem.email],
+                              }))
+                            }
+                            aria-label={isRevealed ? `Hide recovery code for ${reqItem.username}` : `Show recovery code for ${reqItem.username}`}
+                            className="rounded-md p-1 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                          >
+                            {isRevealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                          </button>
+                          {reqItem.recoveryCode && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(reqItem.recoveryCode || '').catch(() => {});
+                                notify(`Copied recovery code for @${reqItem.username}`, 'info');
+                              }}
+                              aria-label={`Copy recovery code for ${reqItem.username}`}
+                              className="rounded-md p-1 text-slate-500 hover:text-[#1463F3] dark:text-slate-400 dark:hover:text-sky-300 cursor-pointer"
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                        {new Date(reqItem.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* 4. Accounts & Role Assignments Table */}
       <section className="rounded-2xl border border-slate-200 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#0F1624] p-6 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-              Accounts &amp; Role Assignments
+              Accounts, Credentials &amp; Role Assignments
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Promote Students to Faculty / Admin or Super Admin, grant Pro access, or suspend compromised accounts.
+              Add or delete Student &amp; Faculty accounts, inspect Email IDs and passwords (Super Admin only), approve registrations, and manage roles.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowCreateForm((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1463F3] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F52D1] transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start"
-          >
-            <UserPlus className="h-3.5 w-3.5" />
-            <span>{showCreateForm ? 'Close Form' : 'Create Account'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start">
+            <button
+              type="button"
+              onClick={() => setShowAllPasswords((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:text-slate-900 dark:border-slate-700 dark:bg-[#090D16] dark:text-slate-200 cursor-pointer"
+            >
+              {showAllPasswords ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              <span>{showAllPasswords ? 'Hide Passwords' : 'Show Passwords'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setNewRole('ROLE_USER');
+                setNewPlanTier('FREE');
+                setShowCreateForm(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-950/30 dark:text-emerald-300 cursor-pointer"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              <span>Add Student</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setNewRole('ROLE_ADMIN');
+                setNewPlanTier('PRO');
+                setShowCreateForm(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1463F3] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0F52D1] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              <span>Add Faculty</span>
+            </button>
+          </div>
         </div>
 
         {/* Create Account Inline Panel */}
@@ -826,6 +1157,7 @@ export function SuperAdminDashboardPage() {
             {(
               [
                 { id: 'ALL', label: 'All' },
+                { id: 'PENDING', label: `Pending (${pendingAccounts.length})` },
                 { id: 'ROLE_SUPER_ADMIN', label: 'Super Admin' },
                 { id: 'ROLE_ADMIN', label: 'Faculty / Admin' },
                 { id: 'ROLE_USER', label: 'Student' },
@@ -853,6 +1185,7 @@ export function SuperAdminDashboardPage() {
             <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
               <tr>
                 <th className="py-2.5 px-3">Account</th>
+                <th className="py-2.5 px-3">Email ID &amp; Password (Super Admin)</th>
                 <th className="py-2.5 px-3">Role</th>
                 <th className="py-2.5 px-3">Plan</th>
                 <th className="py-2.5 px-3">Status</th>
@@ -863,13 +1196,13 @@ export function SuperAdminDashboardPage() {
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800/70">
               {loadingData && accounts.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={7} className="py-8 text-center text-slate-500 dark:text-slate-400">
                     Loading platform accounts...
                   </td>
                 </tr>
               ) : filteredAccounts.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={7} className="py-8 text-center text-slate-500 dark:text-slate-400">
                     No matching accounts found.
                   </td>
                 </tr>
@@ -879,7 +1212,10 @@ export function SuperAdminDashboardPage() {
                   const normalizedSelectRole: UserRole =
                     acc.role === 'ROLE_STUDENT' ? 'ROLE_USER' : acc.role;
                   const isBusy = busyUserId === acc.id;
+                  const isPending = acc.status === 'PENDING';
+                  const isRejected = acc.status === 'REJECTED';
                   const isSuspended = acc.status === 'SUSPENDED';
+                  const revealed = showAllPasswords || Boolean(revealedPasswordIds[acc.id]);
 
                   return (
                     <tr key={acc.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
@@ -889,7 +1225,29 @@ export function SuperAdminDashboardPage() {
                           <span className="font-normal text-slate-500 dark:text-slate-400">@{acc.username}</span>
                           {isSelf && <span className="ml-2 text-[#1463F3] dark:text-sky-400 font-semibold">(You)</span>}
                         </div>
-                        <div className="text-slate-500 dark:text-slate-400 mt-0.5">{acc.email}</div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-mono text-slate-700 dark:text-slate-300">{acc.email}</div>
+                        <div className="mt-0.5 inline-flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          <span>Pass:</span>
+                          <span className="font-mono text-slate-800 dark:text-slate-200">
+                            {acc.registeredPassword
+                              ? revealed
+                                ? acc.registeredPassword
+                                : '••••••••'
+                              : 'Protected'}
+                          </span>
+                          {acc.registeredPassword && (
+                            <button
+                              type="button"
+                              onClick={() => toggleRevealPassword(acc.id)}
+                              aria-label={revealed ? `Hide password for ${acc.username}` : `Show password for ${acc.username}`}
+                              className="rounded p-0.5 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                            >
+                              {revealed ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                            </button>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 px-3">
                         <select
@@ -924,25 +1282,36 @@ export function SuperAdminDashboardPage() {
                         </button>
                       </td>
                       <td className="py-3 px-3">
-                        <button
-                          type="button"
-                          disabled={isSelf || isBusy}
-                          onClick={() => handleToggleStatus(acc)}
-                          className={`rounded-lg border px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer ${
-                            isSuspended
-                              ? 'border-rose-300 bg-rose-50 text-rose-700 hover:border-rose-500 dark:border-rose-500/40 dark:bg-rose-950/40 dark:text-rose-300'
-                              : 'border-slate-300 bg-slate-50 text-slate-700 hover:border-amber-500 dark:border-slate-700 dark:bg-[#090D16] dark:text-slate-200'
-                          }`}
-                        >
-                          {isSuspended ? 'SUSPENDED' : 'ACTIVE'}
-                        </button>
+                        {isPending ? (
+                          <span className="inline-flex items-center rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 font-mono text-[11px] font-semibold text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-300 whitespace-nowrap shrink-0">
+                            PENDING
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isSelf || isBusy}
+                            onClick={() => handleToggleStatus(acc)}
+                            className={`rounded-lg border px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer ${
+                              isSuspended || isRejected
+                                ? 'border-rose-300 bg-rose-50 text-rose-700 hover:border-rose-500 dark:border-rose-500/40 dark:bg-rose-950/40 dark:text-rose-300'
+                                : 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:border-amber-500 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-300'
+                            }`}
+                          >
+                            {isRejected ? 'DECLINED' : isSuspended ? 'SUSPENDED' : 'ACTIVE'}
+                          </button>
+                        )}
                       </td>
                       <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white">
                         {acc.xpPoints}
                       </td>
                       <td className="py-3 px-3 text-right">
                         {isSelf ? (
-                          <span className="text-slate-400 dark:text-slate-500">Protected</span>
+                          <Link
+                            to="/profile#change-password"
+                            className="text-xs font-semibold text-[#1463F3] hover:underline dark:text-sky-400"
+                          >
+                            Change Password
+                          </Link>
                         ) : confirmDeleteId === acc.id ? (
                           <div className="inline-flex items-center gap-1.5">
                             <button
@@ -963,16 +1332,55 @@ export function SuperAdminDashboardPage() {
                             </button>
                           </div>
                         ) : (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => setConfirmDeleteId(acc.id)}
-                            aria-label={`Delete ${acc.username}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-slate-600 hover:border-rose-400 hover:text-rose-600 dark:border-slate-800 dark:text-slate-400 dark:hover:border-rose-500/50 dark:hover:text-rose-300 whitespace-nowrap shrink-0 cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            <span>Delete</span>
-                          </button>
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                            {isPending && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleApproveUser(acc)}
+                                  aria-label={`Approve ${acc.username}`}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-500 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  <span>Approve</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleRejectUser(acc)}
+                                  aria-label={`Decline ${acc.username}`}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1 font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-500/40 dark:bg-rose-950/40 dark:text-rose-300 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  <span>Decline</span>
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => {
+                                setResetTargetUser(acc);
+                                setResetNewPassword('');
+                              }}
+                              aria-label={`Reset password for ${acc.username}`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-slate-600 hover:border-[#1463F3] hover:text-[#1463F3] dark:border-slate-800 dark:text-slate-400 dark:hover:border-sky-400/50 dark:hover:text-sky-300 whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              <KeyRound className="h-3.5 w-3.5" />
+                              <span>Reset Pass</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmDeleteId(acc.id)}
+                              aria-label={`Delete ${acc.username}`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-slate-600 hover:border-rose-400 hover:text-rose-600 dark:border-slate-800 dark:text-slate-400 dark:hover:border-rose-500/50 dark:hover:text-rose-300 whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>Delete</span>
+                            </button>
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -983,6 +1391,76 @@ export function SuperAdminDashboardPage() {
           </table>
         </div>
       </section>
+
+      {resetTargetUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sa-reset-user-title"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#0F1624] space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-[#1463F3] dark:text-sky-400">
+                  Super Admin Password Recovery
+                </p>
+                <h3 id="sa-reset-user-title" className="font-display text-lg font-bold text-slate-900 dark:text-white mt-0.5">
+                  Reset Password · @{resetTargetUser.username}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{resetTargetUser.email}</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close reset dialog"
+                onClick={() => setResetTargetUser(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleDirectPasswordReset} className="space-y-3">
+              <div>
+                <label htmlFor="sa-direct-reset-pass" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Set New Password Directly ({resetTargetUser.role === 'ROLE_USER' ? '6+' : '8+'} chars)
+                </label>
+                <input
+                  id="sa-direct-reset-pass"
+                  type="text"
+                  required
+                  minLength={resetTargetUser.role === 'ROLE_USER' ? 6 : 8}
+                  value={resetNewPassword}
+                  onChange={(e) => setResetNewPassword(e.target.value)}
+                  placeholder="Enter new password for user"
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#090D16] dark:text-white"
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={resetTargetUser.status !== 'ACTIVE'}
+                  onClick={async () => {
+                    const target = resetTargetUser;
+                    setResetTargetUser(null);
+                    await handleGenerateRecoveryCode(target);
+                  }}
+                  className="rounded-xl border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/40 dark:bg-indigo-950/30 dark:text-indigo-300 disabled:opacity-50 cursor-pointer"
+                >
+                  Generate Recovery Code Instead
+                </button>
+                <button
+                  type="submit"
+                  disabled={resettingPassword}
+                  className="rounded-xl bg-[#1463F3] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0F52D1] disabled:opacity-50 cursor-pointer"
+                >
+                  {resettingPassword ? 'Saving...' : 'Save New Password'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* 5. Privilege & Role Audit Log */}
       <section

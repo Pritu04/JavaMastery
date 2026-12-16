@@ -1,6 +1,17 @@
 Options -MultiViews
 RewriteEngine On
 
+# Block access to hidden dotfiles such as .env or .git
+<FilesMatch "^\.">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
 # Forward Authorization Bearer header to PHP under Hostinger LiteSpeed / FastCGI / CGI
 RewriteCond %{HTTP:Authorization} .
 RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
@@ -17,7 +28,11 @@ RewriteRule ^ - [L]
 RewriteRule ^ index.html [L]
 
 <IfModule mod_headers.c>
+  <FilesMatch "\.html$">
+    Header set Cache-Control "no-store, no-cache, must-revalidate"
+  </FilesMatch>
   <FilesMatch "\.(js|css|jpg|jpeg|png|webp|svg|ico|woff2?)$">
     Header set Cache-Control "public, max-age=604800"
   </FilesMatch>
 </IfModule>
+

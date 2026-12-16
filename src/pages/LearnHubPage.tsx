@@ -1467,7 +1467,7 @@ export function LearnHubPage() {
                       type="button"
                       onClick={() => {
                         if (!user) {
-                          notify('Please sign in or use Demo Student to submit assignment files or folders.', 'info');
+                          notify('Please sign in to submit assignment files or folders.', 'info');
                           navigate('/auth');
                           return;
                         }

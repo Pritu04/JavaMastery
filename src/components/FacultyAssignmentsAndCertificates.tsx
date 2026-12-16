@@ -35,7 +35,7 @@ interface FacultyAssignmentsAndCertificatesProps {
 }
 
 export function FacultyAssignmentsAndCertificates({ refreshTrigger = 0 }: FacultyAssignmentsAndCertificatesProps = {}) {
-  const { notify } = useAuth();
+  const { isSuperAdmin, notify } = useAuth();
   const [activeTab, setActiveTab] = useState<FacultyTab>('submissions');
   const [loading, setLoading] = useState(true);
   const [records, setRecords] = useState<AdminAssignmentRecordsResponse | null>(null);
@@ -110,7 +110,7 @@ export function FacultyAssignmentsAndCertificates({ refreshTrigger = 0 }: Facult
         q &&
         !st.fullName.toLowerCase().includes(q) &&
         !st.username.toLowerCase().includes(q) &&
-        !st.email.toLowerCase().includes(q)
+        !(isSuperAdmin && st.email.toLowerCase().includes(q))
       ) {
         return false;
       }
@@ -143,22 +143,34 @@ export function FacultyAssignmentsAndCertificates({ refreshTrigger = 0 }: Facult
 
   const handleExportRecordsCsv = () => {
     if (!records) return;
-    const cols = ['Student Name', 'Username', 'Email', 'Submitted', 'Approved', 'Resubmission', 'Not Submitted', 'Certificates'];
+    const cols = isSuperAdmin
+      ? ['Student Name', 'Username', 'Email', 'Submitted', 'Approved', 'Resubmission', 'Not Submitted', 'Certificates']
+      : ['Student Name', 'Username', 'Submitted', 'Approved', 'Resubmission', 'Not Submitted', 'Certificates'];
     for (const a of filteredAssignmentsForMatrix) {
       cols.push(`"${a.title.replace(/"/g, '""')}"`);
     }
     const rows = [cols.join(',')];
     for (const st of filteredStudentsForMatrix) {
-      const base = [
-        `"${st.fullName.replace(/"/g, '""')}"`,
-        `"@${st.username}"`,
-        `"${st.email}"`,
-        String(st.submittedCount),
-        String(st.approvedCount),
-        String(st.needsResubmissionCount),
-        String(st.notSubmittedCount),
-        String(st.certificatesCount),
-      ];
+      const base = isSuperAdmin
+        ? [
+            `"${st.fullName.replace(/"/g, '""')}"`,
+            `"@${st.username}"`,
+            `"${st.email}"`,
+            String(st.submittedCount),
+            String(st.approvedCount),
+            String(st.needsResubmissionCount),
+            String(st.notSubmittedCount),
+            String(st.certificatesCount),
+          ]
+        : [
+            `"${st.fullName.replace(/"/g, '""')}"`,
+            `"@${st.username}"`,
+            String(st.submittedCount),
+            String(st.approvedCount),
+            String(st.needsResubmissionCount),
+            String(st.notSubmittedCount),
+            String(st.certificatesCount),
+          ];
       for (const a of filteredAssignmentsForMatrix) {
         const cell = st.byAssignment[a.id];
         base.push(cell?.status ?? 'NOT_SUBMITTED');

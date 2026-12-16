@@ -166,7 +166,7 @@ export interface DevSpaceProject {
 }
 
 export type UserRole = 'ROLE_USER' | 'ROLE_STUDENT' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN';
-export type AccountStatus = 'ACTIVE' | 'SUSPENDED';
+export type AccountStatus = 'PENDING' | 'ACTIVE' | 'REJECTED' | 'SUSPENDED';
 
 export interface RoleAuditLog {
   id: number;
@@ -179,12 +179,29 @@ export interface RoleAuditLog {
     | 'STATUS_UPDATED'
     | 'USER_CREATED'
     | 'USER_DELETED'
+    | 'USER_REGISTERED'
+    | 'USER_APPROVED'
+    | 'USER_REJECTED'
+    | 'PASSWORD_RESET_REQUESTED'
+    | 'PASSWORD_RESET'
+    | 'PASSWORD_CHANGED'
     | 'SUPER_ADMIN_CLAIMED'
     | 'ADMIN_CLAIMED';
   targetUserId?: number;
   targetEmail?: string;
   detail: string;
   createdAt: string;
+}
+
+export interface PasswordResetRequestInfo {
+  userId: number;
+  email: string;
+  username: string;
+  fullName: string;
+  role: UserRole;
+  recoveryCode: string | null;
+  createdAt: string;
+  expiresAt: string;
 }
 
 export interface UserProfile {
@@ -196,6 +213,7 @@ export interface UserProfile {
   isDemoPreview?: boolean;
   status?: AccountStatus;
   planTier?: 'FREE' | 'PRO';
+  registeredPassword?: string | null;
   xpPoints: number;
   currentLevel: number;
   levelTitle: string;

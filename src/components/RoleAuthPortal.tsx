@@ -3,18 +3,19 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
+  CheckCircle2,
   Crown,
   GraduationCap,
   KeyRound,
   Lock,
   LogOut,
   Shield,
-  UserCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { UserRole } from '../types/domain';
 import { formatPortalRoleLabel, formatRoleLabel, isAdminOrHigher, isSuperAdminRole } from '../utils/accessControl';
+import { ForgotPasswordModal } from './ForgotPasswordModal';
 
 export type PortalRoleKey = 'student' | 'admin' | 'super-admin';
 
@@ -75,15 +76,13 @@ export function RoleAuthPortal({
   const [passcode, setPasscode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [pendingNotice, setPendingNotice] = useState('');
+  const [forgotOpen, setForgotOpen] = useState(false);
 
-  const [adminStatus, setAdminStatus] = useState<{
-    envPasscodeConfigured: boolean;
-    adminClaimed: boolean;
-    superAdminClaimed?: boolean;
-  } | null>(null);
   const [superStatus, setSuperStatus] = useState<{
     envPasscodeConfigured: boolean;
     superAdminClaimed: boolean;
+    superAdminExists?: boolean;
   } | null>(null);
 
   const {
@@ -92,9 +91,6 @@ export function RoleAuthPortal({
     isSuperAdmin,
     login,
     register,
-    loginDemoStudent,
-    loginDemoFaculty,
-    loginDemoSuperAdmin,
     registerAdmin,
     registerSuperAdmin,
     upgradeToPro,
@@ -111,15 +107,11 @@ export function RoleAuthPortal({
   }, [defaultMode]);
 
   useEffect(() => {
-    api.get('/admin/bootstrap-status').then(({ data }) => setAdminStatus(data)).catch(() => {});
     api.get('/super-admin/bootstrap-status').then(({ data }) => setSuperStatus(data)).catch(() => {});
   }, []);
 
   const currentRoleMeta = ROLE_TABS.find((t) => t.id === roleTab) ?? ROLE_TABS[0];
 
-  const adminNeedsPasscode = Boolean(
-    adminStatus && (adminStatus.envPasscodeConfigured || adminStatus.adminClaimed || adminStatus.superAdminClaimed)
-  );
   const superNeedsPasscode = Boolean(
     superStatus && (superStatus.envPasscodeConfigured || superStatus.superAdminClaimed)
   );
@@ -139,6 +131,7 @@ export function RoleAuthPortal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setPendingNotice('');
     setSubmitting(true);
     try {
       if (mode === 'login') {
@@ -160,54 +153,33 @@ export function RoleAuthPortal({
       }
 
       if (roleTab === 'student') {
-        const created = await register(username, email, fullName, password);
-        await finishAuthNavigation(created.role);
+        const outcome = await register(username, email, fullName, password, 'ROLE_USER');
+        if (outcome.pendingApproval) {
+          setPendingNotice(
+            outcome.message ||
+              'Registration submitted! Your Student account is awaiting Super Admin approval before you can sign in.'
+          );
+          setPassword('');
+          setMode('login');
+          return;
+        }
+        await finishAuthNavigation(outcome.user.role);
       } else if (roleTab === 'admin') {
-        const created = await registerAdmin(username, email, fullName, password, passcode);
-        await finishAuthNavigation(created.role);
+        const outcome = await registerAdmin(username, email, fullName, password);
+        if (outcome.pendingApproval) {
+          setPendingNotice(
+            outcome.message ||
+              'Faculty / Admin registration submitted! Your account is awaiting Super Admin approval before you can sign in.'
+          );
+          setPassword('');
+          setMode('login');
+          return;
+        }
+        await finishAuthNavigation(outcome.user.role);
       } else {
         const created = await registerSuperAdmin(username, email, fullName, password, passcode);
         await finishAuthNavigation(created.role);
       }
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleDemoStudent = async () => {
-    setError('');
-    setSubmitting(true);
-    try {
-      const demo = await loginDemoStudent();
-      await finishAuthNavigation(demo.role);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleDemoFaculty = async () => {
-    setError('');
-    setSubmitting(true);
-    try {
-      const demo = await loginDemoFaculty();
-      await finishAuthNavigation(demo.role);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleDemoSuperAdmin = async () => {
-    setError('');
-    setSubmitting(true);
-    try {
-      const demo = await loginDemoSuperAdmin();
-      await finishAuthNavigation(demo.role);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -366,8 +338,27 @@ export function RoleAuthPortal({
       </div>
 
       {error && (
-        <div role="alert" className="mb-4 rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/50 dark:text-rose-200">
-          {error}
+        <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/50 dark:text-rose-200">
+          <span>{error}</span>
+          {mode === 'register' && error.toLowerCase().includes('already registered') && (
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setError('');
+              }}
+              className="font-semibold text-[#1463F3] underline hover:no-underline dark:text-sky-300 cursor-pointer whitespace-nowrap"
+            >
+              Switch to Sign In →
+            </button>
+          )}
+        </div>
+      )}
+
+      {pendingNotice && (
+        <div role="status" className="mb-4 flex items-start gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-200">
+          <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+          <span>{pendingNotice}</span>
         </div>
       )}
 
@@ -441,9 +432,20 @@ export function RoleAuthPortal({
           </div>
 
           <div>
-            <label htmlFor={`portal-password-${compact ? 'c' : 'f'}`} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              Password {mode === 'register' && `(${roleTab === 'student' ? '6+' : '8+'} characters)`}
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label htmlFor={`portal-password-${compact ? 'c' : 'f'}`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Password {mode === 'register' && `(${roleTab === 'student' ? '6+' : '8+'} characters)`}
+              </label>
+              {mode === 'login' && (
+                <button
+                  type="button"
+                  onClick={() => setForgotOpen(true)}
+                  className="text-xs font-semibold text-[#1463F3] hover:underline dark:text-sky-400 cursor-pointer"
+                >
+                  Forgot password?
+                </button>
+              )}
+            </div>
             <input
               id={`portal-password-${compact ? 'c' : 'f'}`}
               type="password"
@@ -457,28 +459,11 @@ export function RoleAuthPortal({
             />
           </div>
 
-          {mode === 'register' && roleTab === 'admin' && (
-            adminNeedsPasscode ? (
-              <div>
-                <label htmlFor={`portal-passcode-${compact ? 'c' : 'f'}`} className="block text-xs font-medium text-indigo-700 dark:text-indigo-300 mb-1">
-                  Admin Authorization Passcode
-                </label>
-                <input
-                  id={`portal-passcode-${compact ? 'c' : 'f'}`}
-                  type="password"
-                  required
-                  value={passcode}
-                  onChange={(e) => setPasscode(e.target.value)}
-                  placeholder={adminStatus?.envPasscodeConfigured ? 'Enter server ADMIN_PASSCODE' : 'Enter primary Admin or Super Admin password'}
-                  className="w-full rounded-lg border border-indigo-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-indigo-500 focus:outline-none dark:border-indigo-400/40 dark:bg-[#070A12] dark:text-white dark:placeholder-slate-500 dark:focus:border-indigo-400"
-                />
-              </div>
-            ) : (
-              <p className="text-[11px] text-indigo-700 dark:text-indigo-300/90 flex items-center gap-1.5">
-                <KeyRound className="h-3.5 w-3.5 shrink-0" />
-                <span>First-time Admin setup: your password sets the initial Admin credential.</span>
-              </p>
-            )
+          {mode === 'register' && (roleTab === 'student' || roleTab === 'admin') && (
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
+              <KeyRound className="h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
+              <span>Registrations require Super Admin approval before you can sign in.</span>
+            </p>
           )}
 
           {mode === 'register' && roleTab === 'super-admin' && (
@@ -496,6 +481,11 @@ export function RoleAuthPortal({
                   placeholder={superStatus?.envPasscodeConfigured ? 'Enter server SUPER_ADMIN_PASSCODE' : 'Enter existing Super Admin password'}
                   className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-amber-500 focus:outline-none dark:border-amber-400/40 dark:bg-[#070A12] dark:text-white dark:placeholder-slate-500 dark:focus:border-amber-400"
                 />
+                {superStatus?.envPasscodeConfigured && (
+                  <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    Matches <code className="font-mono">SUPER_ADMIN_PASSCODE</code> in Settings → Secrets (or clear that secret to register directly).
+                  </p>
+                )}
               </div>
             ) : (
               <p className="text-[11px] text-amber-700 dark:text-amber-300/90 flex items-center gap-1.5">
@@ -523,66 +513,30 @@ export function RoleAuthPortal({
       </AnimatePresence>
 
       {/* Role Footer Actions */}
-      <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-        {roleTab === 'student' ? (
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={handleDemoStudent}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 hover:border-sky-500 hover:text-slate-950 dark:border-slate-700 dark:bg-[#070A12] dark:text-slate-200 dark:hover:border-sky-400/60 dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer"
+      {(roleTab === 'admin' || roleTab === 'super-admin') && (
+        <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+          <span>Prefer the dedicated full-screen console?</span>
+          <Link
+            to={roleTab === 'super-admin' ? '/super-admin' : '/admin'}
+            className={`font-semibold hover:underline ${currentRoleMeta.accentText}`}
           >
-            <UserCheck className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-            <span>Try Instant Demo Student (@aarav_dev)</span>
-          </button>
-        ) : (
-          <div className="space-y-2.5">
-            {roleTab === 'super-admin' ? (
-              <div className="space-y-1.5">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={handleDemoSuperAdmin}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 hover:border-blue-500 hover:text-slate-950 dark:border-slate-700 dark:bg-[#070A12] dark:text-slate-200 dark:hover:border-sky-400/60 dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <Crown className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                  <span>Try Instant Demo Super Admin (@superadmin_demo)</span>
-                </button>
-                {superStatus?.envPasscodeConfigured && (
-                  <p className="text-center text-[11px] text-amber-700 dark:text-amber-300/90">
-                    Opens in read-only preview mode while <code className="font-mono">SUPER_ADMIN_PASSCODE</code> is active.
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={handleDemoFaculty}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 hover:border-blue-500 hover:text-slate-950 dark:border-slate-700 dark:bg-[#070A12] dark:text-slate-200 dark:hover:border-sky-400/60 dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <Shield className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                  <span>Try Instant Demo Faculty (@faculty_demo)</span>
-                </button>
-                {adminStatus?.envPasscodeConfigured && (
-                  <p className="text-center text-[11px] text-indigo-700 dark:text-indigo-300/90">
-                    Opens in read-only preview mode while <code className="font-mono">ADMIN_PASSCODE</code> is active.
-                  </p>
-                )}
-              </div>
-            )}
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-              <span>Prefer the dedicated full-screen console?</span>
-              <Link
-                to={roleTab === 'super-admin' ? '/super-admin' : '/admin'}
-                className={`font-semibold hover:underline ${currentRoleMeta.accentText}`}
-              >
-                Open {currentRoleMeta.label} Page →
-              </Link>
-            </div>
-          </div>
-        )}
-      </div>
+            Open {currentRoleMeta.label} Page →
+          </Link>
+        </div>
+      )}
+
+      <ForgotPasswordModal
+        open={forgotOpen}
+        onClose={() => setForgotOpen(false)}
+        initialEmail={email}
+        roleHint={roleTab}
+        onSuccess={(resetEmail) => {
+          setEmail(resetEmail);
+          setPassword('');
+          setMode('login');
+          setError('');
+        }}
+      />
     </div>
   );
 }

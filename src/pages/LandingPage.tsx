@@ -32,10 +32,10 @@ import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { UserRole } from '../types/domain';
 import { formatPortalRoleLabel, isAdminOrHigher, isSuperAdminRole } from '../utils/accessControl';
+import { ForgotPasswordModal } from '../components/ForgotPasswordModal';
 
-type PortalTab = 'student-signin' | 'register' | 'faculty-admin';
-type AdminSubRole = 'admin' | 'super-admin';
-type RegisterRole = 'student' | 'admin' | 'super-admin';
+type PortalMode = 'login' | 'register';
+type PortalRole = 'student' | 'admin' | 'super-admin';
 
 interface OrbitNodeConfig {
   id: string;
@@ -124,10 +124,8 @@ const REMEMBERED_EMAIL_KEY = 'jm_remembered_email';
 
 export function LandingPage() {
   const [billingMode, setBillingMode] = useState<'monthly' | 'lifetime'>('monthly');
-  const [portalTab, setPortalTab] = useState<PortalTab>('student-signin');
-  const [registerRole, setRegisterRole] = useState<RegisterRole>('student');
-  const [adminSubRole, setAdminSubRole] = useState<AdminSubRole>('admin');
-  const [adminMode, setAdminMode] = useState<'login' | 'register'>('login');
+  const [portalMode, setPortalMode] = useState<PortalMode>('login');
+  const [portalRole, setPortalRole] = useState<PortalRole>('student');
 
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
@@ -144,20 +142,18 @@ export function LandingPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [pendingNotice, setPendingNotice] = useState('');
+  const [forgotOpen, setForgotOpen] = useState(false);
 
   const [hoveredOrbit, setHoveredOrbit] = useState<OrbitNodeConfig | null>(null);
   const [quoteIdx, setQuoteIdx] = useState(0);
   const [joinPopoverOpen, setJoinPopoverOpen] = useState(false);
   const [roomCodeInput, setRoomCodeInput] = useState('');
 
-  const [adminStatus, setAdminStatus] = useState<{
-    envPasscodeConfigured: boolean;
-    adminClaimed: boolean;
-    superAdminClaimed?: boolean;
-  } | null>(null);
   const [superStatus, setSuperStatus] = useState<{
     envPasscodeConfigured: boolean;
     superAdminClaimed: boolean;
+    superAdminExists?: boolean;
   } | null>(null);
 
   const {
@@ -166,9 +162,6 @@ export function LandingPage() {
     isSuperAdmin,
     login,
     register,
-    loginDemoStudent,
-    loginDemoFaculty,
-    loginDemoSuperAdmin,
     registerAdmin,
     registerSuperAdmin,
     logout,
@@ -178,16 +171,12 @@ export function LandingPage() {
   const prefersReducedMotion = useReducedMotion();
 
   useEffect(() => {
-    api.get('/admin/bootstrap-status').then(({ data }) => setAdminStatus(data)).catch(() => {});
     api.get('/super-admin/bootstrap-status').then(({ data }) => setSuperStatus(data)).catch(() => {});
   }, []);
 
   const workspaceHome = isSuperAdmin ? '/super-admin' : isAdmin ? '/admin' : '/dashboard';
   const activeQuote = DAILY_QUOTES[quoteIdx];
 
-  const adminNeedsPasscode = Boolean(
-    adminStatus && (adminStatus.envPasscodeConfigured || adminStatus.adminClaimed || adminStatus.superAdminClaimed)
-  );
   const superNeedsPasscode = Boolean(
     superStatus && (superStatus.envPasscodeConfigured || superStatus.superAdminClaimed)
   );
@@ -216,40 +205,20 @@ export function LandingPage() {
   const handlePortalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setPendingNotice('');
     setSubmitting(true);
     try {
       persistRememberedEmail(email);
 
-      if (portalTab === 'student-signin') {
+      if (portalMode === 'login') {
         const loggedUser = await login(email, password);
-        finishAuthNavigation(loggedUser.role);
-        return;
-      }
-
-      if (portalTab === 'register') {
-        if (registerRole === 'student') {
-          const created = await register(username, email, fullName, password);
-          finishAuthNavigation(created.role);
-        } else if (registerRole === 'admin') {
-          const created = await registerAdmin(username, email, fullName, password, passcode);
-          finishAuthNavigation(created.role);
-        } else {
-          const created = await registerSuperAdmin(username, email, fullName, password, passcode);
-          finishAuthNavigation(created.role);
-        }
-        return;
-      }
-
-      // Faculty / Admin / Super Admin tab
-      if (adminMode === 'login') {
-        const loggedUser = await login(email, password);
-        if (adminSubRole === 'super-admin' && !isSuperAdminRole(loggedUser.role)) {
+        if (portalRole === 'super-admin' && !isSuperAdminRole(loggedUser.role)) {
           setError(
             `Signed in as @${loggedUser.username} (${formatPortalRoleLabel(loggedUser.role)}), which does not have Super Admin privileges.`
           );
           return;
         }
-        if (adminSubRole === 'admin' && !isAdminOrHigher(loggedUser.role)) {
+        if (portalRole === 'admin' && !isAdminOrHigher(loggedUser.role)) {
           setError(
             `Signed in as @${loggedUser.username} (${formatPortalRoleLabel(loggedUser.role)}), which does not have Faculty / Admin privileges.`
           );
@@ -259,52 +228,38 @@ export function LandingPage() {
         return;
       }
 
-      if (adminSubRole === 'admin') {
-        const created = await registerAdmin(username, email, fullName, password, passcode);
-        finishAuthNavigation(created.role);
-      } else {
-        const created = await registerSuperAdmin(username, email, fullName, password, passcode);
-        finishAuthNavigation(created.role);
+      if (portalRole === 'student') {
+        const outcome = await register(username, email, fullName, password, 'ROLE_USER');
+        if (outcome.pendingApproval) {
+          setPendingNotice(
+            outcome.message ||
+              'Registration submitted! Your Student account is awaiting Super Admin approval before you can sign in.'
+          );
+          setPassword('');
+          setPortalMode('login');
+          return;
+        }
+        finishAuthNavigation(outcome.user.role);
+        return;
       }
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
-  const handleDemoStudent = async () => {
-    setError('');
-    setSubmitting(true);
-    try {
-      const demo = await loginDemoStudent();
-      finishAuthNavigation(demo.role);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSubmitting(false);
-    }
-  };
+      if (portalRole === 'admin') {
+        const outcome = await registerAdmin(username, email, fullName, password);
+        if (outcome.pendingApproval) {
+          setPendingNotice(
+            outcome.message ||
+              'Faculty / Admin registration submitted! Your account is awaiting Super Admin approval before you can sign in.'
+          );
+          setPassword('');
+          setPortalMode('login');
+          return;
+        }
+        finishAuthNavigation(outcome.user.role);
+        return;
+      }
 
-  const handleDemoFaculty = async () => {
-    setError('');
-    setSubmitting(true);
-    try {
-      const demo = await loginDemoFaculty();
-      finishAuthNavigation(demo.role);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleDemoSuperAdmin = async () => {
-    setError('');
-    setSubmitting(true);
-    try {
-      const demo = await loginDemoSuperAdmin();
-      finishAuthNavigation(demo.role);
+      const created = await registerSuperAdmin(username, email, fullName, password, passcode);
+      finishAuthNavigation(created.role);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -680,44 +635,41 @@ export function LandingPage() {
               </div>
             ) : (
               <div>
-                <div className="mb-6">
+                <div className="mb-5">
                   <h2 className="font-display text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-                    {portalTab === 'register'
-                      ? `Create ${registerRole === 'super-admin' ? 'Super Admin' : registerRole === 'admin' ? 'Faculty / Admin' : 'Student'} account`
-                      : portalTab === 'faculty-admin'
-                        ? adminMode === 'register'
-                          ? `Register ${adminSubRole === 'super-admin' ? 'Super Admin' : 'Faculty / Admin'}`
-                          : 'Faculty / Admin & Governance'
-                        : 'Sign in to your portal'}
+                    {portalMode === 'register'
+                      ? `Register ${portalRole === 'super-admin' ? 'Super Admin' : portalRole === 'admin' ? 'Faculty / Admin' : 'Student'}`
+                      : `${portalRole === 'super-admin' ? 'Super Admin' : portalRole === 'admin' ? 'Faculty / Admin' : 'Student'} Sign In`}
                   </h2>
                   <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
                     Access your syllabus modules, interactive labs, DevSpace projects, and certificate tracker.
                   </p>
                 </div>
 
-                {/* 3-Tab Segmented Switcher */}
+                {/* 3-Role Selector directly on Login / Register Page */}
                 <div
                   role="tablist"
-                  aria-label="Portal access mode"
-                  className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 mb-6 dark:bg-[#11192B] border border-slate-200/70 dark:border-slate-800"
+                  aria-label="Select portal role"
+                  className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 mb-3 dark:bg-[#11192B] border border-slate-200/70 dark:border-slate-800"
                 >
                   {(
                     [
-                      { id: 'student-signin', label: 'Student Sign In' },
-                      { id: 'register', label: 'Register' },
-                      { id: 'faculty-admin', label: 'Faculty / Admin' },
+                      { id: 'student', label: 'Student' },
+                      { id: 'admin', label: 'Faculty / Admin' },
+                      { id: 'super-admin', label: 'Super Admin' },
                     ] as const
-                  ).map((t) => {
-                    const active = portalTab === t.id;
+                  ).map((r) => {
+                    const active = portalRole === r.id;
                     return (
                       <button
-                        key={t.id}
+                        key={r.id}
                         type="button"
                         role="tab"
                         aria-selected={active}
                         onClick={() => {
-                          setPortalTab(t.id);
+                          setPortalRole(r.id);
                           setError('');
+                          setPendingNotice('');
                         }}
                         className={`rounded-lg py-2 px-2 text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
                           active
@@ -725,109 +677,78 @@ export function LandingPage() {
                             : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                         }`}
                       >
-                        {t.label}
+                        {r.label}
                       </button>
                     );
                   })}
                 </div>
 
+                {/* Sign In / Register Switcher */}
+                <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 mb-5 dark:bg-[#11192B] border border-slate-200/70 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPortalMode('login');
+                      setError('');
+                    }}
+                    className={`rounded-lg py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                      portalMode === 'login'
+                        ? 'bg-[#1463F3] text-white shadow-xs'
+                        : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                    }`}
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPortalMode('register');
+                      setError('');
+                      setPendingNotice('');
+                    }}
+                    className={`rounded-lg py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                      portalMode === 'register'
+                        ? 'bg-[#1463F3] text-white shadow-xs'
+                        : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                    }`}
+                  >
+                    Register
+                  </button>
+                </div>
+
                 {error && (
                   <div
                     role="alert"
-                    className="mb-4 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/50 dark:text-rose-200"
+                    className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 dark:border-rose-500/40 dark:bg-rose-950/50 dark:text-rose-200"
                   >
-                    {error}
+                    <span>{error}</span>
+                    {portalMode === 'register' && error.toLowerCase().includes('already registered') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPortalMode('login');
+                          setError('');
+                        }}
+                        className="font-semibold text-[#1463F3] underline hover:no-underline dark:text-sky-300 cursor-pointer whitespace-nowrap"
+                      >
+                        Switch to Sign In →
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {pendingNotice && (
+                  <div
+                    role="status"
+                    className="mb-4 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-200"
+                  >
+                    {pendingNotice}
                   </div>
                 )}
 
                 <form onSubmit={handlePortalSubmit} className="space-y-4">
-                  {/* Account Role Picker inside Register Tab */}
-                  {portalTab === 'register' && (
-                    <div className="space-y-1.5">
-                      <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        Account Role
-                      </span>
-                      <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-800 dark:bg-[#0F172A]">
-                        {(
-                          [
-                            { id: 'student', label: 'Student' },
-                            { id: 'admin', label: 'Faculty / Admin' },
-                            { id: 'super-admin', label: 'Super Admin' },
-                          ] as const
-                        ).map((r) => (
-                          <button
-                            key={r.id}
-                            type="button"
-                            onClick={() => {
-                              setRegisterRole(r.id);
-                              setError('');
-                            }}
-                            className={`rounded-lg py-1.5 px-2 text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                              registerRole === r.id
-                                ? 'bg-[#1463F3] text-white shadow-xs'
-                                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-                            }`}
-                          >
-                            {r.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Faculty / Admin & Super Admin sub-controls */}
-                  {portalTab === 'faculty-admin' && (
-                    <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-[#0F172A]">
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAdminSubRole('admin');
-                            setError('');
-                          }}
-                          className={`rounded-lg py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                            adminSubRole === 'admin'
-                              ? 'bg-[#1463F3] text-white'
-                              : 'bg-white text-slate-600 border border-slate-200 dark:bg-[#090D16] dark:text-slate-300 dark:border-slate-700'
-                          }`}
-                        >
-                          Faculty / Admin
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAdminSubRole('super-admin');
-                            setError('');
-                          }}
-                          className={`rounded-lg py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                            adminSubRole === 'super-admin'
-                              ? 'bg-indigo-600 text-white'
-                              : 'bg-white text-slate-600 border border-slate-200 dark:bg-[#090D16] dark:text-slate-300 dark:border-slate-700'
-                          }`}
-                        >
-                          Super Admin
-                        </button>
-                      </div>
-                      <div className="flex items-center justify-between text-xs pt-1">
-                        <span className="text-slate-500 dark:text-slate-400">
-                          {adminMode === 'login' ? 'Need a Faculty or Super Admin account?' : 'First-time or authorized setup'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAdminMode((m) => (m === 'login' ? 'register' : 'login'));
-                            setError('');
-                          }}
-                          className="font-semibold text-[#1463F3] hover:underline dark:text-sky-400 cursor-pointer"
-                        >
-                          {adminMode === 'login' ? 'Register / Claim Role' : 'Switch to Sign In'}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
                   {/* Full Name + Username when Registering */}
-                  {(portalTab === 'register' || (portalTab === 'faculty-admin' && adminMode === 'register')) && (
+                  {portalMode === 'register' && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label htmlFor="portal-fullname" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
@@ -841,7 +762,7 @@ export function LandingPage() {
                             required
                             value={fullName}
                             onChange={(e) => setFullName(e.target.value)}
-                            placeholder="Aarav Mehta"
+                            placeholder={portalRole === 'admin' ? 'Prof. Kavita Rao' : 'Aarav Mehta'}
                             className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0F172A] dark:text-white dark:placeholder-slate-500"
                           />
                         </div>
@@ -857,7 +778,7 @@ export function LandingPage() {
                           minLength={3}
                           value={username}
                           onChange={(e) => setUsername(e.target.value)}
-                          placeholder="aarav_codes"
+                          placeholder={portalRole === 'admin' ? 'kavita_faculty' : 'aarav_codes'}
                           className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0F172A] dark:text-white dark:placeholder-slate-500"
                         />
                       </div>
@@ -879,14 +800,10 @@ export function LandingPage() {
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder={
-                          portalTab === 'faculty-admin'
-                            ? adminSubRole === 'super-admin'
-                              ? 'superadmin@javamastery.dev'
-                              : 'faculty@javamastery.dev'
-                            : portalTab === 'register' && registerRole !== 'student'
-                              ? registerRole === 'super-admin'
-                                ? 'superadmin@javamastery.dev'
-                                : 'faculty@javamastery.dev'
+                          portalRole === 'super-admin'
+                            ? 'superadmin@javamastery.dev'
+                            : portalRole === 'admin'
+                              ? 'faculty@javamastery.dev'
                               : 'student@university.edu'
                         }
                         className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0F172A] dark:text-white dark:placeholder-slate-500"
@@ -896,24 +813,31 @@ export function LandingPage() {
 
                   {/* Password */}
                   <div>
-                    <label htmlFor="portal-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                      Password{' '}
-                      {(portalTab === 'faculty-admin' || (portalTab === 'register' && registerRole !== 'student')) && (
-                        <span className="font-normal text-slate-400">(8+ characters)</span>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label htmlFor="portal-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        Password{' '}
+                        {portalRole !== 'student' && (
+                          <span className="font-normal text-slate-400">(8+ characters)</span>
+                        )}
+                      </label>
+                      {portalMode === 'login' && (
+                        <button
+                          type="button"
+                          onClick={() => setForgotOpen(true)}
+                          className="text-xs font-semibold text-[#1463F3] hover:underline dark:text-sky-400 cursor-pointer"
+                        >
+                          Forgot password?
+                        </button>
                       )}
-                    </label>
+                    </div>
                     <div className="relative">
                       <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                       <input
                         id="portal-password"
                         type={showPassword ? 'text' : 'password'}
-                        autoComplete={portalTab === 'register' ? 'new-password' : 'current-password'}
+                        autoComplete={portalMode === 'register' ? 'new-password' : 'current-password'}
                         required
-                        minLength={
-                          portalTab === 'faculty-admin' || (portalTab === 'register' && registerRole !== 'student')
-                            ? 8
-                            : 6
-                        }
+                        minLength={portalRole !== 'student' ? 8 : 6}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="Enter your password"
@@ -930,35 +854,16 @@ export function LandingPage() {
                     </div>
                   </div>
 
-                  {/* Passcode for Faculty / Admin / Super Admin registration when required */}
-                  {((portalTab === 'faculty-admin' && adminMode === 'register') ||
-                    (portalTab === 'register' && registerRole !== 'student')) &&
-                    ((portalTab === 'faculty-admin' ? adminSubRole : registerRole) === 'admin' ? (
-                      adminNeedsPasscode ? (
-                        <div>
-                          <label htmlFor="portal-admin-passcode" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                            Faculty / Admin Authorization Passcode
-                          </label>
-                          <div className="relative">
-                            <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-                            <input
-                              id="portal-admin-passcode"
-                              type="password"
-                              required
-                              value={passcode}
-                              onChange={(e) => setPasscode(e.target.value)}
-                              placeholder="Enter authorization passcode"
-                              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0F172A] dark:text-white"
-                            />
-                          </div>
-                        </div>
-                      ) : (
-                        <p className="text-[11px] text-blue-600 dark:text-sky-400 flex items-center gap-1.5">
-                          <KeyRound className="h-3.5 w-3.5 shrink-0" />
-                          <span>First-time Faculty / Admin setup: your password claims initial Faculty / Admin access.</span>
-                        </p>
-                      )
-                    ) : superNeedsPasscode ? (
+                  {portalMode === 'register' && (portalRole === 'student' || portalRole === 'admin') && (
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
+                      <KeyRound className="h-3.5 w-3.5 shrink-0 text-[#1463F3]" />
+                      <span>Your registration will be reviewed and approved by Super Admin before you can sign in.</span>
+                    </p>
+                  )}
+
+                  {/* Passcode for Super Admin registration when already claimed */}
+                  {portalMode === 'register' && portalRole === 'super-admin' && (
+                    superNeedsPasscode ? (
                       <div>
                         <label htmlFor="portal-sa-passcode" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                           Super Admin Authorization Passcode
@@ -971,17 +876,23 @@ export function LandingPage() {
                             required
                             value={passcode}
                             onChange={(e) => setPasscode(e.target.value)}
-                            placeholder="Enter Super Admin passcode"
+                            placeholder={superStatus?.envPasscodeConfigured ? 'Enter server SUPER_ADMIN_PASSCODE' : 'Enter existing Super Admin password'}
                             className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0F172A] dark:text-white"
                           />
                         </div>
+                        {superStatus?.envPasscodeConfigured && (
+                          <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                            Matches <code className="font-mono">SUPER_ADMIN_PASSCODE</code> in Settings → Secrets (or clear that secret to register directly).
+                          </p>
+                        )}
                       </div>
                     ) : (
                       <p className="text-[11px] text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
                         <KeyRound className="h-3.5 w-3.5 shrink-0" />
                         <span>First-time Super Admin setup: your password claims platform governance.</span>
                       </p>
-                    ))}
+                    )
+                  )}
 
                   {/* Remember Email Checkbox */}
                   <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer select-none">
@@ -1003,13 +914,9 @@ export function LandingPage() {
                     <span>
                       {submitting
                         ? 'Authenticating...'
-                        : portalTab === 'register'
-                          ? `Create ${registerRole === 'super-admin' ? 'Super Admin' : registerRole === 'admin' ? 'Faculty / Admin' : 'Student'} Account`
-                          : portalTab === 'faculty-admin'
-                            ? adminMode === 'register'
-                              ? `Create ${adminSubRole === 'super-admin' ? 'Super Admin' : 'Faculty / Admin'} Account`
-                              : `Sign in as ${adminSubRole === 'super-admin' ? 'Super Admin' : 'Faculty / Admin'}`
-                            : 'Sign in as Student'}
+                        : portalMode === 'register'
+                          ? `Register ${portalRole === 'super-admin' ? 'Super Admin' : portalRole === 'admin' ? 'Faculty / Admin' : 'Student'} Account`
+                          : `Sign in as ${portalRole === 'super-admin' ? 'Super Admin' : portalRole === 'admin' ? 'Faculty / Admin' : 'Student'}`}
                     </span>
                     <ArrowRight className="h-4 w-4" />
                   </button>
@@ -1017,13 +924,13 @@ export function LandingPage() {
 
                 {/* Secondary Account Toggle Link */}
                 <p className="mt-4 text-center text-xs text-slate-500 dark:text-slate-400">
-                  {portalTab === 'register' ? (
+                  {portalMode === 'register' ? (
                     <>
-                      Already have an account?{' '}
+                      Already approved?{' '}
                       <button
                         type="button"
                         onClick={() => {
-                          setPortalTab('student-signin');
+                          setPortalMode('login');
                           setError('');
                         }}
                         className="font-semibold text-[#1463F3] hover:underline dark:text-sky-400 cursor-pointer"
@@ -1033,70 +940,34 @@ export function LandingPage() {
                     </>
                   ) : (
                     <>
-                      New to the JavaMastery cohort?{' '}
+                      New to JavaMastery?{' '}
                       <button
                         type="button"
                         onClick={() => {
-                          setPortalTab('register');
+                          setPortalMode('register');
                           setError('');
+                          setPendingNotice('');
                         }}
                         className="font-semibold text-[#1463F3] hover:underline dark:text-sky-400 cursor-pointer"
                       >
-                        Create a student account
+                        Register for approval
                       </button>
                     </>
                   )}
                 </p>
 
-                {/* Quick Preview · Instant Demo Sign In */}
-                <div className="mt-7 pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3">
-                  <p className="text-center text-xs font-medium text-slate-500 dark:text-slate-400">
-                    Quick Preview · Instant Demo Sign In
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={handleDemoStudent}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/35 dark:bg-emerald-950/30 dark:text-emerald-300 dark:hover:bg-emerald-950/50 transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <GraduationCap className="h-3.5 w-3.5 shrink-0" />
-                      <span>Demo Student</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={handleDemoFaculty}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-2.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-500/35 dark:bg-blue-950/30 dark:text-blue-300 dark:hover:bg-blue-950/50 transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <Shield className="h-3.5 w-3.5 shrink-0" />
-                      <span>Demo Faculty</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={handleDemoSuperAdmin}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/70 px-2.5 py-2 text-xs font-semibold text-purple-700 hover:bg-purple-100 dark:border-purple-500/35 dark:bg-purple-950/30 dark:text-purple-300 dark:hover:bg-purple-950/50 transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      <Crown className="h-3.5 w-3.5 shrink-0" />
-                      <span>Demo Super Admin</span>
-                    </button>
-                  </div>
-                  {(adminStatus?.envPasscodeConfigured || superStatus?.envPasscodeConfigured) && (
-                    <p className="text-center text-[11px] text-slate-500 dark:text-slate-400">
-                      Faculty &amp; Super Admin demos launch in safe read-only preview mode while server passcodes are active.{' '}
-                      <Link to="/admin" className="font-semibold text-[#1463F3] hover:underline dark:text-sky-400">
-                        Unlock Admin
-                      </Link>{' '}
-                      ·{' '}
-                      <Link to="/super-admin" className="font-semibold text-[#1463F3] hover:underline dark:text-sky-400">
-                        Unlock Super Admin
-                      </Link>
-                    </p>
-                  )}
-                </div>
+                <ForgotPasswordModal
+                  open={forgotOpen}
+                  onClose={() => setForgotOpen(false)}
+                  initialEmail={email}
+                  roleHint={portalRole}
+                  onSuccess={(resetEmail) => {
+                    setEmail(resetEmail);
+                    setPassword('');
+                    setPortalMode('login');
+                    setError('');
+                  }}
+                />
               </div>
             )}
           </div>
