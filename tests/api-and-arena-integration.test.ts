@@ -1932,3 +1932,19 @@ test('Hostinger PHP production bundle, security rules, and full Student/Faculty/
   assert.equal(zipBuf.readUInt32LE(0), 0x04034b50, 'dist-hostinger.zip must begin with valid PK ZIP header');
 });
 
+test('Production entrypoint server.ts loads cleanly under native Node.js (node server.ts / Cloud Run)', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const out = execFileSync(
+    process.execPath,
+    ['--input-type=module', '-e', "const m = await import('./server.ts'); if (typeof m.bootstrapServer !== 'function') process.exit(2); console.log('OK');"],
+    {
+      cwd: process.cwd(),
+      env: { ...process.env, NODE_ENV: 'production', JM_DISABLE_PERSISTENCE: '1' },
+      encoding: 'utf8',
+      timeout: 10000,
+    }
+  );
+  assert.equal(out.trim(), 'OK');
+});
+
+

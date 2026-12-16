@@ -1,4 +1,4 @@
-import type { ProgrammingAssignmentItem } from '../practicePrograms';
+import type { ProgrammingAssignmentItem } from '../practicePrograms.ts';
 
 export const EXTRA_FULLSTACK_ASSIGNMENTS: ProgrammingAssignmentItem[] = [
   // =========================================================================

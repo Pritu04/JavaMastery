@@ -1,6 +1,6 @@
-import { CourseSlug } from '../../types/domain';
-import { EXTRA_CORE_JAVA_ASSIGNMENTS } from './assignments/coreJavaAssignments';
-import { EXTRA_FULLSTACK_ASSIGNMENTS } from './assignments/fullstackAssignments';
+import type { CourseSlug } from '../../types/domain.ts';
+import { EXTRA_CORE_JAVA_ASSIGNMENTS } from './assignments/coreJavaAssignments.ts';
+import { EXTRA_FULLSTACK_ASSIGNMENTS } from './assignments/fullstackAssignments.ts';
 
 export interface LogicProgramItem {
   id: string;
