@@ -18,6 +18,7 @@ import {
   LogOut,
   Mail,
   MonitorPlay,
+  Phone,
   Shield,
   ShieldCheck,
   TrendingUp,
@@ -136,6 +137,7 @@ export function LandingPage() {
       return '';
     }
   });
+  const [mobileNumber, setMobileNumber] = useState('');
   const [password, setPassword] = useState('');
   const [passcode, setPasscode] = useState('');
   const [rememberEmail, setRememberEmail] = useState(true);
@@ -229,7 +231,7 @@ export function LandingPage() {
       }
 
       if (portalRole === 'student') {
-        const outcome = await register(username, email, fullName, password, 'ROLE_USER');
+        const outcome = await register(username, email, fullName, password, 'ROLE_USER', mobileNumber);
         if (outcome.pendingApproval) {
           setPendingNotice(
             outcome.message ||
@@ -244,7 +246,7 @@ export function LandingPage() {
       }
 
       if (portalRole === 'admin') {
-        const outcome = await registerAdmin(username, email, fullName, password);
+        const outcome = await registerAdmin(username, email, fullName, password, undefined, mobileNumber);
         if (outcome.pendingApproval) {
           setPendingNotice(
             outcome.message ||
@@ -258,7 +260,7 @@ export function LandingPage() {
         return;
       }
 
-      const created = await registerSuperAdmin(username, email, fullName, password, passcode);
+      const created = await registerSuperAdmin(username, email, fullName, password, passcode, mobileNumber);
       finishAuthNavigation(created.role);
     } catch (err) {
       setError((err as Error).message);
@@ -810,6 +812,26 @@ export function LandingPage() {
                       />
                     </div>
                   </div>
+
+                  {portalMode === 'register' && (
+                    <div>
+                      <label htmlFor="portal-mobile" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                        Mobile number <span className="font-normal text-slate-400">(for inbuilt password recovery)</span>
+                      </label>
+                      <div className="relative">
+                        <Phone className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                        <input
+                          id="portal-mobile"
+                          type="tel"
+                          autoComplete="tel"
+                          value={mobileNumber}
+                          onChange={(e) => setMobileNumber(e.target.value)}
+                          placeholder="e.g., +91 98765 43210"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-10 pr-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#0F172A] dark:text-white dark:placeholder-slate-500"
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {/* Password */}
                   <div>

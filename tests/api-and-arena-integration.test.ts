@@ -6,7 +6,9 @@ import {
   computeLevel,
   hashPassword,
   normalizeRole,
+  resolveSmtpTransportOptions,
   safeEqualSecrets,
+  setRecoveryEmailSenderForTest,
   signJwt,
   verifyJwt,
   verifyPassword,
@@ -1763,6 +1765,282 @@ test('Forgot password, authenticated change password, and Super Admin recovery f
   });
   assert.equal(genCode.status, 200);
   assert.equal(typeof genCode.json.recoveryCode, 'string');
+
+  // 5. Email delivery verification: Super Admin gets code emailed directly; Faculty & Student get emailed AND appear in Super Admin Console
+  const sentEmails: Array<{ to: string; role: string; recoveryCode: string }> = [];
+  setRecoveryEmailSenderForTest(async ({ to, role, recoveryCode }) => {
+    sentEmails.push({ to, role, recoveryCode });
+    return { sent: true, configured: true };
+  });
+
+  try {
+    const statusRes = await apiRequest(baseUrl, '/api/auth/forgot-password/status');
+    assert.equal(statusRes.status, 200);
+    assert.equal(statusRes.json.emailConfigured, true);
+
+    const missingEmailReq = await apiRequest(baseUrl, '/api/auth/forgot-password/request', {
+      method: 'POST',
+      body: { email: 'notregistered@javamastery.test', roleHint: 'super-admin' },
+    });
+    assert.equal(missingEmailReq.status, 404);
+    assert.equal(sentEmails.length, 0, 'Unregistered email must not claim or trigger email delivery');
+
+    const saEmailReq = await apiRequest(baseUrl, '/api/auth/forgot-password/request', {
+      method: 'POST',
+      body: { email: 'recovery.sa@javamastery.test', roleHint: 'super-admin' },
+    });
+    assert.equal(saEmailReq.status, 200);
+    assert.equal(saEmailReq.json.recoveryCode, undefined, 'Super Admin forgot-password must not leak recoveryCode publicly');
+    assert.equal(saEmailReq.json.emailSent, true);
+
+    const saSent = sentEmails.find((m) => m.to === 'recovery.sa@javamastery.test');
+    assert.ok(saSent && saSent.role === 'ROLE_SUPER_ADMIN' && saSent.recoveryCode.length === 8);
+
+    const saEmailReset = await apiRequest(baseUrl, '/api/auth/forgot-password/reset', {
+      method: 'POST',
+      body: {
+        email: 'recovery.sa@javamastery.test',
+        recoveryCode: saSent.recoveryCode,
+        newPassword: 'SuperEmailReset9!',
+      },
+    });
+    assert.equal(saEmailReset.status, 200);
+
+    const saEmailLogin = await apiRequest(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { email: 'recovery.sa@javamastery.test', password: 'SuperEmailReset9!' },
+    });
+    assert.equal(saEmailLogin.status, 200);
+
+    // Faculty forgot-password: emailed to registered email AND visible in Super Admin Console
+    const facEmailReq = await apiRequest(baseUrl, '/api/auth/forgot-password/request', {
+      method: 'POST',
+      body: { email: 'recovery.fac@javamastery.test', roleHint: 'admin' },
+    });
+    assert.equal(facEmailReq.status, 200);
+    assert.equal(facEmailReq.json.recoveryCode, undefined);
+    assert.equal(facEmailReq.json.emailSent, true);
+    assert.equal(facEmailReq.json.superAdminRecoveryAvailable, true);
+
+    const facSent = sentEmails.find((m) => m.to === 'recovery.fac@javamastery.test');
+    assert.ok(facSent && facSent.role === 'ROLE_ADMIN' && facSent.recoveryCode.length === 8);
+
+    const saOverviewAfterFac = await apiRequest(baseUrl, '/api/super-admin/overview', { token: superToken });
+    assert.equal(saOverviewAfterFac.status, 200);
+    assert.equal(saOverviewAfterFac.json.emailConfigured, true);
+    const facReqInConsole = saOverviewAfterFac.json.passwordResetRequests.find(
+      (r: any) => r.email === 'recovery.fac@javamastery.test'
+    );
+    assert.ok(facReqInConsole);
+    assert.equal(facReqInConsole.recoveryCode, facSent.recoveryCode);
+    assert.equal(facReqInConsole.emailSent, true);
+  } finally {
+    setRecoveryEmailSenderForTest(null);
+  }
+
+  // 6. SMTP option normalization: quoted ports, blocked port 25 upgrade, embedded host:port, incoming mail host rejection
+  const prevEnv = {
+    SMTP_HOST: process.env.SMTP_HOST,
+    SMTP_PORT: process.env.SMTP_PORT,
+    SMTP_SECURE: process.env.SMTP_SECURE,
+    SMTP_SERVICE: process.env.SMTP_SERVICE,
+    SMTP_USER: process.env.SMTP_USER,
+    SMTP_PASS: process.env.SMTP_PASS,
+    SMTP_FROM: process.env.SMTP_FROM,
+  };
+  try {
+    process.env.SMTP_HOST = 'smtp.gmail.com';
+    process.env.SMTP_PORT = '"465"';
+    process.env.SMTP_SECURE = '"false"';
+    process.env.SMTP_SERVICE = '';
+    process.env.SMTP_USER = 'tester@gmail.com';
+    process.env.SMTP_PASS = 'abcd efgh ijkl mnop';
+    process.env.SMTP_FROM = '';
+
+    const quoted465 = resolveSmtpTransportOptions();
+    assert.equal(quoted465.valid, true);
+    if (quoted465.valid) {
+      assert.equal(quoted465.port, 465);
+      assert.equal(quoted465.secure, true);
+      assert.equal(quoted465.transportConfig.auth.pass, 'abcdefghijklmnop');
+    }
+
+    process.env.SMTP_PORT = '25';
+    const upgraded25 = resolveSmtpTransportOptions();
+    assert.equal(upgraded25.valid, true);
+    if (upgraded25.valid) {
+      assert.equal(upgraded25.port, 587);
+      assert.equal(upgraded25.secure, false);
+    }
+
+    process.env.SMTP_HOST = 'imap.gmail.com';
+    process.env.SMTP_PORT = '587';
+    const imapRejected = resolveSmtpTransportOptions();
+    assert.equal(imapRejected.valid, false);
+  } finally {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+
+  // 7. Secret-free inbuilt Email ID & Mobile Number recovery + duplicate mobile conflict + rate-limit + leaderboard privacy
+  const mobileStuReg = await apiRequest(baseUrl, '/api/auth/register', {
+    method: 'POST',
+    body: {
+      fullName: 'Mobile Recovery Student',
+      username: 'mobile_stu',
+      email: 'mobile.stu@javamastery.test',
+      mobileNumber: '+91 98765 43210',
+      password: 'MobileInitPass1!',
+    },
+  });
+  assert.equal(mobileStuReg.status, 201);
+  assert.equal(mobileStuReg.json.user.mobileNumber, '+919876543210');
+  const mobileStuId = mobileStuReg.json.user.id as number;
+
+  const approveMobileStu = await apiRequest(baseUrl, `/api/super-admin/users/${mobileStuId}/approve`, {
+    method: 'POST',
+    token: superToken,
+  });
+  assert.equal(approveMobileStu.status, 200);
+
+  const mobileStuLogin = await apiRequest(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'mobile.stu@javamastery.test', password: 'MobileInitPass1!' },
+  });
+  assert.equal(mobileStuLogin.status, 200);
+  const mobileStuToken = mobileStuLogin.json.token as string;
+
+  // Duplicate mobile number (even formatted differently) must be rejected with 409
+  const dupMobileReg = await apiRequest(baseUrl, '/api/auth/register', {
+    method: 'POST',
+    body: {
+      fullName: 'Duplicate Mobile Student',
+      username: 'dup_mobile_stu',
+      email: 'dup.mobile@javamastery.test',
+      mobileNumber: '9876543210',
+      password: 'DupMobilePass1!',
+    },
+  });
+  assert.equal(dupMobileReg.status, 409);
+
+  // Authenticated user updates recovery profile with a new mobile number and personal Recovery PIN
+  const patchRecovery = await apiRequest(baseUrl, '/api/auth/recovery-profile', {
+    method: 'PATCH',
+    token: mobileStuToken,
+    body: {
+      mobileNumber: '+91 91234 56789',
+      recoveryPin: '7391',
+    },
+  });
+  assert.equal(patchRecovery.status, 200);
+  assert.equal(patchRecovery.json.user.mobileNumber, '+919123456789');
+  assert.equal(patchRecovery.json.user.hasRecoveryPin, true);
+
+  // Status advertises inbuiltRecoveryAvailable without requiring secrets
+  const inbuiltStatus = await apiRequest(baseUrl, '/api/auth/forgot-password/status');
+  assert.equal(inbuiltStatus.status, 200);
+  assert.equal(inbuiltStatus.json.inbuiltRecoveryAvailable, true);
+
+  // Forgot-password request using formatted mobile number (last 10 digits match) never leaks recoveryCode
+  const reqByMobile = await apiRequest(baseUrl, '/api/auth/forgot-password/request', {
+    method: 'POST',
+    body: { identifier: '9123456789' },
+  });
+  assert.equal(reqByMobile.status, 200);
+  assert.equal(reqByMobile.json.recoveryCode, undefined);
+  assert.equal(reqByMobile.json.inbuiltVerifyAvailable, true);
+  assert.equal(reqByMobile.json.hasMobileOnFile, true);
+  assert.equal(reqByMobile.json.hasRecoveryPin, true);
+
+  // Mismatched mobile number returns 401
+  const badInbuiltMobile = await apiRequest(baseUrl, '/api/auth/forgot-password/reset', {
+    method: 'POST',
+    body: {
+      identifier: '9123456789',
+      email: 'mobile.stu@javamastery.test',
+      username: 'mobile_stu',
+      mobileNumber: '9999999999',
+      verificationMethod: 'inbuilt',
+      newPassword: 'ShouldNotWork1!',
+    },
+  });
+  assert.equal(badInbuiltMobile.status, 401);
+
+  // Wrong recovery PIN (when provided) returns 401
+  const badInbuiltPin = await apiRequest(baseUrl, '/api/auth/forgot-password/reset', {
+    method: 'POST',
+    body: {
+      identifier: '9123456789',
+      email: 'mobile.stu@javamastery.test',
+      username: 'mobile_stu',
+      mobileNumber: '+91 91234 56789',
+      recoveryPin: '0000',
+      verificationMethod: 'inbuilt',
+      newPassword: 'ShouldNotWork1!',
+    },
+  });
+  assert.equal(badInbuiltPin.status, 401);
+
+  // Valid inbuilt verification via Email + Mobile + Username + Recovery PIN resets password
+  const okInbuiltReset = await apiRequest(baseUrl, '/api/auth/forgot-password/reset', {
+    method: 'POST',
+    body: {
+      identifier: '9123456789',
+      email: 'mobile.stu@javamastery.test',
+      username: 'mobile_stu',
+      mobileNumber: '9123456789',
+      recoveryPin: '7391',
+      verificationMethod: 'inbuilt',
+      newPassword: 'InbuiltRecovered2!',
+    },
+  });
+  assert.equal(okInbuiltReset.status, 200);
+
+  const loginAfterInbuilt = await apiRequest(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { email: 'mobile.stu@javamastery.test', password: 'InbuiltRecovered2!' },
+  });
+  assert.equal(loginAfterInbuilt.status, 200);
+
+  // 5 invalid inbuilt attempts trigger 429 lockout
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    const failRes = await apiRequest(baseUrl, '/api/auth/forgot-password/reset', {
+      method: 'POST',
+      body: {
+        identifier: 'mobile.stu@javamastery.test',
+        email: 'mobile.stu@javamastery.test',
+        username: 'wrong_user',
+        mobileNumber: '9123456789',
+        verificationMethod: 'inbuilt',
+        newPassword: 'BlockedAttempt3!',
+      },
+    });
+    assert.equal(failRes.status, 401);
+  }
+  const fifthFailRes = await apiRequest(baseUrl, '/api/auth/forgot-password/reset', {
+    method: 'POST',
+    body: {
+      identifier: 'mobile.stu@javamastery.test',
+      email: 'mobile.stu@javamastery.test',
+      username: 'wrong_user',
+      mobileNumber: '9123456789',
+      verificationMethod: 'inbuilt',
+      newPassword: 'BlockedAttempt3!',
+    },
+  });
+  assert.equal(fifthFailRes.status, 429);
+
+  // Leaderboard must never expose private mobileNumber, email, or hasRecoveryPin
+  const publicLeaderboard = await apiRequest(baseUrl, '/api/leaderboard');
+  assert.equal(publicLeaderboard.status, 200);
+  const lbUsers = (publicLeaderboard.json.global ?? []) as any[];
+  const mobileStuOnLb = lbUsers.find((u) => u.username === 'mobile_stu');
+  assert.ok(mobileStuOnLb, 'Registered student should appear in leaderboard');
+  assert.equal(mobileStuOnLb.mobileNumber, undefined, 'Leaderboard must not expose mobileNumber');
+  assert.equal(mobileStuOnLb.hasRecoveryPin, undefined, 'Leaderboard must not expose hasRecoveryPin');
+  assert.notEqual(mobileStuOnLb.email, 'mobile.stu@javamastery.test', 'Leaderboard must not expose user email');
 });
 
 test('Hostinger PHP production bundle, security rules, and full Student/Faculty/Super-Admin route parity', async () => {

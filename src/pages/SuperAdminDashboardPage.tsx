@@ -9,6 +9,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Mail,
   Search,
   Shield,
   ShieldAlert,
@@ -69,6 +70,8 @@ export function SuperAdminDashboardPage() {
   const [accounts, setAccounts] = useState<UserProfile[]>([]);
   const [resetRequests, setResetRequests] = useState<PasswordResetRequestInfo[]>([]);
   const [auditLogs, setAuditLogs] = useState<RoleAuditLog[]>([]);
+  const [emailConfigured, setEmailConfigured] = useState<boolean | null>(null);
+  const [testingEmail, setTestingEmail] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
   const [recordsRefreshTick, setRecordsRefreshTick] = useState(0);
 
@@ -89,6 +92,7 @@ export function SuperAdminDashboardPage() {
   const [newFullName, setNewFullName] = useState('');
   const [newUsername, setNewUsername] = useState('');
   const [newEmail, setNewEmail] = useState('');
+  const [newMobileNumber, setNewMobileNumber] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newRole, setNewRole] = useState<'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN'>('ROLE_USER');
   const [newPlanTier, setNewPlanTier] = useState<'FREE' | 'PRO'>('FREE');
@@ -99,6 +103,9 @@ export function SuperAdminDashboardPage() {
     try {
       const { data } = await api.get('/super-admin/overview');
       setStats(data?.stats ?? null);
+      if (typeof data?.emailConfigured === 'boolean') {
+        setEmailConfigured(data.emailConfigured);
+      }
       setAccounts(ensureArray<UserProfile>(data?.users));
       setResetRequests(ensureArray<PasswordResetRequestInfo>(data?.passwordResetRequests));
       setAuditLogs(ensureArray<RoleAuditLog>(data?.auditLogs));
@@ -168,6 +175,7 @@ export function SuperAdminDashboardPage() {
         fullName: newFullName,
         username: newUsername,
         email: newEmail,
+        mobileNumber: newMobileNumber,
         password: newPassword,
         role: newRole,
         planTier: newPlanTier,
@@ -176,6 +184,7 @@ export function SuperAdminDashboardPage() {
       setNewFullName('');
       setNewUsername('');
       setNewEmail('');
+      setNewMobileNumber('');
       setNewPassword('');
       setShowCreateForm(false);
       await loadGovernanceData();
@@ -290,17 +299,45 @@ export function SuperAdminDashboardPage() {
     }
   };
 
-  const handleGenerateRecoveryCode = async (targetUser: UserProfile) => {
+  const handleGenerateRecoveryCode = async (targetUser: { id: number; username: string; email: string }) => {
     setBusyUserId(targetUser.id);
     try {
       const { data } = await api.post(`/super-admin/users/${targetUser.id}/reset-code`);
-      notify(`Generated recovery code for @${targetUser.username}: ${data.recoveryCode}`, 'success');
+      if (data?.emailSent) {
+        notify(
+          `Generated recovery code for @${targetUser.username}: ${data.recoveryCode} (also emailed to ${targetUser.email})`,
+          'success'
+        );
+      } else {
+        notify(
+          `Generated recovery code for @${targetUser.username}: ${data.recoveryCode}${
+            data?.emailError
+              ? ` (${data.emailError})`
+              : data?.emailConfigured === false
+                ? ' (Email delivery not configured — share code directly)'
+                : ''
+          }`,
+          'success'
+        );
+      }
       setRevealedResetEmails((prev) => ({ ...prev, [targetUser.email]: true }));
       await loadGovernanceData();
     } catch (err) {
       notify(extractApiError(err, 'Could not generate recovery code'), 'error');
     } finally {
       setBusyUserId(null);
+    }
+  };
+
+  const handleTestEmailDelivery = async () => {
+    setTestingEmail(true);
+    try {
+      const { data } = await api.post('/super-admin/test-email', {});
+      notify(data?.message || 'Test recovery email sent!', 'success');
+    } catch (err) {
+      notify(extractApiError(err, 'Test email delivery failed'), 'error');
+    } finally {
+      setTestingEmail(false);
     }
   };
 
@@ -887,37 +924,64 @@ export function SuperAdminDashboardPage() {
         )}
       </section>
 
-      {/* Active Password Reset Requests (Recovery Codes visible only to Super Admin) */}
-      {resetRequests.length > 0 && (
-        <section className="rounded-2xl border border-indigo-200 bg-indigo-50/60 shadow-2xs dark:border-indigo-500/35 dark:bg-indigo-950/20 p-6 space-y-4">
+      {/* Active Password Reset Requests & Email Delivery Diagnostics */}
+      <section className="rounded-2xl border border-indigo-200 bg-indigo-50/60 shadow-2xs dark:border-indigo-500/35 dark:bg-indigo-950/20 p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
               <KeyRound className="h-4 w-4" />
             </span>
             <div>
               <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                Active Password Reset Requests ({resetRequests.length})
+                Password Reset Requests ({resetRequests.length})
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-400">
-                Share the one-time 8-character recovery code with the requesting user so they can set a new password, or reset it directly below.
+                Inbuilt Email &amp; Mobile password recovery is active without Secrets. Recovery codes for all requests also appear here for instant Super Admin support.
               </p>
             </div>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-300 whitespace-nowrap shrink-0">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>Inbuilt Recovery Active</span>
+            </span>
+            {emailConfigured && (
+              <button
+                type="button"
+                disabled={testingEmail}
+                onClick={handleTestEmailDelivery}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 dark:border-indigo-500/40 dark:bg-[#0F1624] dark:text-indigo-300 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Mail className="h-3.5 w-3.5" />
+                <span>{testingEmail ? 'Sending Test...' : 'Test Optional Email'}</span>
+              </button>
+            )}
+          </div>
+        </div>
 
+        {resetRequests.length === 0 ? (
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            No active password reset requests right now. When a Student, Faculty / Admin, or Super Admin uses Forgot Password, their recovery status appears here.
+          </p>
+        ) : (
           <div className="overflow-x-auto rounded-xl border border-indigo-200/80 bg-white dark:border-indigo-500/25 dark:bg-[#0F1624]">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
                 <tr>
                   <th className="py-2.5 px-3">Account</th>
                   <th className="py-2.5 px-3">Role</th>
-                  <th className="py-2.5 px-3">Email ID</th>
+                  <th className="py-2.5 px-3">Registered Email</th>
                   <th className="py-2.5 px-3">One-Time Recovery Code</th>
-                  <th className="py-2.5 px-3 text-right">Expires</th>
+                  <th className="py-2.5 px-3">Email Delivery</th>
+                  <th className="py-2.5 px-3">Expires</th>
+                  <th className="py-2.5 px-3 text-right">Recovery Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800/70">
                 {resetRequests.map((reqItem) => {
                   const isRevealed = Boolean(revealedResetEmails[reqItem.email]);
+                  const matchedAccount = accounts.find((a) => a.id === reqItem.userId);
+                  const isBusy = busyUserId === reqItem.userId;
                   return (
                     <tr key={reqItem.email} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
                       <td className="py-3 px-3">
@@ -927,7 +991,14 @@ export function SuperAdminDashboardPage() {
                       <td className="py-3 px-3 font-semibold text-slate-800 dark:text-slate-200">
                         {formatPortalRoleLabel(reqItem.role)}
                       </td>
-                      <td className="py-3 px-3 font-mono text-slate-800 dark:text-slate-200">{reqItem.email}</td>
+                      <td className="py-3 px-3">
+                        <div className="font-mono text-slate-800 dark:text-slate-200">{reqItem.email}</div>
+                        {reqItem.mobileNumber && (
+                          <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            {reqItem.mobileNumber}
+                          </div>
+                        )}
+                      </td>
                       <td className="py-3 px-3">
                         <div className="inline-flex items-center gap-1.5">
                           <span className="font-mono font-bold tracking-wider text-[#1463F3] dark:text-sky-300">
@@ -961,8 +1032,52 @@ export function SuperAdminDashboardPage() {
                           )}
                         </div>
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                      <td className="py-3 px-3">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                            reqItem.emailSent
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-300'
+                              : 'border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300'
+                          }`}
+                        >
+                          {reqItem.emailSent ? 'Emailed' : 'Manual'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 font-mono tabular-nums text-slate-500 dark:text-slate-400">
                         {new Date(reqItem.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              handleGenerateRecoveryCode({
+                                id: reqItem.userId,
+                                username: reqItem.username,
+                                email: reqItem.email,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-indigo-50 px-2.5 py-1 font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/40 dark:bg-indigo-950/40 dark:text-indigo-300 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                          >
+                            <Mail className="h-3 w-3" />
+                            <span>New &amp; Email</span>
+                          </button>
+                          {matchedAccount && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => {
+                                setResetTargetUser(matchedAccount);
+                                setResetNewPassword('');
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 font-semibold text-slate-700 hover:border-[#1463F3] hover:text-[#1463F3] dark:border-slate-700 dark:text-slate-300 whitespace-nowrap cursor-pointer"
+                            >
+                              <KeyRound className="h-3 w-3" />
+                              <span>Set Pass</span>
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -970,8 +1085,8 @@ export function SuperAdminDashboardPage() {
               </tbody>
             </table>
           </div>
-        </section>
-      )}
+        )}
+      </section>
 
       {/* 4. Accounts & Role Assignments Table */}
       <section className="rounded-2xl border border-slate-200 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#0F1624] p-6 space-y-5">
@@ -1068,6 +1183,19 @@ export function SuperAdminDashboardPage() {
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
                   placeholder="priya@javamastery.dev"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-[#090D16] dark:text-white"
+                />
+              </div>
+              <div>
+                <label htmlFor="sa-new-mobile" className="block text-slate-600 dark:text-slate-400 mb-1 font-medium">
+                  Mobile Number (Optional)
+                </label>
+                <input
+                  id="sa-new-mobile"
+                  type="tel"
+                  value={newMobileNumber}
+                  onChange={(e) => setNewMobileNumber(e.target.value)}
+                  placeholder="+91 98765 43210"
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 placeholder-slate-400 dark:border-slate-700 dark:bg-[#090D16] dark:text-white"
                 />
               </div>
@@ -1228,6 +1356,9 @@ export function SuperAdminDashboardPage() {
                       </td>
                       <td className="py-3 px-3">
                         <div className="font-mono text-slate-700 dark:text-slate-300">{acc.email}</div>
+                        {acc.mobileNumber && (
+                          <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">{acc.mobileNumber}</div>
+                        )}
                         <div className="mt-0.5 inline-flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
                           <span>Pass:</span>
                           <span className="font-mono text-slate-800 dark:text-slate-200">

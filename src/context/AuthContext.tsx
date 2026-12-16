@@ -39,12 +39,13 @@ interface AuthContextValue {
     email: string,
     fullName: string,
     password: string,
-    role?: 'ROLE_USER' | 'ROLE_ADMIN'
+    role?: 'ROLE_USER' | 'ROLE_ADMIN',
+    mobileNumber?: string
   ) => Promise<RegisterOutcome>;
   claimOrLoginAdmin: (email: string, fullName: string, password: string) => Promise<UserProfile>;
   claimOrLoginSuperAdmin: (email: string, fullName: string, password: string) => Promise<UserProfile>;
-  registerAdmin: (username: string, email: string, fullName: string, password: string, passcode?: string) => Promise<RegisterOutcome>;
-  registerSuperAdmin: (username: string, email: string, fullName: string, password: string, passcode?: string) => Promise<UserProfile>;
+  registerAdmin: (username: string, email: string, fullName: string, password: string, passcode?: string, mobileNumber?: string) => Promise<RegisterOutcome>;
+  registerSuperAdmin: (username: string, email: string, fullName: string, password: string, passcode?: string, mobileNumber?: string) => Promise<UserProfile>;
   upgradeToPro: (billingCycle: 'monthly' | 'lifetime') => Promise<UserProfile>;
   logout: () => void;
   refreshUser: () => Promise<void>;
@@ -129,10 +130,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       email: string,
       fullName: string,
       password: string,
-      role: 'ROLE_USER' | 'ROLE_ADMIN' = 'ROLE_USER'
+      role: 'ROLE_USER' | 'ROLE_ADMIN' = 'ROLE_USER',
+      mobileNumber?: string
     ): Promise<RegisterOutcome> => {
       try {
-        const { data } = await api.post('/auth/register', { username, email, fullName, password, role });
+        const { data } = await api.post('/auth/register', { username, email, fullName, password, role, mobileNumber });
         if (data?.pendingApproval || !data?.token) {
           const message =
             data?.message ||
@@ -182,9 +184,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [notify]);
 
   const registerAdmin = useCallback(
-    async (username: string, email: string, fullName: string, password: string, passcode?: string): Promise<RegisterOutcome> => {
+    async (username: string, email: string, fullName: string, password: string, passcode?: string, mobileNumber?: string): Promise<RegisterOutcome> => {
       try {
-        const { data } = await api.post('/admin/register', { username, email, fullName, password, passcode });
+        const { data } = await api.post('/admin/register', { username, email, fullName, password, passcode, mobileNumber });
         if (data?.pendingApproval || !data?.token) {
           const message =
             data?.message ||
@@ -206,9 +208,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const registerSuperAdmin = useCallback(
-    async (username: string, email: string, fullName: string, password: string, passcode?: string) => {
+    async (username: string, email: string, fullName: string, password: string, passcode?: string, mobileNumber?: string) => {
       try {
-        const { data } = await api.post('/super-admin/register', { username, email, fullName, password, passcode });
+        const { data } = await api.post('/super-admin/register', { username, email, fullName, password, passcode, mobileNumber });
         setInMemoryToken(data.token);
         setUser(data.user);
         notify(`Super Admin account ready for @${data.user.username}`, 'success');

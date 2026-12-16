@@ -196,10 +196,13 @@ export interface RoleAuditLog {
 export interface PasswordResetRequestInfo {
   userId: number;
   email: string;
+  mobileNumber?: string;
   username: string;
   fullName: string;
   role: UserRole;
   recoveryCode: string | null;
+  emailSent?: boolean;
+  emailSentAt?: string;
   createdAt: string;
   expiresAt: string;
 }
@@ -208,6 +211,8 @@ export interface UserProfile {
   id: number;
   username: string;
   email: string;
+  mobileNumber?: string;
+  hasRecoveryPin?: boolean;
   fullName: string;
   role: UserRole;
   isDemoPreview?: boolean;

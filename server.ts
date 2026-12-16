@@ -1,10 +1,12 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import nodemailer from 'nodemailer';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   ACHIEVEMENTS,
@@ -130,6 +132,8 @@ interface ServerUser {
   id: number;
   username: string;
   email: string;
+  mobileNumber?: string;
+  recoveryPinHash?: string;
   fullName: string;
   passwordHash: string;
   encryptedCredential?: string;
@@ -175,12 +179,15 @@ interface AuditLogEntry {
 interface PasswordResetRequest {
   userId: number;
   email: string;
+  mobileNumber?: string;
   username: string;
   fullName: string;
   role: 'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN';
   codeHash: string;
   encryptedCode: string;
   attempts: number;
+  emailSent?: boolean;
+  emailSentAt?: string;
   createdAt: string;
   expiresAt: string;
 }
@@ -420,6 +427,436 @@ function pruneExpiredResetRequests() {
   }
 }
 
+function isValidResendKey(key: string | undefined): boolean {
+  const k = key?.trim().replace(/^['"]|['"]$/g, '') ?? '';
+  return /^re_[A-Za-z0-9_-]{8,}$/.test(k);
+}
+
+function isLoopbackHost(host: string | undefined): boolean {
+  const h = (host ?? '').trim().toLowerCase();
+  return (
+    h === 'localhost' ||
+    h === '127.0.0.1' ||
+    h.startsWith('127.') ||
+    h === '::1' ||
+    h === '0.0.0.0'
+  );
+}
+
+function extractEmbeddedSmtpPort(raw: string | undefined): number | null {
+  const cleaned = (raw ?? '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .replace(/^(smtps?|https?):\/\//i, '')
+    .replace(/\/.*$/, '')
+    .trim();
+  const match = cleaned.match(/:(\d+)$/);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isInteger(parsed) && parsed > 0 && parsed <= 65535 ? parsed : null;
+}
+
+function normalizeSmtpHost(raw: string | undefined): string {
+  return (raw ?? '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .replace(/^(smtps?|https?):\/\//i, '')
+    .replace(/\/.*$/, '')
+    .replace(/:\d+$/, '')
+    .trim();
+}
+
+export function resolveSmtpTransportOptions() {
+  const stripHidden = (s: string | undefined) =>
+    (s ?? '')
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .trim()
+      .replace(/^['"]|['"]$/g, '');
+  const rawHost = process.env.SMTP_HOST;
+  const host = normalizeSmtpHost(stripHidden(rawHost));
+  const service = stripHidden(process.env.SMTP_SERVICE);
+  const rawUser = stripHidden(process.env.SMTP_USER);
+  const bracketEmailMatch = rawUser.match(/<([^>\s]+@[^>\s]+)>/);
+  const user = (bracketEmailMatch ? bracketEmailMatch[1] : rawUser).replace(/\s+/g, '');
+  let pass = stripHidden(process.env.SMTP_PASS);
+  const from = (stripHidden(process.env.SMTP_FROM) || user).replace(/[\r\n]+/g, '');
+  const rawPortStr = stripHidden(process.env.SMTP_PORT);
+  const secureEnv = stripHidden(process.env.SMTP_SECURE).toLowerCase();
+  const normalizeGmailPass = (rawPass: string) =>
+    /^[a-z]{4}(?:[\s\u00A0-]+[a-z]{4}){3}$/i.test(rawPass)
+      ? rawPass.replace(/[\s\u00A0-]+/g, '')
+      : rawPass;
+
+  let parsedPort = rawPortStr ? Number(rawPortStr) : (extractEmbeddedSmtpPort(rawHost) ?? NaN);
+  if (!Number.isInteger(parsedPort) || parsedPort <= 0 || parsedPort > 65535) {
+    parsedPort = secureEnv === 'true' ? 465 : 587;
+  }
+  // Cloud containers block outbound TCP port 25; upgrade to submission port 587
+  if (parsedPort === 25) {
+    parsedPort = 587;
+  }
+  const port = parsedPort;
+  const secure = port === 465 ? true : port === 587 || port === 2525 ? false : secureEnv === 'true';
+
+  if (!user || !pass || !from) {
+    return { valid: false as const, reason: 'Missing SMTP_USER or SMTP_PASS' };
+  }
+
+  if (host) {
+    if (isLoopbackHost(host)) {
+      return {
+        valid: false as const,
+        reason: 'SMTP_HOST cannot be localhost/127.0.0.1 in cloud preview. Use a remote host like smtp.gmail.com or RESEND_API_KEY.',
+      };
+    }
+    if (/^(imap|pop|pop3)\./i.test(host)) {
+      return {
+        valid: false as const,
+        reason: `SMTP_HOST "${host}" is an incoming mail host, not an outgoing SMTP server. Use smtp.gmail.com for Gmail.`,
+      };
+    }
+    if (host.toLowerCase().includes('gmail')) {
+      pass = normalizeGmailPass(pass);
+    }
+    return {
+      valid: true as const,
+      host,
+      port,
+      secure,
+      from,
+      transportConfig: {
+        host,
+        port,
+        secure,
+        auth: { user, pass },
+        tls: { servername: host },
+        connectionTimeout: 5500,
+        greetingTimeout: 5500,
+        socketTimeout: 8000,
+      },
+    };
+  }
+
+  if (service) {
+    const probe = nodemailer.createTransport({
+      service,
+      auth: { user, pass },
+      connectionTimeout: 5500,
+      greetingTimeout: 5500,
+      socketTimeout: 8000,
+    });
+    const probeOpts = (probe as unknown as {
+      transporter?: { options?: { host?: string; port?: number; secure?: boolean } };
+    })?.transporter?.options;
+    const resolvedHost = probeOpts?.host;
+    if (!resolvedHost || isLoopbackHost(resolvedHost)) {
+      return {
+        valid: false as const,
+        reason: `Unrecognized SMTP_SERVICE "${service}". Set SMTP_HOST=smtp.gmail.com (and clear SMTP_SERVICE) or use RESEND_API_KEY.`,
+      };
+    }
+    const resolvedPort = rawPortStr ? port : (probeOpts?.port ?? 465);
+    const resolvedSecure = resolvedPort === 465 ? true : resolvedPort === 587 || resolvedPort === 2525 ? false : Boolean(probeOpts?.secure);
+    if (resolvedHost.toLowerCase().includes('gmail')) {
+      pass = normalizeGmailPass(pass);
+    }
+    return {
+      valid: true as const,
+      host: resolvedHost,
+      port: resolvedPort,
+      secure: resolvedSecure,
+      from,
+      transportConfig: {
+        host: resolvedHost,
+        port: resolvedPort,
+        secure: resolvedSecure,
+        auth: { user, pass },
+        tls: { servername: resolvedHost },
+        connectionTimeout: 5500,
+        greetingTimeout: 5500,
+        socketTimeout: 8000,
+      },
+    };
+  }
+
+  if (user.toLowerCase().endsWith('@gmail.com')) {
+    pass = normalizeGmailPass(pass);
+    return {
+      valid: true as const,
+      host: 'smtp.gmail.com',
+      port: 465,
+      secure: true,
+      from,
+      transportConfig: {
+        host: 'smtp.gmail.com',
+        port: 465,
+        secure: true,
+        auth: { user, pass },
+        tls: { servername: 'smtp.gmail.com' },
+        connectionTimeout: 5500,
+        greetingTimeout: 5500,
+        socketTimeout: 8000,
+      },
+    };
+  }
+
+  return { valid: false as const, reason: 'SMTP_HOST is not set' };
+}
+
+function isEmailDeliveryConfigured(): boolean {
+  if (isValidResendKey(process.env.RESEND_API_KEY)) return true;
+  return resolveSmtpTransportOptions().valid;
+}
+
+function escapeEmailHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatRoleDisplayName(role: ServerRole): string {
+  if (role === 'ROLE_SUPER_ADMIN') return 'Super Admin';
+  if (role === 'ROLE_ADMIN') return 'Faculty / Admin';
+  return 'Student';
+}
+
+export type RecoveryEmailSender = (params: {
+  to: string;
+  fullName: string;
+  username: string;
+  role: 'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN';
+  recoveryCode: string;
+  expiresAt: string;
+}) => Promise<{ sent: boolean; configured: boolean; error?: string }>;
+
+let customRecoveryEmailSender: RecoveryEmailSender | null = null;
+
+export function setRecoveryEmailSenderForTest(sender: RecoveryEmailSender | null) {
+  customRecoveryEmailSender = sender;
+}
+
+async function sendRecoveryCodeEmail(params: {
+  to: string;
+  fullName: string;
+  username: string;
+  role: 'ROLE_USER' | 'ROLE_ADMIN' | 'ROLE_SUPER_ADMIN';
+  recoveryCode: string;
+  expiresAt: string;
+}): Promise<{ sent: boolean; configured: boolean; error?: string }> {
+  if (customRecoveryEmailSender) {
+    return customRecoveryEmailSender(params);
+  }
+  const resendApiKey = (process.env.RESEND_API_KEY ?? '').trim().replace(/^['"]|['"]$/g, '');
+  const hasValidResend = isValidResendKey(resendApiKey);
+  const smtpResolved = resolveSmtpTransportOptions();
+  const hasRemoteSmtp = smtpResolved.valid;
+
+  if (resendApiKey && !hasValidResend && !hasRemoteSmtp) {
+    return {
+      sent: false,
+      configured: false,
+      error: 'RESEND_API_KEY is invalid (valid Resend keys start with re_). Update it in Settings -> Secrets.',
+    };
+  }
+
+  if (!hasRemoteSmtp && !hasValidResend) {
+    return {
+      sent: false,
+      configured: false,
+      error: process.env.SMTP_HOST || process.env.SMTP_SERVICE ? smtpResolved.reason : undefined,
+    };
+  }
+
+  const cleanTo = params.to.replace(/[\r\n]+/g, '').trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanTo)) {
+    return {
+      sent: false,
+      configured: true,
+      error: `Account email "${cleanTo}" is not a valid internet email address (for example, name@gmail.com).`,
+    };
+  }
+
+  const roleLabel = formatRoleDisplayName(params.role);
+  const safeName = escapeEmailHtml(params.fullName || params.username);
+  const safeUsername = escapeEmailHtml(params.username);
+  const safeRole = escapeEmailHtml(roleLabel);
+  const safeCode = escapeEmailHtml(params.recoveryCode);
+  const expiryText = new Date(params.expiresAt).toLocaleString('en-US', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+
+  const subject = `[JavaMastery] Your ${roleLabel} Password Recovery Code`;
+  const textBody = [
+    `Hello ${params.fullName || params.username},`,
+    '',
+    `A password recovery request was submitted for your JavaMastery ${roleLabel} account (@${params.username}).`,
+    '',
+    `Your one-time verification code: ${params.recoveryCode}`,
+    `Valid until: ${expiryText} (30 minutes)`,
+    '',
+    params.role === 'ROLE_SUPER_ADMIN'
+      ? 'Enter this code in Forgot Password -> Step 2 (Set New Password) to reset your Super Admin password.'
+      : 'Enter this verification code in Forgot Password -> Step 2 (Set New Password), or contact your Super Admin for recovery support.',
+    '',
+    'If you did not request this reset, you can safely ignore this email.',
+  ].join('\n');
+
+  const htmlBody = `
+    <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background: #ffffff; color: #0f172a;">
+      <p style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #1463F3; margin: 0 0 8px;">JavaMastery Account Recovery</p>
+      <h2 style="font-size: 20px; margin: 0 0 12px;">Password Verification Code</h2>
+      <p style="font-size: 14px; line-height: 1.6; color: #334155;">Hello <strong>${safeName}</strong> (@${safeUsername}),</p>
+      <p style="font-size: 14px; line-height: 1.6; color: #334155;">Use the one-time verification code below to reset your <strong>${safeRole}</strong> password:</p>
+      <div style="margin: 20px 0; padding: 16px; border-radius: 10px; background: #f8fafc; border: 1px solid #cbd5e1; text-align: center;">
+        <span style="font-family: monospace; font-size: 28px; font-weight: 700; letter-spacing: 0.2em; color: #0f172a;">${safeCode}</span>
+      </div>
+      <p style="font-size: 12px; color: #64748b; margin: 0 0 12px;">This code is valid for <strong>30 minutes</strong> (until ${escapeEmailHtml(expiryText)}) and can only be used once.</p>
+      ${
+        params.role === 'ROLE_SUPER_ADMIN'
+          ? '<p style="font-size: 12px; color: #475569;">Enter this code in Forgot Password &rarr; Step 2 to set your new Super Admin password.</p>'
+          : '<p style="font-size: 12px; color: #475569;">Enter this code in Forgot Password &rarr; Step 2, or ask your Super Admin for recovery support from the Super Admin Console.</p>'
+      }
+      <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
+      <p style="font-size: 11px; color: #94a3b8; margin: 0;">If you did not request a password reset, please ignore this email.</p>
+    </div>
+  `;
+
+  let resendFailure: string | undefined;
+  if (hasValidResend) {
+    try {
+      const resendFrom = (process.env.SMTP_FROM?.trim() || 'JavaMastery <onboarding@resend.dev>').replace(/[\r\n]+/g, '');
+      const resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: resendFrom,
+          to: [cleanTo],
+          subject,
+          html: htmlBody,
+          text: textBody,
+        }),
+      });
+      if (resp.ok) {
+        return { sent: true, configured: true };
+      }
+      const errJson = (await resp.json().catch(() => null)) as { message?: string } | null;
+      const errDetail = errJson?.message || `HTTP ${resp.status}`;
+      resendFailure =
+        resp.status === 401
+          ? 'Resend API key was rejected (401). Update RESEND_API_KEY in Settings -> Secrets.'
+          : `Resend delivery error: ${errDetail}`;
+      if (!hasRemoteSmtp) {
+        return { sent: false, configured: true, error: resendFailure };
+      }
+    } catch (err) {
+      resendFailure = err instanceof Error ? err.message : 'Resend HTTP request failed';
+      if (!hasRemoteSmtp) {
+        return { sent: false, configured: true, error: resendFailure };
+      }
+    }
+  }
+
+  if (!smtpResolved.valid) {
+    return { sent: false, configured: Boolean(resendFailure), error: resendFailure || smtpResolved.reason };
+  }
+
+  const triedPorts: number[] = [];
+  try {
+    const resolvedIp =
+      (await dns.lookup(smtpResolved.host, { family: 4 }).catch(() => null)) ??
+      (await dns.lookup(smtpResolved.host).catch(() => null));
+    if (!resolvedIp) {
+      return {
+        sent: false,
+        configured: true,
+        error:
+          resendFailure ||
+          `SMTP host "${smtpResolved.host}" could not be resolved. Check SMTP_HOST in Settings -> Secrets (for Gmail use smtp.gmail.com).`,
+      };
+    }
+    if (isLoopbackHost(resolvedIp.address)) {
+      return {
+        sent: false,
+        configured: true,
+        error:
+          resendFailure ||
+          `SMTP host "${smtpResolved.host}" resolved to localhost (${resolvedIp.address}). Set SMTP_HOST=smtp.gmail.com (with a Google App Password) or set a valid RESEND_API_KEY in Settings -> Secrets.`,
+      };
+    }
+
+    const mailPayload = {
+      from: smtpResolved.from,
+      to: cleanTo,
+      subject,
+      text: textBody,
+      html: htmlBody,
+    };
+
+    triedPorts.push(smtpResolved.port);
+    try {
+      const transporter = nodemailer.createTransport({
+        ...smtpResolved.transportConfig,
+        host: resolvedIp.address,
+        tls: { servername: smtpResolved.host },
+      });
+      await transporter.sendMail(mailPayload);
+      return { sent: true, configured: true };
+    } catch (primaryErr) {
+      const primaryMsg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
+      const isTimeoutOrSocket = /timeout|ETIMEDOUT|ESOCKET|ECONNRESET|EHOSTUNREACH|ENETUNREACH/i.test(primaryMsg);
+      if (!isTimeoutOrSocket) {
+        throw primaryErr;
+      }
+      const fallbackPort = smtpResolved.port === 465 ? 587 : 465;
+      triedPorts.push(fallbackPort);
+      const fallbackTransporter = nodemailer.createTransport({
+        ...smtpResolved.transportConfig,
+        host: resolvedIp.address,
+        port: fallbackPort,
+        secure: fallbackPort === 465,
+        tls: { servername: smtpResolved.host },
+      });
+      await fallbackTransporter.sendMail(mailPayload);
+      return { sent: true, configured: true };
+    }
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : 'SMTP delivery failed';
+    const isGmailAuth =
+      smtpResolved.host.toLowerCase().includes('gmail') &&
+      /535|auth|username and password/i.test(rawMsg);
+    const isTimeout = /timeout|ETIMEDOUT/i.test(rawMsg);
+    const isRefused = /127\.0\.0\.1|::1|ECONNREFUSED/i.test(rawMsg);
+    const portsLabel = triedPorts.length > 0 ? triedPorts.join(' and ') : String(smtpResolved.port);
+    const smtpUserLooksLikeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(smtpResolved.transportConfig.auth.user);
+    const smtpPassValue = smtpResolved.transportConfig.auth.pass;
+    const smtpPassLooksLikeAppPass = /^[a-z]{16}$/i.test(smtpPassValue);
+    const gmailAuthHint = !smtpUserLooksLikeEmail
+      ? 'Gmail SMTP authentication failed (535) — SMTP_USER must be your full Gmail email address (e.g. yourname@gmail.com), not a username or password.'
+      : !smtpPassLooksLikeAppPass
+        ? `Gmail SMTP authentication failed (535) — SMTP_PASS currently has ${smtpPassValue.length} characters instead of a 16-letter Google App Password. Save the 16-letter App Password in SMTP_PASS in Settings -> Secrets and ask to reload.`
+        : 'Gmail SMTP authentication failed (535) — your SMTP_USER email and 16-letter App Password did not match. Open myaccount.google.com/apppasswords, verify the profile icon at top-right matches your exact SMTP_USER email, generate a fresh 16-letter App Password, update SMTP_PASS in Settings -> Secrets, and ask to reload (or use RESEND_API_KEY instead).';
+    const friendlyMsg = isGmailAuth
+      ? gmailAuthHint
+      : isTimeout
+        ? `SMTP connection to ${smtpResolved.host} timed out (tried port${triedPorts.length > 1 ? 's' : ''} ${portsLabel}). Verify SMTP_HOST (e.g. smtp.gmail.com) and SMTP_PORT (465 or 587) in Settings -> Secrets, or use a valid RESEND_API_KEY.`
+        : isRefused
+          ? `SMTP server ${smtpResolved.host}:${triedPorts[triedPorts.length - 1] ?? smtpResolved.port} refused the connection. Set SMTP_HOST=smtp.gmail.com with a Google App Password, or set a valid RESEND_API_KEY in Settings -> Secrets.`
+          : `SMTP delivery failed for ${smtpResolved.host}:${triedPorts[triedPorts.length - 1] ?? smtpResolved.port} (${rawMsg})`;
+    return {
+      sent: false,
+      configured: true,
+      error: resendFailure ? `${resendFailure} ${friendlyMsg}` : friendlyMsg,
+    };
+  }
+}
+
 // Admin & Super Admin claim state (securecoder-persona compliant)
 let adminClaimedHash: string | null = null;
 let adminClaimEmail: string | null = null;
@@ -449,6 +886,57 @@ function appendAuditLog(entry: Omit<AuditLogEntry, 'id' | 'createdAt'>) {
   }
 }
 
+function normalizeMobileNumber(raw: unknown): string {
+  return String(raw ?? '').replace(/\D/g, '');
+}
+
+function cleanDisplayMobileNumber(raw: unknown): string | undefined {
+  const digits = normalizeMobileNumber(raw);
+  if (!digits) return undefined;
+  const trimmed = String(raw ?? '').trim().replace(/[\r\n]+/g, '');
+  return trimmed.startsWith('+') ? `+${digits}` : digits;
+}
+
+function mobilesMatch(a: unknown, b: unknown): boolean {
+  const da = normalizeMobileNumber(a);
+  const db = normalizeMobileNumber(b);
+  if (da.length < 7 || db.length < 7) return false;
+  if (da === db) return true;
+  if (da.length >= 10 && db.length >= 10) {
+    return da.slice(-10) === db.slice(-10);
+  }
+  return false;
+}
+
+function findMobileConflict(rawMobile: unknown, excludeUserId?: number): ServerUser | undefined {
+  const digits = normalizeMobileNumber(rawMobile);
+  if (digits.length < 7) return undefined;
+  for (const u of usersById.values()) {
+    if (excludeUserId !== undefined && u.id === excludeUserId) continue;
+    if (u.mobileNumber && mobilesMatch(digits, u.mobileNumber)) {
+      return u;
+    }
+  }
+  return undefined;
+}
+
+function findUserByIdentifier(rawIdentifier: unknown): ServerUser | undefined {
+  const trimmed = String(rawIdentifier ?? '').trim();
+  if (!trimmed) return undefined;
+  if (trimmed.includes('@')) {
+    return usersByEmail.get(trimmed.toLowerCase());
+  }
+  const digits = normalizeMobileNumber(trimmed);
+  if (digits.length >= 7) {
+    for (const u of usersById.values()) {
+      if (u.mobileNumber && mobilesMatch(digits, u.mobileNumber)) {
+        return u;
+      }
+    }
+  }
+  return undefined;
+}
+
 function createUserRecord(
   username: string,
   email: string,
@@ -458,15 +946,21 @@ function createUserRecord(
   initialXp = 0,
   streakDays = 1,
   planTier?: 'FREE' | 'PRO',
-  status: AccountStatus = 'ACTIVE'
+  status: AccountStatus = 'ACTIVE',
+  mobileNumber?: string,
+  recoveryPin?: string
 ): ServerUser {
   const lvl = computeLevel(initialXp);
   const today = new Date().toISOString().slice(0, 10);
   const normalized = normalizeRole(role);
+  const cleanMobile = cleanDisplayMobileNumber(mobileNumber);
+  const cleanPin = recoveryPin ? recoveryPin.trim() : '';
   const user: ServerUser = {
     id: nextUserId++,
     username,
     email: email.toLowerCase(),
+    ...(cleanMobile ? { mobileNumber: cleanMobile } : {}),
+    ...(cleanPin ? { recoveryPinHash: hashPassword(cleanPin) } : {}),
     fullName,
     passwordHash: hashPassword(password),
     encryptedCredential: encryptCredential(password),
@@ -884,6 +1378,8 @@ function loadPersistedState() {
           ...u,
           role: normalized,
           status: savedStatus,
+          mobileNumber: typeof u.mobileNumber === 'string' ? u.mobileNumber : undefined,
+          recoveryPinHash: typeof u.recoveryPinHash === 'string' ? u.recoveryPinHash : undefined,
           encryptedCredential: typeof u.encryptedCredential === 'string' ? u.encryptedCredential : undefined,
           completedTopicIds: new Set<string>(u.completedTopicIds ?? []),
           completedProjectSteps: new Set<string>(u.completedProjectSteps ?? []),
@@ -1008,6 +1504,8 @@ function serializeUser(u: ServerUser, options: { includeEmail?: boolean } = {}) 
     id: u.id,
     username: u.username,
     email: includeEmail ? u.email : 'Hidden (Super Admin only)',
+    ...(includeEmail && u.mobileNumber ? { mobileNumber: u.mobileNumber } : {}),
+    ...(includeEmail ? { hasRecoveryPin: Boolean(u.recoveryPinHash) } : {}),
     fullName: u.fullName,
     role: normalized,
     status: u.status ?? 'ACTIVE',
@@ -1405,7 +1903,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
 
   // Auth Routes
   app.post('/api/auth/register', (req, res) => {
-    const { username, email, password, fullName, role } = req.body ?? {};
+    const { username, email, password, fullName, role, mobileNumber } = req.body ?? {};
     const requestedRole: 'ROLE_USER' | 'ROLE_ADMIN' =
       role === 'ROLE_ADMIN' ? 'ROLE_ADMIN' : 'ROLE_USER';
     if (role === 'ROLE_SUPER_ADMIN') {
@@ -1419,12 +1917,22 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     }
     const cleanEmail = String(email).trim().toLowerCase();
     const cleanUser = String(username).trim();
+    const rawMobile = String(mobileNumber ?? '').trim();
+    const mobileDigits = normalizeMobileNumber(rawMobile);
+    if (rawMobile && (mobileDigits.length < 7 || mobileDigits.length > 15)) {
+      res.status(400).json({ error: 'Please enter a valid 7 to 15 digit mobile number' });
+      return;
+    }
     if (!cleanEmail.includes('@')) {
       res.status(400).json({ error: 'A valid email address is required' });
       return;
     }
     if (usersByEmail.has(cleanEmail)) {
       res.status(409).json({ error: 'Email is already registered' });
+      return;
+    }
+    if (mobileDigits && findMobileConflict(mobileDigits)) {
+      res.status(409).json({ error: 'Mobile number is already registered with another account' });
       return;
     }
     for (const u of usersById.values()) {
@@ -1442,7 +1950,8 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       0,
       1,
       requestedRole === 'ROLE_ADMIN' ? 'PRO' : 'FREE',
-      'PENDING'
+      'PENDING',
+      rawMobile || undefined
     );
     appendAuditLog({
       actorUserId: user.id,
@@ -1534,33 +2043,123 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     res.json({ ok: true, message: 'Password updated successfully.' });
   });
 
-  app.post('/api/auth/forgot-password/request', (req, res) => {
-    const { email } = req.body ?? {};
-    const cleanEmail = String(email ?? '').trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      res.status(400).json({ error: 'Please enter a valid email address' });
+  app.patch('/api/auth/recovery-profile', requireAuth, (req: AuthedRequest, res) => {
+    const actor = req.user!;
+    if (req.isDemoPreview) {
+      res.status(403).json({ error: 'Demo preview accounts cannot modify recovery settings.' });
+      return;
+    }
+    const { mobileNumber, recoveryPin } = req.body ?? {};
+    if (mobileNumber !== undefined) {
+      const rawMobile = String(mobileNumber ?? '').trim();
+      if (!rawMobile) {
+        actor.mobileNumber = undefined;
+      } else {
+        const digits = normalizeMobileNumber(rawMobile);
+        if (digits.length < 7 || digits.length > 15) {
+          res.status(400).json({ error: 'Please enter a valid 7 to 15 digit mobile number' });
+          return;
+        }
+        if (findMobileConflict(digits, actor.id)) {
+          res.status(409).json({ error: 'That mobile number is already linked to another account' });
+          return;
+        }
+        actor.mobileNumber = cleanDisplayMobileNumber(rawMobile);
+      }
+    }
+    if (recoveryPin !== undefined) {
+      const cleanPin = String(recoveryPin ?? '').trim();
+      if (cleanPin) {
+        if (cleanPin.length < 4 || cleanPin.length > 12) {
+          res.status(400).json({ error: 'Recovery PIN must be 4 to 12 characters' });
+          return;
+        }
+        actor.recoveryPinHash = hashPassword(cleanPin);
+      }
+    }
+    savePersistedState();
+    res.json({
+      ok: true,
+      message: 'Inbuilt recovery details saved.',
+      user: serializeUser(actor, { includeEmail: true }),
+    });
+  });
+
+  app.get('/api/auth/forgot-password/status', (_req, res) => {
+    res.json({
+      inbuiltRecoveryAvailable: true,
+      emailConfigured: Boolean(customRecoveryEmailSender) || isEmailDeliveryConfigured(),
+    });
+  });
+
+  app.post('/api/auth/forgot-password/request', async (req, res) => {
+    const { identifier, email, roleHint } = req.body ?? {};
+    const rawIdentifier = String(identifier ?? email ?? '').trim();
+    if (!rawIdentifier) {
+      res.status(400).json({ error: 'Please enter your registered email ID or mobile number' });
+      return;
+    }
+    const isEmailInput = rawIdentifier.includes('@');
+    const digitsInput = normalizeMobileNumber(rawIdentifier);
+    if (!isEmailInput && digitsInput.length < 7) {
+      res.status(400).json({ error: 'Please enter a valid email address or mobile number (7+ digits)' });
       return;
     }
     pruneExpiredResetRequests();
-    const target = usersByEmail.get(cleanEmail);
-    const genericMsg =
-      'Reset request logged! Obtain your one-time recovery code from the Super Admin Console (or enter your server passcode if you are a Super Admin / Admin) to set a new password.';
-    if (!target || target.status !== 'ACTIVE') {
-      res.json({ ok: true, message: genericMsg });
+    const target = findUserByIdentifier(rawIdentifier);
+    const hintIsSuper = roleHint === 'super-admin';
+
+    if (!target) {
+      res.status(404).json({
+        error: hintIsSuper
+          ? 'No registered Super Admin account was found for that email ID or mobile number.'
+          : 'No registered account was found for that email ID or mobile number. Please check your details or register first.',
+      });
       return;
     }
+
+    if (target.status === 'PENDING') {
+      res.status(403).json({
+        error: 'This account is still pending Super Admin approval. Once approved, you can sign in or recover your password.',
+      });
+      return;
+    }
+
+    if (target.status !== 'ACTIVE') {
+      res.status(403).json({
+        error: 'This account is currently suspended or declined. Please contact a Super Admin for assistance.',
+      });
+      return;
+    }
+
     const rawCode = generateRecoveryCode(8);
     const createdAt = new Date().toISOString();
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+
+    const shouldTryEmail = Boolean(customRecoveryEmailSender) || isEmailDeliveryConfigured();
+    const emailResult = shouldTryEmail
+      ? await sendRecoveryCodeEmail({
+          to: target.email,
+          fullName: target.fullName,
+          username: target.username,
+          role: target.role,
+          recoveryCode: rawCode,
+          expiresAt,
+        })
+      : { sent: false, configured: false };
+
     passwordResetRequests.set(target.email, {
       userId: target.id,
       email: target.email,
+      ...(target.mobileNumber ? { mobileNumber: target.mobileNumber } : {}),
       username: target.username,
       fullName: target.fullName,
       role: target.role,
       codeHash: hashPassword(rawCode),
       encryptedCode: encryptCredential(rawCode),
       attempts: 0,
+      emailSent: emailResult.sent,
+      emailSentAt: emailResult.sent ? new Date().toISOString() : undefined,
       createdAt,
       expiresAt,
     });
@@ -1571,30 +2170,155 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       action: 'PASSWORD_RESET_REQUESTED',
       targetUserId: target.id,
       targetEmail: target.email,
-      detail: `Password reset requested for @${target.username} (${target.role})`,
+      detail: `Password reset requested for @${target.username} (${target.role})${emailResult.sent ? ' — recovery code emailed' : ' — inbuilt & Super Admin Console recovery ready'}`,
     });
     savePersistedState();
-    res.json({ ok: true, message: genericMsg });
+
+    const targetIsSuper = isSuperAdminRole(target.role);
+    const hasMobileOnFile = Boolean(target.mobileNumber);
+    const hasRecoveryPin = Boolean(target.recoveryPinHash);
+    const inbuiltVerifyAvailable = hasMobileOnFile || hasRecoveryPin;
+
+    const message = (() => {
+      if (emailResult.sent) {
+        return targetIsSuper
+          ? 'A one-time recovery code has been sent to your registered Super Admin email address. You can also use Inbuilt Verification in Step 2.'
+          : 'Verification code sent to your registered email! You can also verify directly in Step 2 using your Email ID & Mobile Number or get the code from Super Admin.';
+      }
+      if (inbuiltVerifyAvailable) {
+        return targetIsSuper
+          ? 'Account verified! Complete your password reset right below using Inbuilt Verification (your matching Email ID, Mobile Number & Username—no Secrets required).'
+          : 'Account found and logged in the Super Admin Console! Reset your password right below using Inbuilt Verification (matching Email ID, Mobile Number & Username) or enter the code from Super Admin.';
+      }
+      return targetIsSuper
+        ? 'Account found! Enter your one-time recovery code or SUPER_ADMIN_PASSCODE below (add a Mobile Number or Recovery PIN in Profile anytime for instant inbuilt recovery).'
+        : 'Reset request logged in the Super Admin Console! Ask your Super Admin for your one-time recovery code (add a Mobile Number or Recovery PIN in Profile anytime for instant inbuilt recovery).';
+    })();
+
+    res.json({
+      ok: true,
+      emailConfigured: emailResult.configured,
+      emailSent: emailResult.sent,
+      inbuiltVerifyAvailable,
+      hasMobileOnFile,
+      hasRecoveryPin,
+      superAdminRecoveryAvailable: !targetIsSuper,
+      message,
+    });
   });
 
   app.post('/api/auth/forgot-password/reset', (req, res) => {
-    const { email, recoveryCode, newPassword } = req.body ?? {};
-    const cleanEmail = String(email ?? '').trim().toLowerCase();
-    const rawCode = String(recoveryCode ?? '').trim();
+    const {
+      identifier,
+      email,
+      mobileNumber,
+      username,
+      recoveryPin,
+      verificationMethod,
+      recoveryCode,
+      newPassword,
+    } = req.body ?? {};
+    const lookupValue = String(identifier ?? email ?? mobileNumber ?? '').trim();
     const cleanNext = String(newPassword ?? '');
-    if (!cleanEmail || !cleanEmail.includes('@') || !rawCode || !cleanNext) {
-      res.status(400).json({ error: 'Email, recovery code (or authorization passcode), and new password are required' });
+    if (!lookupValue || !cleanNext) {
+      res.status(400).json({ error: 'Registered email ID or mobile number and new password are required' });
       return;
     }
     pruneExpiredResetRequests();
-    const target = usersByEmail.get(cleanEmail);
+    const target = findUserByIdentifier(lookupValue);
     if (!target || target.status !== 'ACTIVE') {
-      res.status(401).json({ error: 'Invalid or expired recovery code for an active account' });
+      res.status(401).json({ error: 'No active account matched those details, or the reset window expired.' });
       return;
     }
     const minLen = isAdminRole(target.role) ? 8 : 6;
     if (cleanNext.length < minLen) {
       res.status(400).json({ error: `New password must be at least ${minLen} characters` });
+      return;
+    }
+
+    if (verificationMethod === 'inbuilt') {
+      const hasMobile = Boolean(target.mobileNumber);
+      const hasPin = Boolean(target.recoveryPinHash);
+      if (!hasMobile && !hasPin) {
+        res.status(400).json({
+          error:
+            'No Mobile Number or Recovery PIN is saved on this account yet. Use a recovery code from Super Admin (or save a Mobile Number / Recovery PIN in Profile once signed in).',
+        });
+        return;
+      }
+
+      let reqEntry = passwordResetRequests.get(target.email);
+      if (!reqEntry) {
+        const placeholderCode = generateRecoveryCode(8);
+        reqEntry = {
+          userId: target.id,
+          email: target.email,
+          ...(target.mobileNumber ? { mobileNumber: target.mobileNumber } : {}),
+          username: target.username,
+          fullName: target.fullName,
+          role: target.role,
+          codeHash: hashPassword(placeholderCode),
+          encryptedCode: encryptCredential(placeholderCode),
+          attempts: 0,
+          emailSent: false,
+          createdAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+        };
+        passwordResetRequests.set(target.email, reqEntry);
+      }
+
+      if (reqEntry.attempts >= 5) {
+        passwordResetRequests.delete(target.email);
+        savePersistedState();
+        res.status(429).json({ error: 'Too many invalid verification attempts. Please start a fresh reset request.' });
+        return;
+      }
+
+      const cleanInputEmail = String(email ?? '').trim().toLowerCase();
+      const cleanInputUser = String(username ?? '').trim().toLowerCase();
+      const cleanInputMobile = String(mobileNumber ?? '').trim();
+      const cleanInputPin = String(recoveryPin ?? '').trim();
+
+      const emailMatched = cleanInputEmail === target.email;
+      const usernameMatched = cleanInputUser === target.username.toLowerCase();
+      const mobileMatched = hasMobile ? mobilesMatch(cleanInputMobile, target.mobileNumber) : true;
+      const pinValid = hasPin && cleanInputPin ? verifyPassword(cleanInputPin, target.recoveryPinHash!) : false;
+      const pinMatched = hasPin ? (hasMobile ? (!cleanInputPin || pinValid) : pinValid) : true;
+
+      if (!emailMatched || !usernameMatched || !mobileMatched || !pinMatched) {
+        reqEntry.attempts += 1;
+        savePersistedState();
+        if (reqEntry.attempts >= 5) {
+          res.status(429).json({
+            error: 'Too many invalid verification attempts. Please wait before trying again or ask a Super Admin for a recovery code.',
+          });
+          return;
+        }
+        res.status(401).json({
+          error:
+            'Account details did not match our records. Verify your registered Email ID, Mobile Number, Username, and Recovery PIN (if set).',
+        });
+        return;
+      }
+
+      applyUpdatedPassword(target, cleanNext);
+      appendAuditLog({
+        actorUserId: target.id,
+        actorEmail: target.email,
+        actorRole: target.role,
+        action: 'PASSWORD_RESET',
+        targetUserId: target.id,
+        targetEmail: target.email,
+        detail: `Inbuilt Email/Mobile verification completed for @${target.username}`,
+      });
+      savePersistedState();
+      res.json({ ok: true, message: 'Password updated successfully! You can now sign in with your new password.' });
+      return;
+    }
+
+    const rawCode = String(recoveryCode ?? '').trim();
+    if (!rawCode) {
+      res.status(400).json({ error: 'Recovery code (or authorization passcode) and new password are required' });
       return;
     }
 
@@ -1604,19 +2328,19 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     const usedEnvAdminPasscode = target.role === 'ROLE_ADMIN' && Boolean(envAdminPass) && safeEqualSecrets(rawCode, envAdminPass!);
 
     if (!usedEnvSaPasscode && !usedEnvAdminPasscode) {
-      const reqEntry = passwordResetRequests.get(cleanEmail);
+      const reqEntry = passwordResetRequests.get(target.email);
       if (!reqEntry) {
         res.status(401).json({ error: 'Invalid or expired recovery code. Request a reset or check with Super Admin.' });
         return;
       }
       if (Date.now() > Date.parse(reqEntry.expiresAt)) {
-        passwordResetRequests.delete(cleanEmail);
+        passwordResetRequests.delete(target.email);
         savePersistedState();
         res.status(401).json({ error: 'Recovery code has expired. Please request a new password reset.' });
         return;
       }
       if (reqEntry.attempts >= 5) {
-        passwordResetRequests.delete(cleanEmail);
+        passwordResetRequests.delete(target.email);
         savePersistedState();
         res.status(429).json({ error: 'Too many invalid recovery attempts. Please request a new password reset.' });
         return;
@@ -1625,7 +2349,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       if (!normalizedInput || !verifyPassword(normalizedInput, reqEntry.codeHash)) {
         reqEntry.attempts += 1;
         if (reqEntry.attempts >= 5) {
-          passwordResetRequests.delete(cleanEmail);
+          passwordResetRequests.delete(target.email);
         }
         savePersistedState();
         res.status(401).json({ error: 'Invalid recovery code. Please check the code and try again.' });
@@ -1661,19 +2385,29 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
   });
 
   app.post('/api/admin/register', (req, res) => {
-    const { username, email, fullName, password } = req.body ?? {};
+    const { username, email, fullName, password, mobileNumber } = req.body ?? {};
     if (!username || !email || !fullName || !password || String(password).length < 8) {
       res.status(400).json({ error: 'Full name, username, email, and 8+ char password are required' });
       return;
     }
     const cleanEmail = String(email).trim().toLowerCase();
     const cleanUser = String(username).trim();
+    const rawMobile = String(mobileNumber ?? '').trim();
+    const mobileDigits = normalizeMobileNumber(rawMobile);
+    if (rawMobile && (mobileDigits.length < 7 || mobileDigits.length > 15)) {
+      res.status(400).json({ error: 'Please enter a valid 7 to 15 digit mobile number' });
+      return;
+    }
     if (!cleanEmail.includes('@')) {
       res.status(400).json({ error: 'A valid email address is required' });
       return;
     }
     if (usersByEmail.has(cleanEmail)) {
       res.status(409).json({ error: 'Email is already registered' });
+      return;
+    }
+    if (mobileDigits && findMobileConflict(mobileDigits)) {
+      res.status(409).json({ error: 'Mobile number is already registered with another account' });
       return;
     }
     for (const u of usersById.values()) {
@@ -1692,7 +2426,8 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       0,
       1,
       'PRO',
-      'PENDING'
+      'PENDING',
+      rawMobile || undefined
     );
     appendAuditLog({
       actorUserId: adminUser.id,
@@ -1811,19 +2546,29 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
 
   app.post('/api/super-admin/register', (req, res) => {
     const envPasscode = process.env.SUPER_ADMIN_PASSCODE?.trim();
-    const { username, email, fullName, password, passcode } = req.body ?? {};
+    const { username, email, fullName, password, passcode, mobileNumber } = req.body ?? {};
     if (!username || !email || !fullName || !password || String(password).length < 8) {
       res.status(400).json({ error: 'Full name, username, email, and 8+ char password are required' });
       return;
     }
     const cleanEmail = String(email).trim().toLowerCase();
     const cleanUser = String(username).trim();
+    const rawMobile = String(mobileNumber ?? '').trim();
+    const mobileDigits = normalizeMobileNumber(rawMobile);
+    if (rawMobile && (mobileDigits.length < 7 || mobileDigits.length > 15)) {
+      res.status(400).json({ error: 'Please enter a valid 7 to 15 digit mobile number' });
+      return;
+    }
     if (!cleanEmail.includes('@')) {
       res.status(400).json({ error: 'A valid email address is required' });
       return;
     }
     if (usersByEmail.has(cleanEmail)) {
       res.status(409).json({ error: 'Email is already registered' });
+      return;
+    }
+    if (mobileDigits && findMobileConflict(mobileDigits)) {
+      res.status(409).json({ error: 'Mobile number is already registered with another account' });
       return;
     }
     for (const u of usersById.values()) {
@@ -1857,7 +2602,9 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       'ROLE_SUPER_ADMIN',
       2500,
       1,
-      'PRO'
+      'PRO',
+      'ACTIVE',
+      rawMobile || undefined
     );
     const isInitialClaim = !envPasscode && !superAdminClaimedHash;
     if (isInitialClaim) {
@@ -1970,14 +2717,24 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     const activeResetRequests = Array.from(passwordResetRequests.values()).map((r) => ({
       userId: r.userId,
       email: r.email,
+      mobileNumber: r.mobileNumber ?? usersById.get(r.userId)?.mobileNumber,
       username: r.username,
       fullName: r.fullName,
       role: r.role,
       recoveryCode: decryptCredential(r.encryptedCode),
+      emailSent: Boolean(r.emailSent),
+      emailSentAt: r.emailSentAt,
       createdAt: r.createdAt,
       expiresAt: r.expiresAt,
     }));
+    const smtpHint = (() => {
+      if (isValidResendKey(process.env.RESEND_API_KEY)) return 'Resend API';
+      const resolved = resolveSmtpTransportOptions();
+      return resolved.valid ? `${resolved.host}:${resolved.port}` : null;
+    })();
     res.json({
+      emailConfigured: Boolean(customRecoveryEmailSender) || isEmailDeliveryConfigured(),
+      emailTransportHint: smtpHint,
       stats: {
         totalAccounts: allUsers.length,
         superAdmins: allUsers.filter((u) => u.role === 'ROLE_SUPER_ADMIN').length,
@@ -2028,7 +2785,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     });
   });
 
-  app.post('/api/super-admin/users/:id/reset-code', requireAuth, requireSuperAdmin, requireLiveSuperAdminMutation, (req: AuthedRequest, res) => {
+  app.post('/api/super-admin/users/:id/reset-code', requireAuth, requireSuperAdmin, requireLiveSuperAdminMutation, async (req: AuthedRequest, res) => {
     const actor = req.user!;
     const target = usersById.get(Number(req.params.id));
     if (!target) {
@@ -2042,15 +2799,26 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     const rawCode = generateRecoveryCode(8);
     const createdAt = new Date().toISOString();
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+    const emailResult = await sendRecoveryCodeEmail({
+      to: target.email,
+      fullName: target.fullName,
+      username: target.username,
+      role: target.role,
+      recoveryCode: rawCode,
+      expiresAt,
+    });
     passwordResetRequests.set(target.email, {
       userId: target.id,
       email: target.email,
+      ...(target.mobileNumber ? { mobileNumber: target.mobileNumber } : {}),
       username: target.username,
       fullName: target.fullName,
       role: target.role,
       codeHash: hashPassword(rawCode),
       encryptedCode: encryptCredential(rawCode),
       attempts: 0,
+      emailSent: emailResult.sent,
+      emailSentAt: emailResult.sent ? new Date().toISOString() : undefined,
       createdAt,
       expiresAt,
     });
@@ -2061,7 +2829,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       action: 'PASSWORD_RESET_REQUESTED',
       targetUserId: target.id,
       targetEmail: target.email,
-      detail: `Generated one-time recovery code for @${target.username}`,
+      detail: `Generated one-time recovery code for @${target.username}${emailResult.sent ? ' and emailed to registered address' : ''}`,
     });
     savePersistedState();
     res.json({
@@ -2071,14 +2839,58 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       fullName: target.fullName,
       role: target.role,
       recoveryCode: rawCode,
+      emailConfigured: emailResult.configured,
+      emailSent: emailResult.sent,
+      emailError: emailResult.error,
       createdAt,
       expiresAt,
     });
   });
 
+  app.post('/api/super-admin/test-email', requireAuth, requireSuperAdmin, async (req: AuthedRequest, res) => {
+    const actor = req.user!;
+    const targetEmail = String(req.body?.email ?? actor.email).trim().toLowerCase();
+    if (!targetEmail || !targetEmail.includes('@')) {
+      res.status(400).json({ error: 'Valid recipient email is required' });
+      return;
+    }
+    const result = await sendRecoveryCodeEmail({
+      to: targetEmail,
+      fullName: actor.fullName,
+      username: actor.username,
+      role: actor.role,
+      recoveryCode: 'TESTCODE',
+      expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+    });
+    if (!result.configured) {
+      res.status(400).json({
+        ok: false,
+        emailConfigured: false,
+        emailSent: false,
+        error: 'Email delivery is not configured. Set SMTP_HOST, SMTP_USER, SMTP_PASS (or RESEND_API_KEY) in Settings -> Secrets.',
+      });
+      return;
+    }
+    if (!result.sent) {
+      res.status(502).json({
+        ok: false,
+        emailConfigured: true,
+        emailSent: false,
+        error: result.error || 'Email delivery failed. Check your SMTP credentials, port, and App Password.',
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      emailConfigured: true,
+      emailSent: true,
+      message: `Test verification email delivered to ${targetEmail}.`,
+    });
+  });
+
   app.post('/api/super-admin/users', requireAuth, requireSuperAdmin, requireLiveSuperAdminMutation, (req: AuthedRequest, res) => {
     const actor = req.user!;
-    const { fullName, username, email, password, role, planTier } = req.body ?? {};
+    const { fullName, username, email, password, role, planTier, mobileNumber } = req.body ?? {};
     if (!fullName || !username || !email || !password) {
       res.status(400).json({ error: 'Full name, username, email, and password are required' });
       return;
@@ -2095,12 +2907,22 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
     }
     const cleanEmail = String(email).trim().toLowerCase();
     const cleanUser = String(username).trim();
+    const rawMobile = String(mobileNumber ?? '').trim();
+    const mobileDigits = normalizeMobileNumber(rawMobile);
+    if (rawMobile && (mobileDigits.length < 7 || mobileDigits.length > 15)) {
+      res.status(400).json({ error: 'Please enter a valid 7 to 15 digit mobile number' });
+      return;
+    }
     if (!cleanEmail.includes('@')) {
       res.status(400).json({ error: 'A valid email address is required' });
       return;
     }
     if (usersByEmail.has(cleanEmail)) {
       res.status(409).json({ error: 'Email is already registered' });
+      return;
+    }
+    if (mobileDigits && findMobileConflict(mobileDigits)) {
+      res.status(409).json({ error: 'Mobile number is already registered with another account' });
       return;
     }
     for (const u of usersById.values()) {
@@ -2110,7 +2932,7 @@ export async function bootstrapServer(options: BootstrapServerOptions = {}) {
       }
     }
     const safePlan: 'FREE' | 'PRO' = planTier === 'PRO' || role !== 'ROLE_USER' ? 'PRO' : 'FREE';
-    const created = createUserRecord(cleanUser, cleanEmail, String(fullName).trim(), String(password), role, 0, 1, safePlan, 'ACTIVE');
+    const created = createUserRecord(cleanUser, cleanEmail, String(fullName).trim(), String(password), role, 0, 1, safePlan, 'ACTIVE', rawMobile || undefined);
     appendAuditLog({
       actorUserId: actor.id,
       actorEmail: actor.email,

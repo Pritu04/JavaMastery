@@ -72,6 +72,7 @@ export function RoleAuthPortal({
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
+  const [mobileNumber, setMobileNumber] = useState('');
   const [password, setPassword] = useState('');
   const [passcode, setPasscode] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -153,7 +154,7 @@ export function RoleAuthPortal({
       }
 
       if (roleTab === 'student') {
-        const outcome = await register(username, email, fullName, password, 'ROLE_USER');
+        const outcome = await register(username, email, fullName, password, 'ROLE_USER', mobileNumber);
         if (outcome.pendingApproval) {
           setPendingNotice(
             outcome.message ||
@@ -165,7 +166,7 @@ export function RoleAuthPortal({
         }
         await finishAuthNavigation(outcome.user.role);
       } else if (roleTab === 'admin') {
-        const outcome = await registerAdmin(username, email, fullName, password);
+        const outcome = await registerAdmin(username, email, fullName, password, undefined, mobileNumber);
         if (outcome.pendingApproval) {
           setPendingNotice(
             outcome.message ||
@@ -177,7 +178,7 @@ export function RoleAuthPortal({
         }
         await finishAuthNavigation(outcome.user.role);
       } else {
-        const created = await registerSuperAdmin(username, email, fullName, password, passcode);
+        const created = await registerSuperAdmin(username, email, fullName, password, passcode, mobileNumber);
         await finishAuthNavigation(created.role);
       }
     } catch (err) {
@@ -430,6 +431,23 @@ export function RoleAuthPortal({
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070A12] dark:text-white dark:placeholder-slate-500 dark:focus:border-sky-400"
             />
           </div>
+
+          {mode === 'register' && (
+            <div>
+              <label htmlFor={`portal-mobile-${compact ? 'c' : 'f'}`} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Mobile Number <span className="font-normal text-slate-400">(for inbuilt password recovery)</span>
+              </label>
+              <input
+                id={`portal-mobile-${compact ? 'c' : 'f'}`}
+                type="tel"
+                autoComplete="tel"
+                value={mobileNumber}
+                onChange={(e) => setMobileNumber(e.target.value)}
+                placeholder="e.g., +91 98765 43210"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070A12] dark:text-white dark:placeholder-slate-500 dark:focus:border-sky-400"
+              />
+            </div>
+          )}
 
           <div>
             <div className="flex items-center justify-between gap-2 mb-1">

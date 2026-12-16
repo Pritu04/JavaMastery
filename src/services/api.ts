@@ -19,6 +19,7 @@ const SESSION_TOKEN_KEY = 'jm_session_token';
 const PUBLIC_AUTH_PATHS = [
   '/auth/login',
   '/auth/register',
+  '/auth/forgot-password/status',
   '/auth/forgot-password/request',
   '/auth/forgot-password/reset',
   '/admin/bootstrap-claim',
